@@ -26,6 +26,9 @@ pub fn run(srv: Server) {
         Ok(l) => l,
         Err(e) => return log(&format!("bind: {e}")),
     };
+    // SDL would turn SIGTERM into a quit event this headless service never reads, so it
+    // could not be stopped (updates, Settings › System restart): let signals act normally
+    sdl2::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
     let sdl = sdl2::init().expect("sdl");
     let audio = sdl.audio().expect("audio");
     let player = Player::new(srv.clone());
