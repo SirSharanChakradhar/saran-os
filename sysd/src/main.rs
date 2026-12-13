@@ -115,7 +115,22 @@ fn cpu(mode: &str) {
     put(&format!("{p}/scaling_max_freq"), &max.to_string());
 }
 
+/// Storage that saves in the background. The stock system mounts the SD card and the
+/// internal storage "sync": every write waits for the card, about a quarter of a second for
+/// one log line, so apps crawled. Async writing is what other Linux handhelds use; to keep
+/// the risk small if the battery dies, changes reach the card within about 3 seconds
+/// (the kernel's default is 30), and power-off / restart unmount cleanly as before.
+fn storage_fast() {
+    for m in ["/mnt/SDCARD", "/mnt/UDISK"] {
+        let ok = std::process::Command::new("mount").args(["-o", "remount,async", m]).status().map(|s| s.success()).unwrap_or(false);
+        log(&format!("{m}: {}", if ok { "background saving on" } else { "could not change saving" }));
+    }
+    put("/proc/sys/vm/dirty_expire_centisecs", "300");
+    put("/proc/sys/vm/dirty_writeback_centisecs", "200");
+}
+
 fn init() {
+    storage_fast();
     gpio(107, Some(1)); // 5 V rail on
     gpio(227, Some(0)); // rumble motor off
     gpio(243, None); // side switch
