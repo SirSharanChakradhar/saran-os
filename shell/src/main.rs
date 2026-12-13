@@ -745,6 +745,7 @@ struct App {
     widget_style: usize, // Home music widget style
     toast: Option<(String, Instant)>,
     quit: bool,
+    opening: Option<(&'static str, String, String)>, // (icon kind, icon name, label): the app being opened
 }
 
 impl App {
@@ -777,6 +778,8 @@ impl App {
         // (Boombrick, UIPod…), or two songs play at once
         let media = CATS[1].1.contains(&display_name_of(&pak_name(launch_sh)).as_str());
         let stop = if media && !run.is_empty() { format!("{PAKS} stop-background; ") } else { String::new() };
+        let pn = pak_name(launch_sh);
+        self.opening = Some(("app", pn.clone(), display_name_of(&pn)));
         self.launch(format!("{stop}{run}{sh}"));
     }
 
@@ -784,6 +787,7 @@ impl App {
         match emulator(&r.system) {
             Some(emu) => {
                 add_recent(r);
+                self.opening = Some(("", String::new(), r.name.clone()));
                 self.launch(format!("'{emu}' '{}'", r.path.replace('\'', "'\\''")));
             }
             None => self.toast(&format!("No emulator for {}", r.system)),
@@ -801,6 +805,7 @@ impl App {
         }
         // the music app runs as its own pak; we come back here when it exits
         let _ = std::fs::write("/tmp/next", format!("'{exe}'{}", if now { " --now" } else { "" }));
+        self.opening = Some(("ui", "music".into(), "Music".into()));
         self.quit = true;
     }
 
@@ -995,6 +1000,21 @@ const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /// App icon (Cuscon / theme / letter tile) of size `s` with its top-left at (x, y).
+/// The "Opening …" screen shown while an app or game starts.
+fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str) {
+    g.fill(0xff000000);
+    let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
+    let sz = 132.0;
+    if kind.is_empty() {
+        g.glyph("gamepad", cx, cy - 60.0, 96.0, 0xccffffff);
+    } else {
+        draw_app_icon(g, app, kind, name, cx - sz / 2.0, cy - 60.0 - sz / 2.0, sz);
+    }
+    let t = g.fit(F::Semi, 30.0, &format!("Opening {label}…"), W as f32 - 160.0);
+    g.text(F::Semi, 30.0, &t, cx, cy + 62.0, 0xffffffff, Align::Center);
+    g.text(F::Med, 19.0, "One moment", cx, cy + 100.0, 0x80ffffff, Align::Center);
+}
+
 fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
     if kind == "ui" && name == "music" {
         g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92);
@@ -2376,6 +2396,7 @@ fn main() {
         widget_style: saranpod_ui::nowplaying::load().1,
         toast: None,
         quit: false,
+        opening: None,
     };
     for l in resume.lines() {
         match l.split_once('=') {
@@ -2873,6 +2894,15 @@ fn main() {
             }
         }
         if app.quit {
+            // an app is starting: show what is opening, so a slow start (an app waiting
+            // for the internet, a big game loading) never looks like a frozen screen.
+            // This frame stays up until the app draws its own.
+            if let Some((kind, name, label)) = app.opening.take() {
+                draw_opening(&mut g, &mut app, kind, &name, &label);
+                tex.update(None, g.px.data(), (W * 4) as usize).ok();
+                canvas.copy(&tex, None, None).ok();
+                canvas.present();
+            }
             break;
         }
         if app.font_reload {
