@@ -1160,6 +1160,26 @@ impl Gfx {
                     self.pill(bx - s * 0.05 + side * s * 0.04, cy - s * 0.1, s * 0.1, s * 0.42, s * 0.05, c);
                 }
             }
+            "earpods" => {
+                // wired EarPods, like Apple's symbol: two buds hanging side by side (round
+                // head, stem), their cables curving in to a Y and running down as one cord
+                let lw = (s * 0.055).max(1.5);
+                let jy = cy + s * 0.3; // where the cables meet
+                for side in [-1.0f32, 1.0] {
+                    let bx = cx + side * s * 0.2;
+                    self.circle(bx, cy - s * 0.3, s * 0.15, c);
+                    let stem_x = bx - s * 0.045 + side * s * 0.04;
+                    self.pill(stem_x, cy - s * 0.28, s * 0.09, s * 0.34, s * 0.045, c);
+                    // the cable leaves the stem's foot and curves in to the Y
+                    let fx = stem_x + s * 0.045;
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(fx, cy + s * 0.04);
+                    pb.quad_to(fx, jy - s * 0.04, cx, jy);
+                    self.stroke(pb, lw, c);
+                }
+                self.line(&[(cx, jy), (cx, cy + s * 0.5)], lw, c);
+                self.circle(cx, jy, lw * 1.1, c); // the splitter
+            }
             "car" => {
                 // body, cabin and two wheels
                 self.pill(cx - s * 0.42, cy - s * 0.04, s * 0.84, s * 0.26, s * 0.08, c);

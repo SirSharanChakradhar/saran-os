@@ -26,7 +26,7 @@ impl Sys {
         match s.sink {
             hw::SINK_BLUETOOTH => ("bluetooth", self.bt_name()),
             hw::SINK_USB => ("headphones", "USB Headphones".into()),
-            _ if s.jack => ("headphones", "Headphones".into()),
+            _ if s.jack => ("headphones", "Earphones".into()),
             _ => ("speaker", "Brick Speaker".into()),
         }
     }
@@ -42,7 +42,7 @@ impl Sys {
                 bt_icon(&mac)
             }
             hw::SINK_USB => "headphones",
-            _ if s.jack => "headphones",
+            _ if s.jack => "earpods", // wired: the EarPods symbol
             _ => "speaker",
         }
     }
@@ -89,7 +89,7 @@ impl Sys {
 }
 
 /// Icons a Bluetooth device can have: (glyph, shown as).
-pub const BT_ICONS: [(&str, &str); 6] = [("headphones", "Headphones"), ("earbuds", "Earbuds"), ("speaker", "Speaker"), ("car", "Car"), ("tv", "TV"), ("bluetooth", "Other")];
+pub const BT_ICONS: [(&str, &str); 7] = [("headphones", "Headphones"), ("earbuds", "Earbuds"), ("earpods", "Wired earphones"), ("speaker", "Speaker"), ("car", "Car"), ("tv", "TV"), ("bluetooth", "Other")];
 
 const BT_ICON_FILE: &str = "/usr/saranpod/data/bt-icons";
 

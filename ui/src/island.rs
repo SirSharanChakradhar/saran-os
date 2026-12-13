@@ -60,7 +60,8 @@ impl Island {
                     self.icon = match k {
                         Kind::Brightness => "sun",
                         Kind::Volume if s.sink == saranpod_hw::SINK_BLUETOOTH => "bluetooth",
-                        Kind::Volume if s.jack || s.sink == saranpod_hw::SINK_USB => "headphones",
+                        Kind::Volume if s.sink == saranpod_hw::SINK_USB => "headphones",
+                        Kind::Volume if s.jack => "earpods",
                         Kind::Volume => "speaker",
                     };
                     // a new change while it is open keeps it open; otherwise it opens again
