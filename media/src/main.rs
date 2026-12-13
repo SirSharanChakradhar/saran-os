@@ -109,6 +109,12 @@ fn main() {
     let bus = Arc::new(Mutex::new(None::<mpris::Bus>));
 
     // requests from Saran's screens
+    // one service only: if one answers on the socket, leave it be (taking its socket over
+    // would cut every app off from it)
+    if UnixStream::connect(SOCK).is_ok() {
+        eprintln!("saranpod-media is already running");
+        std::process::exit(1);
+    }
     let _ = std::fs::remove_file(SOCK);
     let listener = match UnixListener::bind(SOCK) {
         Ok(l) => l,
