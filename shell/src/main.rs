@@ -745,6 +745,8 @@ struct App {
     widget_style: usize, // Home music widget style
     toast: Option<(String, Instant)>,
     quit: bool,
+    pre_music: Option<Pixmap>, // Home without its music card, from the last full draw
+    home_partial: bool,        // this frame only the music card changed
     opening: Option<(&'static str, String, String)>, // (icon kind, icon name, label): the app being opened
 }
 
@@ -1137,6 +1139,85 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     }
 
     pmark(&mut pt, "menu");
+    // the music card: drawn last over a saved copy of the rest, so a tick of the
+    // progress bar can redraw just the card (see home_partial)
+    match app.pre_music.as_mut() {
+        Some(p) => p.data_mut().copy_from_slice(g.px.data()),
+        None => app.pre_music = Some(g.px.clone()),
+    }
+    home_music(g, app, mx, my, mw, mh);
+    let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
+    let (ux, uy) = (mx + mw + 20.0, my);
+    let uw = W as f32 - 32.0 - ux;
+    let uh = if pinned.is_empty() { mh } else { 320.0 };
+    pmark(&mut pt, "music");
+    // ---- pinned widgets (chosen on the Widgets page); none pinned = no boxes
+    if !pinned.is_empty() {
+        let sy = uy + uh + 20.0;
+        let sh = my + mh - sy;
+        let n = pinned.len() as f32;
+        let sw = (uw - 20.0 * (n - 1.0)) / n;
+        for (k, w) in pinned.iter().enumerate() {
+            let wx = ux + k as f32 * (sw + 20.0);
+            if app.zone == Zone::Pin && app.pin_sel == k {
+                g.focus_card(wx, sy, sw, sh, wradius(sw, sh));
+            }
+            draw_widget(g, app, w, wx, sy, sw, sh);
+        }
+    }
+    page_dots(g, 1);
+
+    pmark(&mut pt, "pinned");
+    // ---- dock: Music as a round glass button, the other apps in a pill beside it
+    let docked = app.cfg.dock_list();
+    let (round, pill, icons) = dock_layout(&app.dock, docked.len());
+    if let Some((x, y, w, h)) = round {
+        g.glass(x, y, w, h, w / 2.0);
+    }
+    let (px, py, pw, ph) = pill;
+    if pw > 0.0 {
+        g.glass(px, py, pw, ph, ph / 2.0);
+    }
+    let isz = 84.0f32;
+    let pins = docked;
+    for (k, &(x, y, _, _)) in icons.iter().enumerate() {
+        if app.zone == Zone::Dock && app.dock_sel == k {
+            g.pill(x - 8.0, y - 8.0, isz + 16.0, isz + 16.0, if round.is_some() && k == 0 { (isz + 16.0) / 2.0 } else { 28.0 }, 0x40ffffff);
+        }
+        match app.dock.get(k) {
+            Some(&i) => {
+                let (_, _, kind, icon) = DOCK[i];
+                draw_app_icon(g, app, kind, icon, x, y, isz);
+            }
+            None => {
+                if let Some(p) = pins.get(k - app.dock.len()) {
+                    draw_app_icon(g, app, "app", &pak_name(p), x, y, isz);
+                }
+            }
+        }
+    }
+    if app.zone == Zone::Dock {
+        if let Some(&(x, y, _, _)) = icons.get(app.dock_sel) {
+            let label = match app.dock.get(app.dock_sel) {
+                Some(&i) => DOCK[i].0.to_string(),
+                None => pins.get(app.dock_sel - app.dock.len()).map(|p| pak_name(p)).unwrap_or_default(),
+            };
+            let label = label.as_str();
+            let cx = x + isz / 2.0;
+            let w = g.fonts.width(F::Semi, 21.0, label) + 30.0;
+            g.pill(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
+            g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, 0xffffffff, Align::Center);
+        }
+    }
+    pmark(&mut pt, "dock");
+    if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && pt.1.len() > 0 {
+        log(&format!("home ms:{}", pt.1));
+    }
+}
+
+/// Home's music card (Now Playing, or a big clock when nothing plays).
+fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
+    let accent = app.theme.accent;
     // ---- music widget: fills the column when no widgets are pinned
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
@@ -1284,69 +1365,30 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         g.text(F::Bold, 18.0, "›", bx + bw - 14.0, by + bh / 2.0 + 6.0, 0xff1c1c1e, Align::Center);
     }
 
-    pmark(&mut pt, "music");
-    // ---- pinned widgets (chosen on the Widgets page); none pinned = no boxes
-    if !pinned.is_empty() {
-        let sy = uy + uh + 20.0;
-        let sh = my + mh - sy;
-        let n = pinned.len() as f32;
-        let sw = (uw - 20.0 * (n - 1.0)) / n;
-        for (k, w) in pinned.iter().enumerate() {
-            let wx = ux + k as f32 * (sw + 20.0);
-            if app.zone == Zone::Pin && app.pin_sel == k {
-                g.focus_card(wx, sy, sw, sh, wradius(sw, sh));
-            }
-            draw_widget(g, app, w, wx, sy, sw, sh);
-        }
-    }
-    page_dots(g, 1);
+}
 
-    pmark(&mut pt, "pinned");
-    // ---- dock: Music as a round glass button, the other apps in a pill beside it
-    let docked = app.cfg.dock_list();
-    let (round, pill, icons) = dock_layout(&app.dock, docked.len());
-    if let Some((x, y, w, h)) = round {
-        g.glass(x, y, w, h, w / 2.0);
+/// A timer tick on Home where only the music card changes (progress, time): put back the
+/// saved picture under the card and redraw just the card, not the whole screen.
+fn draw_home_partial(g: &mut Gfx, app: &mut App) -> bool {
+    let Some(pre) = app.pre_music.as_ref() else { return false };
+    let (mx, my, mw, mh) = (32.0f32, 76.0f32, 404.0f32, home_h(app));
+    let pinned = app.cfg.home.iter().take(2).count();
+    let ux = mx + mw + 20.0;
+    let uh = if pinned == 0 { mh } else { 320.0 };
+    // the card plus its shadow and glow; below it only as far as its shadow (the dock
+    // or the pinned widgets come next and are not redrawn)
+    let x0 = (ux - 24.0).max(0.0) as usize;
+    let y0 = (my - 24.0).max(0.0) as usize;
+    let y1 = ((my + uh + 14.0) as usize).min(H as usize);
+    let (src, dst) = (pre.data(), g.px.data_mut());
+    let row = W as usize * 4;
+    for y in y0..y1 {
+        let a = y * row + x0 * 4;
+        let b = y * row + row;
+        dst[a..b].copy_from_slice(&src[a..b]);
     }
-    let (px, py, pw, ph) = pill;
-    if pw > 0.0 {
-        g.glass(px, py, pw, ph, ph / 2.0);
-    }
-    let isz = 84.0f32;
-    let pins = docked;
-    for (k, &(x, y, _, _)) in icons.iter().enumerate() {
-        if app.zone == Zone::Dock && app.dock_sel == k {
-            g.pill(x - 8.0, y - 8.0, isz + 16.0, isz + 16.0, if round.is_some() && k == 0 { (isz + 16.0) / 2.0 } else { 28.0 }, 0x40ffffff);
-        }
-        match app.dock.get(k) {
-            Some(&i) => {
-                let (_, _, kind, icon) = DOCK[i];
-                draw_app_icon(g, app, kind, icon, x, y, isz);
-            }
-            None => {
-                if let Some(p) = pins.get(k - app.dock.len()) {
-                    draw_app_icon(g, app, "app", &pak_name(p), x, y, isz);
-                }
-            }
-        }
-    }
-    if app.zone == Zone::Dock {
-        if let Some(&(x, y, _, _)) = icons.get(app.dock_sel) {
-            let label = match app.dock.get(app.dock_sel) {
-                Some(&i) => DOCK[i].0.to_string(),
-                None => pins.get(app.dock_sel - app.dock.len()).map(|p| pak_name(p)).unwrap_or_default(),
-            };
-            let label = label.as_str();
-            let cx = x + isz / 2.0;
-            let w = g.fonts.width(F::Semi, 21.0, label) + 30.0;
-            g.pill(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
-            g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, 0xffffffff, Align::Center);
-        }
-    }
-    pmark(&mut pt, "dock");
-    if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && pt.1.len() > 0 {
-        log(&format!("home ms:{}", pt.1));
-    }
+    home_music(g, app, mx, my, mw, mh);
+    true
 }
 
 /// A menu entry's icon: the Music app's own, else the Cuscon icon, else a glyph.
@@ -2396,6 +2438,8 @@ fn main() {
         widget_style: saranpod_ui::nowplaying::load().1,
         toast: None,
         quit: false,
+        pre_music: None,
+        home_partial: false,
         opening: None,
     };
     for l in resume.lines() {
@@ -2446,6 +2490,7 @@ fn main() {
     let mut prof = (false, 0u32, 0f32, 0f32); // (on, frames, draw ms, total ms)
     let mut prof_check = Instant::now();
     let mut fast = true; // something was animating last time round
+    let mut home_minute = 0u64; // the minute of the last full Home draw
     'run: loop {
         let mut moves: Vec<i32> = vec![];
         // 60 wake-ups a second only while something moves; otherwise a button press
@@ -2455,6 +2500,9 @@ fn main() {
         evs.extend(events.poll_iter());
         evs.extend(test_input());
         for e in evs {
+            if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                log(&format!("event: {:?}", e).chars().take(120).collect::<String>());
+            }
             dirty = true;
             match e {
                 Event::Quit { .. } => break 'run,
@@ -2925,6 +2973,9 @@ fn main() {
             app.music_saran = now.saran;
             let ns = now.state;
             if ns.song != app.music.song || ns.playing != app.music.playing {
+                if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                    log("dirty: song/playing changed");
+                }
                 dirty = true;
             }
             if ns.art != app.art_path {
@@ -2937,6 +2988,9 @@ fn main() {
         }
         app.apps.now_playing = app.music.song.as_ref().map(|s| format!("{} — {}", s.title, s.artist));
         if app.apps.poll() {
+            if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                log("dirty: apps.poll");
+            }
             dirty = true;
         }
         let wake = app.apps.watcher.as_mut().map(|w| std::mem::take(&mut w.wake)).unwrap_or(false);
@@ -2963,7 +3017,7 @@ fn main() {
             app.toast = None;
         }
         let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass")));
-        let period = if app.music.playing { 500 } else if clock_visible { 1000 } else { 10_000 };
+        let period = if app.music.playing || clock_visible { 1000 } else { 10_000 };
         if Gfx::shot_pending() || settings::busy(&app) {
             dirty = true;
         }
@@ -2972,6 +3026,16 @@ fn main() {
         fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some();
         if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
             continue;
+        }
+        // only time passed (no button, nothing moving, same minute): just the music card
+        let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
+        let plain_home = !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
+        app.home_partial = !dirty && !animating && !marquee && !island_live && plain_home && minute == home_minute;
+        if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && !app.home_partial && plain_home {
+            log(&format!("full draw: dirty={dirty} anim={animating} marquee={marquee} island={island_live} minute={}", minute != home_minute));
+        }
+        if !app.home_partial {
+            home_minute = minute;
         }
         Gfx::marquee_reset();
         dirty = false;
@@ -2997,7 +3061,9 @@ fn main() {
         } else if app.lib.is_some() && app.stack.is_empty() {
             draw_library(&mut g, &mut app);
         } else if app.stack.is_empty() {
-            draw_home(&mut g, &mut app);
+            if !(app.home_partial && draw_home_partial(&mut g, &mut app)) {
+                draw_home(&mut g, &mut app);
+            }
         } else {
             draw_screen(&mut g, &mut app);
         }

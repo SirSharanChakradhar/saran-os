@@ -22,7 +22,7 @@ const BTN_B: u8 = 0;
 const BTN_A: u8 = 1;
 const BTN_X: u8 = 3;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Ask {
     pub id: u64,
     pub tool: String,
@@ -31,7 +31,7 @@ pub struct Ask {
     pub asked: i64, // PC clock
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Status {
     pub reachable: bool,
     pub host: String,
@@ -104,8 +104,11 @@ impl Watcher {
             if fresh && self.approvals_on() {
                 self.wake = true;
             }
-            self.status = s;
-            changed = true;
+            // the watcher reports about once a second: only a real change needs a redraw
+            if s != self.status {
+                self.status = s;
+                changed = true;
+            }
         }
         let live: HashSet<u64> = self.status.pending.iter().map(|p| p.id).collect();
         self.dismissed.retain(|id| live.contains(id));

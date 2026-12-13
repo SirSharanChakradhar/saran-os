@@ -83,7 +83,25 @@ fn gpio(n: u32, out: Option<u8>) {
     }
 }
 
+/// The user wants the lights off unless something needs them: stop light effects that
+/// apps leave running in the background (LED'oh! starts a script that keeps drawing
+/// frames after the app is closed, and writes its pid to /tmp/led_anim.pid).
+fn stop_light_effects() {
+    let mut pids: Vec<i32> = get("/tmp/led_anim.pid").trim().parse().ok().into_iter().collect();
+    for (pid, _, cmd) in proc_tree() {
+        if cmd.contains("LED'oh!.pak/scripts/") || cmd.contains("led_anim") {
+            pids.push(pid);
+        }
+    }
+    let me = std::process::id() as i32;
+    for p in pids.into_iter().filter(|&p| p > 1 && p != me) {
+        unsafe { libc::kill(p, libc::SIGTERM) };
+    }
+    let _ = fs::remove_file("/tmp/led_anim.pid");
+}
+
 fn leds_off() {
+    stop_light_effects();
     let l = "/sys/class/led_anim";
     for k in ["l", "r", "m", "lr", "f1", "f2"] {
         put(&format!("{l}/effect_{k}"), "0");
