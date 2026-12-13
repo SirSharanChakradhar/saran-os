@@ -1108,6 +1108,14 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     // widget style: 0 Cover (blurred artwork), 1 Glass, 2 Minimal (no artwork, big type)
     let wstyle = app.widget_style;
     let noir = gfx::noir();
+    // the big card: the artwork fills the top of the card edge to edge
+    let full_art = xl && wstyle != 2 && app.music.song.is_some() && app.art.is_some();
+    let art_h = (uh - 290.0).max(200.0);
+    if full_art {
+        g.shadow(ux, uy, uw, uh, 40.0, 2.0);
+        let r = saranpod_ui::gfx::card_radius(uw, uh, 40.0);
+        g.art_card(app.art.as_ref().unwrap(), ux, uy, uw, uh, r, art_h, if noir { 0xff0b0b0c } else { 0xff141418 });
+    } else {
     match app.art_bg.clone().filter(|_| app.music.song.is_some() && wstyle == 0 && !noir) {
         Some(bg) => {
             g.shadow(ux, uy, uw, uh, 40.0, 2.0);
@@ -1116,17 +1124,21 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         }
         None => g.glass(ux, uy, uw, uh, 40.0),
     }
+    }
     let st = app.music.clone();
     match st.song.clone() {
         Some(sg) => {
             let (tx, tw, ty, align, cs, ax, ay);
             if xl {
-                cs = 250.0;
+                // a tall card (no dock) has room: a bigger cover, starting under the
+                // "Now Playing" badge in the corner so the badge never covers it
+                let tall = uh >= 600.0;
+                cs = if tall { 280.0 } else { 250.0 };
                 ax = ux + (uw - cs) / 2.0;
-                ay = uy + 34.0;
+                ay = uy + if tall { 62.0 } else { 34.0 };
                 tx = ux + uw / 2.0;
                 tw = uw - 56.0;
-                ty = ay + cs + 26.0;
+                ty = if full_art { uy + art_h - 4.0 } else { ay + cs + 26.0 };
                 align = Align::Center;
             } else {
                 cs = 176.0;
@@ -1147,6 +1159,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
                 let a = g.fit(F::Semi, as_, &sg.artist, mw2);
                 g.text(F::Semi, as_, &a, mx2, top + ts + as_ + 26.0, 0xb3ffffff, Align::Left);
             } else {
+            if !full_art {
             g.shadow(ax, ay, cs, cs, 20.0, 1.5);
             match app.art.clone() {
                 Some(img) => g.image(&img, ax, ay, cs, cs, 20.0, 1.0),
@@ -1154,6 +1167,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
                     g.pill(ax, ay, cs, cs, 20.0, 0x33ffffff);
                     g.note(ax + cs / 2.0, ay + cs / 2.0, 70.0, 0x80ffffff);
                 }
+            }
             }
             if !xl {
                 g.text(F::Semi, 18.0, &np_label(st.playing, &app.music_app, app.music_saran), tx, ty + 22.0, accent, Align::Left);
@@ -2140,11 +2154,13 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 g.glass(x, y, w, h, r);
                 let c1 = (x + w * 0.29, y + h * 0.33);
                 let c2 = (x + w * 0.71, y + h * 0.33);
-                let fg = switch(g, c1.0, c1.1, 50.0, wifi, 0x40ffffff);
+                // the switch shows the radio; the line under it, the network
+                let radio = saranpod_hw::load().wifi;
+                let fg = switch(g, c1.0, c1.1, 50.0, radio, 0x40ffffff);
                 g.glyph("wifi", c1.0, c1.1 - 4.0, 46.0, fg);
                 let fg = switch(g, c2.0, c2.1, 50.0, st.bt_on, 0x40ffffff);
                 g.glyph("bluetooth", c2.0, c2.1, 44.0, fg);
-                let sw = g.fit(F::Semi, 21.0, if wifi { &ssid } else { "Wi-Fi Off" }, w * 0.44);
+                let sw = g.fit(F::Semi, 21.0, if wifi { &ssid } else if radio { "On" } else { "Off" }, w * 0.44);
                 g.text(F::Semi, 21.0, "Wi-Fi", c1.0, y + h * 0.7, 0xffffffff, Align::Center);
                 g.text(F::Med, 17.0, &sw, c1.0, y + h * 0.7 + 26.0, 0xb3ffffff, Align::Center);
                 g.text(F::Semi, 21.0, "Bluetooth", c2.0, y + h * 0.7, 0xffffffff, Align::Center);

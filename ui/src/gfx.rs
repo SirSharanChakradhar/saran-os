@@ -863,15 +863,57 @@ impl Gfx {
         self.focus(x, y, w, h, r);
     }
 
+    /// The selection: a soft white glow just outside the shape, no hard outline.
+    /// Subtle, but brightest at the edge so the selected thing is still plain to see.
     pub fn focus(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        for (k, a) in [(10.0f32, 0x0cu32), (6.0, 0x14), (3.0, 0x22)] {
+        let n = 16;
+        for i in 0..n {
+            let k = 1.0 + i as f32 * 1.1; // distance out from the edge
+            let t = 1.0 - i as f32 / n as f32;
+            let a = (0x46 as f32 * t * t) as u32;
+            if a == 0 {
+                continue;
+            }
             if let Some(p) = rrect(x - k, y - k, w + 2.0 * k, h + 2.0 * k, r + k) {
-                self.px.fill_path(&p, &paint(a << 24 | 0xffffff), FillRule::Winding, Transform::identity(), None);
+                let st = Stroke { width: 1.6, ..Default::default() };
+                let mut pt = paint(a << 24 | 0xffffff);
+                pt.anti_alias = true;
+                self.px.stroke_path(&p, &pt, &st, Transform::identity(), None);
             }
         }
-        if let Some(p) = rrect(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0) {
-            self.px.stroke_path(&p, &paint(0xf2ffffff), &Stroke { width: 3.0, ..Default::default() }, Transform::identity(), None);
+    }
+
+    /// A card whose top `art_h` is the artwork edge to edge (cropped to fit), melting into
+    /// `base` below it, all inside one rounded shape: the big Now Playing card.
+    pub fn art_card(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, art_h: f32, base: u32) {
+        let (cw, ch) = (w.max(1.0) as u32, h.max(1.0) as u32);
+        let Some(mut card) = Pixmap::new(cw, ch) else { return };
+        card.fill(col(base));
+        if let Some(mut art) = Pixmap::new(cw, art_h.max(1.0) as u32) {
+            let k = (w / img.width() as f32).max(art_h / img.height() as f32);
+            let ox = (w - img.width() as f32 * k) / 2.0;
+            let oy = (art_h - img.height() as f32 * k) / 2.0;
+            let pp = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
+            art.draw_pixmap(0, 0, img.as_ref(), &pp, Transform::from_row(k, 0.0, 0.0, k, ox, oy), None);
+            // the lower part of the artwork fades out into the base
+            if let (Some(rc), Some(sh)) = (
+                Rect::from_xywh(0.0, 0.0, w, art_h),
+                LinearGradient::new(
+                    Point::from_xy(0.0, 0.0),
+                    Point::from_xy(0.0, art_h),
+                    vec![GradientStop::new(0.0, col(0xffffffff)), GradientStop::new(0.55, col(0xffffffff)), GradientStop::new(1.0, col(0x00ffffff))],
+                    SpreadMode::Pad,
+                    Transform::identity(),
+                ),
+            ) {
+                let mut p = Paint::default();
+                p.shader = sh;
+                p.blend_mode = tiny_skia::BlendMode::DestinationIn;
+                art.fill_rect(rc, &p, Transform::identity(), None);
+            }
+            card.draw_pixmap(0, 0, art.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
+        self.image(&card, x, y, w, h, r, 1.0);
     }
 
     fn fill_path(&mut self, pb: PathBuilder, argb: u32) {
