@@ -7,6 +7,7 @@ mod apps;
 mod logs;
 mod settings;
 mod tasks;
+mod wallpick;
 
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::ipc::{self, State};
@@ -46,6 +47,7 @@ const MUSIC_PAK: &str = "/mnt/SDCARD/Tools/tg5040/SaranPod Music.pak";
 struct Cfg {
     follow_theme: bool, // use the NextUI theme's accent colour instead of SaranPod red
     wallpaper: bool,    // show the NextUI theme wallpaper on the home screen
+    wp: String,         // a picture from the SD card's Wallpapers folder ("" = the theme's)
     clock12: bool,      // 12-hour clock
     clocks: bool,       // show the clock widgets on the Widgets page (off by default)
     tiles: bool,        // Home menu as 2×2 tiles + Control Centre/Power, not the list
@@ -66,7 +68,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), clock12: get("clock12", false), clocks: get("clocks", false), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home }
@@ -75,7 +77,7 @@ impl Cfg {
         let _ = std::fs::create_dir_all(DATA);
         let _ = std::fs::write(
             format!("{DATA}/theme.cfg"),
-            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(",")),
+            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp),
         );
     }
 }
@@ -958,6 +960,13 @@ impl App {
 fn wallpaper(app: &mut App, folder: Option<&str>) -> Option<Pixmap> {
     if !app.cfg.wallpaper {
         return None;
+    }
+    // a wallpaper chosen in Settings is used everywhere
+    if !app.cfg.wp.is_empty() {
+        let wp = app.cfg.wp.clone();
+        if let Some(p) = app.theme.file(&wp, 1024) {
+            return Some(p);
+        }
     }
     match folder {
         Some(f) => app.theme.wallpaper(Some(f)).or_else(|| app.theme.wallpaper(None)),
@@ -2898,7 +2907,7 @@ fn main() {
         }
         let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass")));
         let period = if app.music.playing { 500 } else if clock_visible { 1000 } else { 10_000 };
-        if Gfx::shot_pending() {
+        if Gfx::shot_pending() || settings::busy(&app) {
             dirty = true;
         }
         // a scrolling title: about 30 frames a second

@@ -58,6 +58,7 @@ pub struct SetUi {
     kb: Option<(&'static str, Keyboard)>, // the on-screen keyboard, and the setting it writes
     wjoin: Option<WJoin>,                  // a Wi-Fi network being joined, between keyboards
     viewer: Option<crate::logs::Viewer>,  // a log open full screen
+    wpick: Option<crate::wallpick::Picker>, // the wallpaper picker, full screen
     confirm: Option<(String, std::time::Instant)>, // a task waiting for a second A
 }
 
@@ -232,7 +233,8 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     title: "Colour",
                     rows: vec![
                         row("accent", "Accent colour", Ctl::Popup(ai, ACCENTS.iter().map(|a| a.1).collect(), dots)),
-                        row("wallpaper", "Theme wallpaper", Ctl::Toggle(app.cfg.wallpaper)),
+                        row("wallpaper", "Wallpaper", Ctl::Toggle(app.cfg.wallpaper)),
+                        row("wallpick", "Choose wallpaper", Ctl::Button(crate::wallpick::name(&app.cfg.wp))),
                     ],
                 },
             ]);
@@ -571,6 +573,21 @@ fn choose(app: &mut App, key: &str, i: usize) {
 
 pub fn button(app: &mut App, b: u8) {
     let Some(mut ui) = app.set.take() else { return };
+    if let Some(p) = ui.wpick.as_ref() {
+        match b {
+            B_A => {
+                app.cfg.wp = p.chosen();
+                app.cfg.wallpaper = true;
+                app.cfg.save();
+                app.toast(&format!("Wallpaper: {}", crate::wallpick::name(&app.cfg.wp)));
+                ui.wpick = None;
+            }
+            B_B | B_MENU => ui.wpick = None,
+            _ => {}
+        }
+        app.set = Some(ui);
+        return;
+    }
     if let Some(v) = ui.viewer.as_mut() {
         match b {
             B_B | B_MENU => ui.viewer = None,
@@ -670,6 +687,7 @@ pub fn button(app: &mut App, b: u8) {
                 }
             }
             Some(("hometitle", false, None)) => ui.kb = Some(("hometitle", Keyboard::new("Home title", &app.cfg.title, 24))),
+            Some(("wallpick", false, None)) => ui.wpick = Some(crate::wallpick::Picker::open(&app.cfg.wp)),
             Some((k, false, None)) if k.starts_with("wf") || k.starts_with("wifi-") => wifi_press(app, &mut ui, k),
             Some((k, false, None)) => press(app, k),
             _ => {}
@@ -706,6 +724,11 @@ pub fn button(app: &mut App, b: u8) {
 
 pub fn hat(app: &mut App, dx: i32, dy: i32) {
     let Some(mut ui) = app.set.take() else { return };
+    if let Some(p) = ui.wpick.as_mut() {
+        p.hat(dx, dy);
+        app.set = Some(ui);
+        return;
+    }
     if let Some(v) = ui.viewer.as_mut() {
         v.hat(dx, dy);
         app.set = Some(ui);
@@ -875,11 +898,22 @@ fn glass_preview(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32) {
     }
 }
 
+/// Settings wants more frames (thumbnails loading).
+pub fn busy(app: &App) -> bool {
+    app.set.as_ref().and_then(|u| u.wpick.as_ref()).is_some_and(|p| p.loading())
+}
+
 pub fn draw(g: &mut Gfx, app: &mut App) {
     if let Some(n) = wifi::STATE.lock().unwrap().note.take() {
         app.toast(&n);
     }
     if let Some(mut ui) = app.set.take() {
+        if let Some(p) = ui.wpick.as_mut() {
+            let theme_wp = app.theme.wallpaper(None);
+            p.draw(g, &app.sys, theme_wp.as_ref(), &app.cfg.wp);
+            app.set = Some(ui);
+            return;
+        }
         if let Some(v) = ui.viewer.as_mut() {
             v.draw(g, &app.sys);
             app.set = Some(ui);
