@@ -2271,6 +2271,9 @@ fn main() {
     saranpod_ui::init_log("SaranPod");
     log("SaranPod theme starting");
     let sys = saranpod_ui::sys::Sys::new();
+    // an app may have left the screen dark (Boombrick turns the backlight off for its
+    // screen-off mode and can quit that way): Home always starts lit
+    sys.backlight(true);
     let cfg = Cfg::load();
     let theme = Theme::load(cfg.follow_theme);
     saranpod_ui::set_12h(cfg.clock12);
