@@ -239,7 +239,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     wd::backdrop(g, app.backdrop.as_ref(), accent, 0);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let depth = app.stack.len();
-    let back = if depth > 1 { format!("‹ {}", app.stack[depth - 2].title) } else { "Navidrome library".into() };
+    let back = if depth > 1 { format!("‹ {}", app.stack[depth - 2].title) } else { if api::offline() { "Offline · songs on this Brick".into() } else { "Navidrome library".into() } };
     let (title, cover_id, collection, count, n) = {
         let p = app.stack.last().unwrap();
         (p.title.clone(), p.cover.clone(), p.collection, p.songs().len(), p.rows.len())

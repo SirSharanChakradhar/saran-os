@@ -76,7 +76,8 @@ fn saran_player() -> Option<Player> {
 /// Send a command to one player.
 fn command(bus: Option<&mpris::Bus>, p: &Player, cmd: &str) {
     if p.key == SARAN {
-        music_request(&json!({"cmd": cmd}));
+        // Saran Music's "play" starts a new list of songs; carrying on is "resume"
+        music_request(&json!({"cmd": if cmd == "play" { "resume" } else { cmd }}));
     } else if let Some(b) = bus {
         b.command(&p.key, &p.path, cmd);
     }

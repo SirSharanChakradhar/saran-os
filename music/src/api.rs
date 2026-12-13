@@ -110,7 +110,19 @@ impl Server {
     }
 
     pub fn call(&self, method: &str, q: &str) -> Result<Value, String> {
-        let r = self.agent.get(&self.url(method, q)).timeout(Duration::from_secs(20)).call().map_err(|e| short_err(&e.to_string()))?;
+        if offline() {
+            return Err("Offline".into());
+        }
+        let r = match self.agent.get(&self.url(method, q)).timeout(Duration::from_secs(20)).call() {
+            Ok(r) => r,
+            Err(e) => {
+                if matches!(e, ureq::Error::Transport(_)) {
+                    *OFFLINE.lock().unwrap() = Some(std::time::Instant::now());
+                }
+                return Err(short_err(&e.to_string()));
+            }
+        };
+        *OFFLINE.lock().unwrap() = None;
         let v: Value = serde_json::from_reader(r.into_reader()).map_err(|e| e.to_string())?;
         let root = &v["subsonic-response"];
         if root["status"] != "ok" {
@@ -119,7 +131,7 @@ impl Server {
         Ok(root.clone())
     }
 
-    pub fn playlists(&self) -> Result<Vec<Entry>, String> {
+    fn playlists_net(&self) -> Result<Vec<Entry>, String> {
         let v = self.call("getPlaylists", "")?;
         Ok(arr(&v["playlists"]["playlist"])
             .iter()
@@ -133,7 +145,7 @@ impl Server {
             .collect())
     }
 
-    pub fn artists(&self) -> Result<Vec<Entry>, String> {
+    fn artists_net(&self) -> Result<Vec<Entry>, String> {
         let v = self.call("getArtists", "")?;
         let mut out = vec![];
         for idx in arr(&v["artists"]["index"]) {
@@ -156,13 +168,13 @@ impl Server {
         Entry { id: s(a, "id"), title: s(a, "name"), sub: format!("{}{}", s(a, "artist"), yr), cover: s(a, "coverArt"), kind: Kind::Album }
     }
 
-    pub fn artist_albums(&self, id: &str) -> Result<Vec<Entry>, String> {
+    fn artist_albums_net(&self, id: &str) -> Result<Vec<Entry>, String> {
         let v = self.call("getArtist", &format!("&id={}", enc(id)))?;
         Ok(arr(&v["artist"]["album"]).iter().map(Self::album_entry).collect())
     }
 
     /// type: newest, recent, frequent, alphabeticalByName, random, starred …
-    pub fn album_list(&self, kind: &str, size: u32) -> Result<Vec<Entry>, String> {
+    fn album_list_net(&self, kind: &str, size: u32) -> Result<Vec<Entry>, String> {
         let v = self.call("getAlbumList2", &format!("&type={kind}&size={size}"))?;
         Ok(arr(&v["albumList2"]["album"]).iter().map(Self::album_entry).collect())
     }
@@ -177,18 +189,18 @@ impl Server {
             .collect()
     }
 
-    pub fn album(&self, id: &str) -> Result<Vec<Entry>, String> {
+    fn album_net(&self, id: &str) -> Result<Vec<Entry>, String> {
         let v = self.call("getAlbum", &format!("&id={}", enc(id)))?;
         Ok(Self::songs(&v["album"]["song"]))
     }
 
-    pub fn playlist(&self, id: &str) -> Result<Vec<Entry>, String> {
+    fn playlist_net(&self, id: &str) -> Result<Vec<Entry>, String> {
         let v = self.call("getPlaylist", &format!("&id={}", enc(id)))?;
         Ok(Self::songs(&v["playlist"]["entry"]))
     }
 
     /// Every song, A–Z by title (search3 with an empty query pages through the library).
-    pub fn all_songs(&self) -> Result<Vec<Entry>, String> {
+    fn all_songs_net(&self) -> Result<Vec<Entry>, String> {
         let mut out = vec![];
         let page = 500;
         for k in 0..40 {
@@ -209,12 +221,12 @@ impl Server {
         Ok(out)
     }
 
-    pub fn starred(&self) -> Result<Vec<Entry>, String> {
+    fn starred_net(&self) -> Result<Vec<Entry>, String> {
         let v = self.call("getStarred2", "")?;
         Ok(Self::songs(&v["starred2"]["song"]))
     }
 
-    pub fn random(&self, n: u32) -> Result<Vec<Entry>, String> {
+    fn random_net(&self, n: u32) -> Result<Vec<Entry>, String> {
         let v = self.call("getRandomSongs", &format!("&size={n}"))?;
         Ok(Self::songs(&v["randomSongs"]["song"]))
     }
@@ -240,18 +252,71 @@ impl Server {
         serde_json::json!({"synced": false, "lines": []})
     }
 
+    // ---- the library: the server's, or the SD card's when the server is out of reach
+
+    pub fn playlists(&self) -> Result<Vec<Entry>, String> {
+        or_local(self.playlists_net(), || local::folders(|| Kind::Playlist))
+    }
+    pub fn artists(&self) -> Result<Vec<Entry>, String> {
+        or_local(self.artists_net(), local::artists)
+    }
+    pub fn artist_albums(&self, id: &str) -> Result<Vec<Entry>, String> {
+        if id.starts_with("local-") {
+            return Ok(local::artist(id));
+        }
+        self.artist_albums_net(id)
+    }
+    pub fn album_list(&self, kind: &str, size: u32) -> Result<Vec<Entry>, String> {
+        let r = self.album_list_net(kind, size);
+        if kind == "newest" {
+            or_local(r, local::recent)
+        } else {
+            or_local(r, || local::folders(|| Kind::Album))
+        }
+    }
+    pub fn album(&self, id: &str) -> Result<Vec<Entry>, String> {
+        if id.starts_with("local-") {
+            return Ok(local::folder(id));
+        }
+        self.album_net(id)
+    }
+    pub fn playlist(&self, id: &str) -> Result<Vec<Entry>, String> {
+        if id.starts_with("local-") {
+            return Ok(local::folder(id));
+        }
+        self.playlist_net(id)
+    }
+    pub fn all_songs(&self) -> Result<Vec<Entry>, String> {
+        or_local(self.all_songs_net(), local::songs)
+    }
+    pub fn starred(&self) -> Result<Vec<Entry>, String> {
+        or_local(self.starred_net(), local::starred)
+    }
+    pub fn random(&self, n: u32) -> Result<Vec<Entry>, String> {
+        or_local(self.random_net(n), || local::random(n as usize))
+    }
+
     pub fn star(&self, id: &str, on: bool) {
+        if id.starts_with("file:") {
+            return;
+        }
         let _ = self.call(if on { "star" } else { "unstar" }, &format!("&id={}", enc(id)));
     }
 
     /// submission=false is "now playing", true counts a play.
     pub fn scrobble(&self, id: &str, submission: bool) {
+        if id.starts_with("file:") {
+            return;
+        }
         let _ = self.call("scrobble", &format!("&id={}&submission={submission}", enc(id)));
     }
 
     /// Stream URL. `format=raw` stops server-side per-player transcoding;
     /// formats we can't decode (opus, wma, ape …) are sent as MP3.
     pub fn stream_url(&self, sg: &Song) -> String {
+        if sg.id.starts_with("file:") {
+            return sg.id.clone(); // a song on the SD card
+        }
         let native = matches!(sg.suffix.as_str(), "mp3" | "flac" | "m4a" | "aac" | "alac" | "ogg" | "oga" | "wav" | "mp4");
         let q = match (self.quality.as_str(), native) {
             ("mp3_320", _) | (_, false) => "&format=mp3&maxBitRate=320".to_string(),
@@ -262,6 +327,11 @@ impl Server {
     }
 
     pub fn open(&self, url: &str) -> Result<(Box<dyn Read + Send>, Option<u64>, String), String> {
+        if let Some(path) = url.strip_prefix("file:") {
+            let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let len = f.metadata().ok().map(|m| m.len());
+            return Ok((Box::new(f), len, String::new()));
+        }
         let r = self.agent.get(url).call().map_err(|e| short_err(&e.to_string()))?;
         let len = r.header("Content-Length").and_then(|l| l.parse().ok());
         let ct = r.content_type().to_string();
@@ -269,6 +339,9 @@ impl Server {
     }
 
     pub fn cover_bytes(&self, id: &str, size: u32) -> Option<Vec<u8>> {
+        if let Some(path) = id.strip_prefix("file:") {
+            return local::cover(path);
+        }
         let r = self.agent.get(&self.url("getCoverArt", &format!("&id={}&size={size}", enc(id)))).timeout(Duration::from_secs(15)).call().ok()?;
         let mut b = Vec::new();
         r.into_reader().take(4 << 20).read_to_end(&mut b).ok()?;
@@ -286,4 +359,197 @@ fn short_err(e: &str) -> String {
         None => e.to_string(),
     };
     e.chars().take(120).collect()
+}
+
+/// Set when the server could not be reached; calls skip it for a while, so offline
+/// screens do not each wait for a timeout.
+static OFFLINE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// True while the server is out of reach and the library comes from the SD card.
+pub fn offline() -> bool {
+    OFFLINE.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+}
+
+/// The server's answer, or else the songs on the SD card.
+fn or_local(r: Result<Vec<Entry>, String>, f: impl FnOnce() -> Vec<Entry>) -> Result<Vec<Entry>, String> {
+    match r {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let v = f();
+            if v.is_empty() { Err(e) } else { Ok(v) }
+        }
+    }
+}
+
+/// Songs saved on the SD card (/mnt/SDCARD/Music, files named "Artist - Title.flac"):
+/// what Saran Music plays when the server is out of reach.
+pub mod local {
+    use super::{Entry, Kind, Song};
+    use std::sync::{LazyLock, Mutex};
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+
+    const DIR: &str = "/mnt/SDCARD/Music";
+    const EXTS: [&str; 8] = ["flac", "mp3", "m4a", "aac", "ogg", "oga", "wav", "alac"];
+
+    struct Track {
+        song: Song,
+        folder: String,
+        added: u64,
+    }
+
+    static CACHE: LazyLock<Mutex<Option<(Instant, std::sync::Arc<Vec<Track>>)>>> = LazyLock::new(|| Mutex::new(None));
+
+    fn walk(dir: &std::path::Path, folder: &str, out: &mut Vec<Track>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, if folder.is_empty() { &name } else { folder }, out);
+                continue;
+            }
+            let Some((stem, ext)) = name.rsplit_once('.') else { continue };
+            let ext = ext.to_lowercase();
+            if !EXTS.contains(&ext.as_str()) {
+                continue;
+            }
+            let (artist, title) = stem.split_once(" - ").map(|(a, t)| (a.trim().to_string(), t.trim().to_string())).unwrap_or_else(|| (String::new(), stem.to_string()));
+            let id = format!("file:{}", p.display());
+            let added = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            let song = Song { id: id.clone(), title, artist, album: folder.to_string(), cover: id, suffix: ext, duration: 0, starred: folder == "Starred" };
+            out.push(Track { song, folder: folder.to_string(), added });
+        }
+    }
+
+    fn tracks() -> std::sync::Arc<Vec<Track>> {
+        let mut c = CACHE.lock().unwrap();
+        if let Some((t, v)) = c.as_ref() {
+            if t.elapsed() < Duration::from_secs(60) {
+                return v.clone();
+            }
+        }
+        let mut v = vec![];
+        walk(std::path::Path::new(DIR), "", &mut v);
+        v.sort_by_cached_key(|t| t.song.title.to_lowercase());
+        let v = std::sync::Arc::new(v);
+        *c = Some((Instant::now(), v.clone()));
+        v
+    }
+
+    fn entry(t: &Track) -> Entry {
+        let sg = t.song.clone();
+        Entry { id: sg.id.clone(), title: sg.title.clone(), sub: sg.artist.clone(), cover: sg.cover.clone(), kind: Kind::Song(sg) }
+    }
+
+    /// The first name of "A, B & C feat. D".
+    fn main_artist(a: &str) -> &str {
+        let mut end = a.len();
+        for sep in [", ", " & ", " feat", " ft.", " x "] {
+            if let Some(i) = a.find(sep) {
+                end = end.min(i);
+            }
+        }
+        a[..end].trim()
+    }
+
+    pub fn songs() -> Vec<Entry> {
+        tracks().iter().map(entry).collect()
+    }
+
+    pub fn recent() -> Vec<Entry> {
+        let t = tracks();
+        let mut v: Vec<&Track> = t.iter().collect();
+        v.sort_by_key(|t| std::cmp::Reverse(t.added));
+        v.into_iter().map(entry).collect()
+    }
+
+    pub fn starred() -> Vec<Entry> {
+        let t = tracks();
+        let s: Vec<Entry> = t.iter().filter(|t| t.song.starred).map(entry).collect();
+        if s.is_empty() { t.iter().map(entry).collect() } else { s }
+    }
+
+    pub fn random(n: usize) -> Vec<Entry> {
+        let mut v = songs();
+        let mut seed = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) | 1;
+        for i in (1..v.len()).rev() {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            v.swap(i, (seed % (i as u64 + 1)) as usize);
+        }
+        v.truncate(n);
+        v
+    }
+
+    pub fn artists() -> Vec<Entry> {
+        let t = tracks();
+        let mut names: Vec<(String, usize)> = vec![];
+        for tr in t.iter() {
+            let a = main_artist(&tr.song.artist).to_string();
+            if a.is_empty() {
+                continue;
+            }
+            match names.iter_mut().find(|n| n.0 == a) {
+                Some(n) => n.1 += 1,
+                None => names.push((a, 1)),
+            }
+        }
+        names.sort_by_cached_key(|n| n.0.to_lowercase());
+        names
+            .into_iter()
+            .map(|(a, n)| Entry { id: format!("local-artist:{a}"), title: a, sub: format!("{n} song{}", if n == 1 { "" } else { "s" }), cover: String::new(), kind: Kind::Artist })
+            .collect()
+    }
+
+    pub fn artist(id: &str) -> Vec<Entry> {
+        let a = id.trim_start_matches("local-artist:");
+        tracks().iter().filter(|t| main_artist(&t.song.artist) == a).map(entry).collect()
+    }
+
+    /// Each folder (Starred, YouTube …) is a playlist.
+    pub fn folders(kind: fn() -> Kind) -> Vec<Entry> {
+        let t = tracks();
+        let mut f: Vec<(String, usize, String)> = vec![];
+        for tr in t.iter() {
+            match f.iter_mut().find(|x| x.0 == tr.folder) {
+                Some(x) => x.1 += 1,
+                None => f.push((tr.folder.clone(), 1, tr.song.cover.clone())),
+            }
+        }
+        f.into_iter()
+            .map(|(name, n, cover)| Entry { id: format!("local-dir:{name}"), title: if name.is_empty() { "Music".into() } else { name }, sub: format!("{n} songs"), cover, kind: kind() })
+            .collect()
+    }
+
+    pub fn folder(id: &str) -> Vec<Entry> {
+        let name = id.trim_start_matches("local-dir:");
+        let name = if name == "Music" { "" } else { name };
+        tracks().iter().filter(|t| t.folder == name).map(entry).collect()
+    }
+
+    /// The picture inside a song file.
+    pub fn cover(path: &str) -> Option<Vec<u8>> {
+        use symphonia::core::formats::FormatOptions;
+        use symphonia::core::io::MediaSourceStream;
+        use symphonia::core::meta::MetadataOptions;
+        use symphonia::core::probe::Hint;
+        let f = std::fs::File::open(path).ok()?;
+        let mss = MediaSourceStream::new(Box::new(f), Default::default());
+        let mut hint = Hint::new();
+        if let Some((_, ext)) = path.rsplit_once('.') {
+            hint.with_extension(ext);
+        }
+        let mut p = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default()).ok()?;
+        if let Some(m) = p.metadata.get() {
+            if let Some(v) = m.current().and_then(|r| r.visuals().first().map(|v| v.data.to_vec())) {
+                return Some(v);
+            }
+        }
+        let m = p.format.metadata();
+        m.current().and_then(|r| r.visuals().first().map(|v| v.data.to_vec()))
+    }
 }
