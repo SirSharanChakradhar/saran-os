@@ -464,6 +464,7 @@ pub struct Gfx {
     /// copies them instead of resampling the full image every time.
     scaled: std::collections::HashMap<(u64, u32, u32, u32), (Pixmap, u64)>,
     tick: u64, // use counter for the cache: least recently used goes first
+    seen: std::collections::HashSet<(u64, u32, u32, u32)>, // layers asked for once so far
 }
 
 /// Memory the scaled-picture cache may use (bytes).
@@ -492,7 +493,7 @@ pub enum Align {
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0 }
+        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new() }
     }
 
     pub fn fill(&mut self, argb: u32) {
@@ -766,6 +767,14 @@ impl Gfx {
         }
         let key = (hsh, lw, lh, tag | 0x4000_0000);
         if !self.scaled.contains_key(&key) {
+            // only something drawn twice in the same place is worth keeping: a card that
+            // is sliding or scrolling gets a new box every frame, so it is drawn directly
+            if self.seen.len() > 512 {
+                self.seen.clear();
+            }
+            if self.seen.insert(key) {
+                return draw(self, x, y, w, h, r);
+            }
             let Some(layer) = Pixmap::new(lw, lh) else { return draw(self, x, y, w, h, r) };
             let frame = std::mem::replace(&mut self.px, layer);
             draw(self, x - ox, y - oy, w, h, r);

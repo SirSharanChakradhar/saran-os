@@ -107,6 +107,13 @@ fn run(launch: &str, extra: &[String]) -> i32 {
     let mut mounted = vec![];
     for f in &found {
         let t = f.to_string_lossy().to_string();
+        // a pak that was force-closed last time never got its covers taken off: take them
+        // off now, or every launch would stack one more mount on the same file
+        for _ in 0..16 {
+            if unsafe { libc::umount2(cstr(&t).as_ptr(), libc::MNT_DETACH) } != 0 {
+                break;
+            }
+        }
         let r = unsafe { libc::mount(cstr(&me).as_ptr(), cstr(&t).as_ptr(), std::ptr::null(), libc::MS_BIND, std::ptr::null()) };
         if r == 0 {
             mounted.push(t);
@@ -147,6 +154,8 @@ fn run(launch: &str, extra: &[String]) -> i32 {
 }
 
 const BG: &str = "/tmp/saranpod-bg";
+/// Where paks write their logs (shown in Settings › System › Logs).
+const TMP_LOGS: &str = "/tmp/logs";
 
 /// The environment NextUI gives every pak (MinUI.pak/launch.sh), so paks written for NextUI find
 /// their folders, libraries and the device name.
@@ -169,7 +178,9 @@ fn nextui_env() -> Vec<(String, String)> {
         ("CORES_PATH".into(), format!("{sys}/cores")),
         ("USERDATA_PATH".into(), user.clone()),
         ("SHARED_USERDATA_PATH".into(), format!("{sd}/.userdata/shared")),
-        ("LOGS_PATH".into(), format!("{user}/logs")),
+        // in memory: the SD card is mounted "sync", where each log line costs about a
+        // quarter of a second, and paks that trace every step (set -x) crawled for minutes
+        ("LOGS_PATH".into(), { let _ = std::fs::create_dir_all(TMP_LOGS); TMP_LOGS.into() }),
         ("HOOKS_PATH".into(), format!("{user}/.hooks")),
         ("HOME".into(), user.clone()),
         ("LD_LIBRARY_PATH".into(), format!("{sys}/lib:/usr/trimui/lib:{}", get("LD_LIBRARY_PATH")).trim_end_matches(':').to_string()),

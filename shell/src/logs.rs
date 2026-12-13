@@ -53,7 +53,7 @@ pub fn list() -> Vec<Log> {
             }
         }
     };
-    if let Ok(rd) = std::fs::read_dir(APP_LOGS) {
+    for rd in [APP_LOGS, "/tmp/logs"].iter().filter_map(|d| std::fs::read_dir(d).ok()) {
         for e in rd.flatten() {
             let f = e.file_name().to_string_lossy().into_owned();
             if let Some(stem) = f.strip_suffix(".txt").or_else(|| f.strip_suffix(".log")) {
