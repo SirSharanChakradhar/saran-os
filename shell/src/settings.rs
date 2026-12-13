@@ -56,6 +56,7 @@ pub struct SetUi {
     popup: Option<usize>, // open pop-up menu: highlighted option
     preview: Option<(String, Pixmap)>, // style preview picture, and what it shows
     kb: Option<(&'static str, Keyboard)>, // the on-screen keyboard, and the setting it writes
+    wjoin: Option<WJoin>,                  // a Wi-Fi network being joined, between keyboards
     viewer: Option<crate::logs::Viewer>,  // a log open full screen
     confirm: Option<(String, std::time::Instant)>, // a task waiting for a second A
 }
@@ -113,16 +114,47 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 Group { title: "Logs · newest first", rows: logs },
             ]
         }
-        "Wi-Fi" => vec![
-            Group { title: "", rows: vec![row("wifi", "Wi-Fi", Ctl::Toggle(st.wifi))] },
-            Group {
-                title: "Network",
-                rows: vec![
-                    info("Name", if app.stats.ssid.is_empty() { "Not connected".to_string() } else { app.stats.ssid.clone() }),
-                    info("IP address", if app.stats.ip.is_empty() { "—".to_string() } else { app.stats.ip.clone() }),
-                ],
-            },
-        ],
+        "Wi-Fi" => {
+            let mut groups = vec![
+                Group { title: "", rows: vec![row("wifi", "Wi-Fi", Ctl::Toggle(st.wifi))] },
+                Group {
+                    title: "Network",
+                    rows: vec![
+                        info("Name", if app.stats.ssid.is_empty() { "Not connected".to_string() } else { app.stats.ssid.clone() }),
+                        info("IP address", if app.stats.ip.is_empty() { "—".to_string() } else { app.stats.ip.clone() }),
+                    ],
+                },
+            ];
+            if st.wifi {
+                wifi::watch();
+                let w = wifi::STATE.lock().unwrap();
+                let in_range = |ssid: &str| w.nets.iter().any(|n| n.ssid == ssid);
+                let mine: Vec<SRow> = w
+                    .saved
+                    .iter()
+                    .map(|n| {
+                        let st = match &w.busy {
+                            Some((b, what)) if *b == n.ssid => what.clone(),
+                            _ if n.current || app.stats.ssid == n.ssid => "Connected".into(),
+                            _ if in_range(&n.ssid) => "Join".into(),
+                            _ => "Not in range".into(),
+                        };
+                        row(wifi::key(format!("wfs:{}", n.id)), n.ssid.clone(), Ctl::Button(st))
+                    })
+                    .collect();
+                groups.push(Group { title: "My networks · X forgets", rows: if mine.is_empty() { vec![info("None yet", "")] } else { mine } });
+                let mut other = vec![row("wifi-search", "Search again", Ctl::Button(if w.scanning { "Searching…".into() } else { "Search".into() }))];
+                other.extend(
+                    w.nets
+                        .iter()
+                        .filter(|n| !w.saved.iter().any(|m| m.ssid == n.ssid))
+                        .map(|n| row(wifi::key(format!("wf:{}", n.ssid)), n.ssid.clone(), Ctl::Button(n.status(&w.busy)))),
+                );
+                other.push(row("wifi-other", "Join other network…", Ctl::Button("Hidden".into())));
+                groups.push(Group { title: "Networks nearby", rows: other });
+            }
+            groups
+        }
         "Bluetooth" => {
             let _ = &out_kind;
             let mut groups = vec![Group { title: "", rows: vec![row("bluetooth", "Bluetooth", Ctl::Toggle(st.bluetooth))] }];
@@ -330,6 +362,91 @@ fn toggle(app: &mut App, key: &str) {
     }
 }
 
+/// A network being joined: asked for its name (if hidden), username (if a login), then password.
+struct WJoin {
+    ssid: String,
+    sec: &'static str, // open, psk, eap
+    user: String,
+    hidden: bool,
+}
+
+/// A on a Wi-Fi row: join, or ask for what joining needs.
+fn wifi_press(app: &mut App, ui: &mut SetUi, key: &str) {
+    if key == "wifi-search" {
+        wifi::scan();
+    } else if key == "wifi-other" {
+        ui.wjoin = Some(WJoin { ssid: String::new(), sec: "psk", user: String::new(), hidden: true });
+        ui.kb = Some(("wifi-name", Keyboard::new("Network name", "", 32).plain()));
+    } else if let Some(id) = key.strip_prefix("wfs:") {
+        let w = wifi::STATE.lock().unwrap();
+        let Some(n) = w.saved.iter().find(|n| n.id == id) else { return };
+        if n.current || app.stats.ssid == n.ssid || w.busy.is_some() {
+            return;
+        }
+        let (id, ssid) = (n.id.clone(), n.ssid.clone());
+        drop(w);
+        wifi::use_saved(id, ssid);
+    } else if let Some(ssid) = key.strip_prefix("wf:") {
+        let w = wifi::STATE.lock().unwrap();
+        let Some(n) = w.nets.iter().find(|n| n.ssid == ssid) else { return };
+        let (sec, busy) = (n.sec.clone(), w.busy.is_some());
+        drop(w);
+        if busy {
+            return;
+        }
+        let ssid = ssid.to_string();
+        match sec.as_str() {
+            "open" => wifi::join(ssid, "open", String::new(), String::new(), false),
+            "psk" => {
+                ui.kb = Some(("wifi-pass", Keyboard::new(&format!("Password for {ssid}"), "", 63).password()));
+                ui.wjoin = Some(WJoin { ssid, sec: "psk", user: String::new(), hidden: false });
+            }
+            "eap" => {
+                ui.kb = Some(("wifi-user", Keyboard::new(&format!("Username for {ssid} (e.g. s1234567@uni.edu.au)"), "", 64).plain()));
+                ui.wjoin = Some(WJoin { ssid, sec: "eap", user: String::new(), hidden: false });
+            }
+            _ => app.toast("This network uses WPA3 or WEP, which the Brick's Wi-Fi can't join"),
+        }
+    }
+}
+
+/// Text from a Wi-Fi keyboard: on to the next question, or join.
+fn wifi_typed(app: &mut App, ui: &mut SetUi, key: &str, text: String) {
+    let Some(mut j) = ui.wjoin.take() else { return };
+    match key {
+        "wifi-name" => {
+            if text.is_empty() {
+                return;
+            }
+            ui.kb = Some(("wifi-pass", Keyboard::new(&format!("Password for {text} (empty if none)"), "", 63).password()));
+            j.ssid = text;
+            ui.wjoin = Some(j);
+        }
+        "wifi-user" => {
+            if text.is_empty() {
+                app.toast("Type your username to log in");
+                ui.kb = Some(("wifi-user", Keyboard::new(&format!("Username for {}", j.ssid), "", 64).plain()));
+                ui.wjoin = Some(j);
+                return;
+            }
+            ui.kb = Some(("wifi-pass", Keyboard::new(&format!("Password for {text}"), "", 63).password()));
+            j.user = text;
+            ui.wjoin = Some(j);
+        }
+        _ => {
+            let sec = if j.hidden && text.is_empty() { "open" } else { j.sec };
+            if sec == "psk" && !(8..=63).contains(&text.chars().count()) {
+                app.toast("Wi-Fi passwords are 8 to 63 characters");
+                ui.kb = Some(("wifi-pass", Keyboard::new(&format!("Password for {}", j.ssid), &text, 63).password()));
+                ui.wjoin = Some(j);
+                return;
+            }
+            app.toast(&format!("Joining {}…", j.ssid));
+            wifi::join(j.ssid, sec, j.user, text, j.hidden);
+        }
+    }
+}
+
 /// Text typed on the keyboard, for the setting `key`.
 fn typed(app: &mut App, key: &str, text: String) {
     if key == "hometitle" {
@@ -479,15 +596,21 @@ pub fn button(app: &mut App, b: u8) {
             B_L1 => { kb.left(); Kb::Typing }
             B_R1 => { kb.right(); Kb::Typing }
             B_START => kb.done(),
+            B_SELECT => { kb.reveal(); Kb::Typing }
             B_MENU => { cancel = true; Kb::Typing }
             _ => Kb::Typing,
         };
         if let Kb::Done(text) = r {
-            typed(app, key, text);
-            cancel = true;
+            ui.kb = None;
+            if key.starts_with("wifi-") {
+                wifi_typed(app, &mut ui, key, text);
+            } else {
+                typed(app, key, text);
+            }
         }
         if cancel {
             ui.kb = None;
+            ui.wjoin = None;
         }
         app.set = Some(ui);
         return;
@@ -547,6 +670,7 @@ pub fn button(app: &mut App, b: u8) {
                 }
             }
             Some(("hometitle", false, None)) => ui.kb = Some(("hometitle", Keyboard::new("Home title", &app.cfg.title, 24))),
+            Some((k, false, None)) if k.starts_with("wf") || k.starts_with("wifi-") => wifi_press(app, &mut ui, k),
             Some((k, false, None)) => press(app, k),
             _ => {}
         },
@@ -555,6 +679,18 @@ pub fn button(app: &mut App, b: u8) {
                 if let Some(mac) = bt::mac_of(k) {
                     bt::act("bt-forget", &mac);
                     app.toast("Forgetting device");
+                } else if let Some(id) = k.strip_prefix("wfs:") {
+                    let name = wifi::STATE.lock().unwrap().saved.iter().find(|n| n.id == id).map(|n| n.ssid.clone()).unwrap_or_default();
+                    // A twice within 3 s, like stopping an app
+                    let again = ui.confirm.as_ref().is_some_and(|(c, t)| c == k && t.elapsed().as_secs() < 3);
+                    if again {
+                        ui.confirm = None;
+                        wifi::forget(id.to_string());
+                        app.toast(&format!("Forgot {name}"));
+                    } else {
+                        ui.confirm = Some((k.to_string(), std::time::Instant::now()));
+                        app.toast(&format!("Press X again to forget {name}"));
+                    }
                 }
             }
         }
@@ -740,6 +876,9 @@ fn glass_preview(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32) {
 }
 
 pub fn draw(g: &mut Gfx, app: &mut App) {
+    if let Some(n) = wifi::STATE.lock().unwrap().note.take() {
+        app.toast(&n);
+    }
     if let Some(mut ui) = app.set.take() {
         if let Some(v) = ui.viewer.as_mut() {
             v.draw(g, &app.sys);
@@ -1084,6 +1223,170 @@ mod bt {
             sysd_out(&[cmd, &mac]);
             STATE.lock().unwrap().busy = None;
             refresh();
+        });
+    }
+}
+
+/// Wi-Fi networks for the Settings page: the system service does the work, this keeps a
+/// fresh copy for drawing and runs the slow calls on threads.
+mod wifi {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::sync::{LazyLock, Mutex};
+    use std::time::{Duration, Instant};
+
+    pub struct Net {
+        pub ssid: String,
+        pub signal: i32,
+        pub sec: String, // open, psk, eap, sae, wep
+    }
+
+    impl Net {
+        pub fn status(&self, busy: &Option<(String, String)>) -> String {
+            if let Some((s, what)) = busy {
+                if *s == self.ssid {
+                    return what.clone();
+                }
+            }
+            let kind = match self.sec.as_str() {
+                "open" => "Open",
+                "psk" => "Password",
+                "eap" => "Login",
+                _ => return "Not supported".into(),
+            };
+            let bars = match self.signal {
+                s if s >= -60 => "Strong",
+                s if s >= -72 => "Good",
+                _ => "Weak",
+            };
+            format!("{kind} · {bars}")
+        }
+    }
+
+    pub struct Saved {
+        pub id: String,
+        pub ssid: String,
+        pub current: bool,
+    }
+
+    #[derive(Default)]
+    pub struct Wf {
+        pub nets: Vec<Net>,
+        pub saved: Vec<Saved>,
+        pub scanning: bool,
+        pub busy: Option<(String, String)>, // (network, "Joining…")
+        pub note: Option<String>,           // a result to show as a toast
+        seen: Option<Instant>,
+        polling: bool,
+    }
+
+    pub static STATE: LazyLock<Mutex<Wf>> = LazyLock::new(|| Mutex::new(Wf::default()));
+    static KEYS: LazyLock<Mutex<HashMap<String, &'static str>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    /// A row key: "wf:<ssid>" for a network in range, "wfs:<id>" for a saved one.
+    pub fn key(k: String) -> &'static str {
+        let mut m = KEYS.lock().unwrap();
+        m.entry(k.clone()).or_insert_with(|| Box::leak(k.into_boxed_str()))
+    }
+
+    fn sysd(args: &[&str], input: Option<String>) -> String {
+        let mut c = Command::new("/usr/saranpod/bin/saranpod-sysd");
+        c.args(args).stdout(Stdio::piped()).stderr(Stdio::null()).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
+        let Ok(mut ch) = c.spawn() else { return String::new() };
+        if let (Some(i), Some(mut si)) = (input, ch.stdin.take()) {
+            let _ = si.write_all(i.as_bytes());
+        }
+        ch.wait_with_output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    }
+
+    fn refresh_saved() {
+        let saved = sysd(&["wifi-saved"], None)
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split('|').collect();
+                (f.len() >= 3).then(|| Saved { id: f[0].into(), ssid: f[1].into(), current: f[2] == "true" })
+            })
+            .collect();
+        STATE.lock().unwrap().saved = saved;
+    }
+
+    /// Keep the lists fresh while the Wi-Fi page is on screen; search once when it opens.
+    pub fn watch() {
+        let mut s = STATE.lock().unwrap();
+        s.seen = Some(Instant::now());
+        if s.polling {
+            return;
+        }
+        s.polling = true;
+        drop(s);
+        scan();
+        std::thread::spawn(|| loop {
+            refresh_saved();
+            std::thread::sleep(Duration::from_secs(3));
+            let mut s = STATE.lock().unwrap();
+            if s.seen.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+                s.polling = false;
+                return;
+            }
+        });
+    }
+
+    pub fn scan() {
+        let mut s = STATE.lock().unwrap();
+        if s.scanning {
+            return;
+        }
+        s.scanning = true;
+        drop(s);
+        std::thread::spawn(|| {
+            let nets = sysd(&["wifi-scan"], None)
+                .lines()
+                .filter_map(|l| {
+                    let f: Vec<&str> = l.rsplitn(3, '|').collect(); // the name may hold a '|'
+                    (f.len() == 3).then(|| Net { ssid: f[2].into(), signal: f[1].parse().unwrap_or(-100), sec: f[0].into() })
+                })
+                .collect();
+            let mut s = STATE.lock().unwrap();
+            s.nets = nets;
+            s.scanning = false;
+        });
+    }
+
+    fn finish(ssid: &str, out: String) {
+        let out = out.trim();
+        let note = match out.strip_prefix("ok") {
+            Some(_) => format!("Connected to {ssid}"),
+            None => format!("Couldn't join {ssid}: {}", out.strip_prefix("fail ").filter(|w| !w.is_empty()).unwrap_or("no answer")),
+        };
+        refresh_saved();
+        let mut s = STATE.lock().unwrap();
+        s.busy = None;
+        s.note = Some(note);
+    }
+
+    /// Join a network; `sec` is open, psk or eap. The password goes in on stdin.
+    pub fn join(ssid: String, sec: &str, user: String, pass: String, hidden: bool) {
+        STATE.lock().unwrap().busy = Some((ssid.clone(), "Joining…".into()));
+        let input = format!("{ssid}\n{sec}\n{user}\n{pass}\n{}\n", if hidden { 1 } else { 0 });
+        std::thread::spawn(move || {
+            let out = sysd(&["wifi-join"], Some(input));
+            finish(&ssid, out);
+        });
+    }
+
+    pub fn use_saved(id: String, ssid: String) {
+        STATE.lock().unwrap().busy = Some((ssid.clone(), "Connecting…".into()));
+        std::thread::spawn(move || {
+            let out = sysd(&["wifi-use", &id], None);
+            finish(&ssid, out);
+        });
+    }
+
+    pub fn forget(id: String) {
+        std::thread::spawn(move || {
+            sysd(&["wifi-forget", &id], None);
+            refresh_saved();
         });
     }
 }

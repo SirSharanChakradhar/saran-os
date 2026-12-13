@@ -9,6 +9,8 @@
 //!   saranpod-sysd wifi <on|off>        saranpod-sysd bt <on|off>
 //!   saranpod-sysd poweroff|reboot
 
+mod wifi;
+
 use saranpod_hw as hw;
 use std::fs;
 use std::os::fd::AsRawFd;
@@ -713,6 +715,7 @@ fn main() {
             hw::update(|s| s.wifi = on(1));
             wifi(on(1));
         }
+        Some("wifi-scan") | Some("wifi-saved") | Some("wifi-join") | Some("wifi-use") | Some("wifi-forget") => wifi::cmd(&a),
         // Bluetooth devices, for Settings: one line each, "MAC|name|paired|connected|icon"
         Some("bt-devices") => {
             for line in run("bluetoothctl", &["devices"]).lines() {

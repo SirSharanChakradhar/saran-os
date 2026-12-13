@@ -1,9 +1,12 @@
 //! Saran's on-screen keyboard: any screen that needs text opens one, moves over the keys
 //! with the D-pad and types with A. The caller maps buttons to the calls below:
-//! A `press`, B `backspace`, X `space`, Y `shift`, L1/R1 `left`/`right`, START `done`, MENU cancel.
+//! A `press`, B `backspace`, X `space`, Y `shift`, L1/R1 `left`/`right`, START `done`, MENU cancel,
+//! and for a password, SELECT `reveal`.
 use crate::gfx::{Align, Gfx, F, H, W};
 
 const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"];
+/// The symbols page: every printable ASCII mark, for passwords and logins (user@uni.edu).
+const SYMS: [&str; 4] = ["!@#$%^&*()", "-_=+[]{}\\|", ";:'\"<>,.?/", "`~€£¥°•…¡¿"];
 /// The emoji page: one code point each, so every key is a single char.
 const EMOJI: [&str; 4] = ["😀😂😍😎🥳😭😡👍🙏👋", "❤🔥✨⭐🎵🎧🎶🎸🎮📚", "☀🌙☁🌧🌈🌸🌴🐶🐱🦁", "☕🍕🍔🍰🏠🚗✈🚀⚽💡"];
 // the bottom row: (label, width in keys)
@@ -21,13 +24,37 @@ pub struct Keyboard {
     col: usize,
     shift: bool,
     emoji: bool, // the emoji page instead of letters
+    syms: bool,  // the symbols page
+    no_emoji: bool,
+    secret: bool, // a password: dots, unless revealed
+    reveal: bool,
     cur: usize,  // the caret, in chars from the start
     max: usize,
 }
 
 impl Keyboard {
     pub fn new(title: &str, text: &str, max: usize) -> Keyboard {
-        Keyboard { title: title.into(), text: text.into(), row: 1, col: 0, shift: text.is_empty(), emoji: false, cur: text.chars().count(), max }
+        Keyboard { title: title.into(), text: text.into(), row: 1, col: 0, shift: text.is_empty(), emoji: false, syms: false, no_emoji: false, secret: false, reveal: false, cur: text.chars().count(), max }
+    }
+
+    /// A password: shown as dots, starts lower case, no emoji, kept exactly as typed.
+    pub fn password(mut self) -> Keyboard {
+        self.secret = true;
+        self.no_emoji = true;
+        self.shift = false;
+        self
+    }
+
+    /// For logins and names: no emoji page, starts lower case.
+    pub fn plain(mut self) -> Keyboard {
+        self.no_emoji = true;
+        self.shift = false;
+        self
+    }
+
+    /// SELECT on a password: show or hide it.
+    pub fn reveal(&mut self) {
+        self.reveal = !self.reveal;
     }
 
     pub fn hat(&mut self, dx: i32, dy: i32) {
@@ -45,7 +72,23 @@ impl Keyboard {
     }
 
     fn rows(&self) -> [&'static str; 4] {
-        if self.emoji { EMOJI } else { ROWS }
+        if self.emoji { EMOJI } else if self.syms { SYMS } else { ROWS }
+    }
+
+    /// The page key: letters -> symbols -> emoji (if allowed) -> letters.
+    fn next_page(&mut self) {
+        (self.syms, self.emoji) = match (self.syms, self.emoji) {
+            (false, false) => (true, false),
+            (true, _) if !self.no_emoji => (false, true),
+            _ => (false, false),
+        };
+    }
+    fn page_label(&self) -> &'static str {
+        match (self.syms, self.emoji) {
+            (false, false) => "#+=",
+            (true, _) if !self.no_emoji => "😀",
+            _ => "ABC",
+        }
     }
 
     /// The key's left edge, in key units.
@@ -97,7 +140,7 @@ impl Keyboard {
         }
         match BOTTOM[self.col].0 {
             "shift" => self.shift = !self.shift,
-            "emoji" => self.emoji = !self.emoji,
+            "emoji" => self.next_page(),
             "space" => self.put(' '),
             "delete" => self.backspace(),
             "left" => self.left(),
@@ -121,7 +164,21 @@ impl Keyboard {
         self.shift = !self.shift;
     }
     pub fn done(&self) -> Kb {
-        Kb::Done(self.text.trim().to_string())
+        // a password keeps its spaces; a name loses stray ones
+        Kb::Done(if self.secret { self.text.clone() } else { self.text.trim().to_string() })
+    }
+
+    /// What the text box shows: dots for a hidden password, with the last letter visible.
+    fn shown(&self) -> String {
+        if !self.secret || self.reveal {
+            return self.text.clone();
+        }
+        let n = self.text.chars().count();
+        let mut s: String = "•".repeat(n.saturating_sub(1));
+        if let Some(c) = self.text.chars().last() {
+            s.push(if self.cur == n { c } else { '•' });
+        }
+        s
     }
 
     pub fn draw(&self, g: &mut Gfx, accent: u32) {
@@ -137,13 +194,18 @@ impl Keyboard {
         g.pill(px + 24.0, py + 56.0, pw - 48.0, 64.0, 18.0, 0x26ffffff);
         // scroll from the start just enough that the caret stays in the box
         let room = pw - 110.0;
+        let t = self.shown();
+        let at = |i: usize| t.char_indices().nth(i).map(|(b, _)| b).unwrap_or(t.len());
         let mut start = 0;
-        while start < self.cur && g.fonts.width(F::Semi, 32.0, &self.text[self.at(start)..self.at(self.cur)]) > room {
+        while start < self.cur && g.fonts.width(F::Semi, 32.0, &t[at(start)..at(self.cur)]) > room {
             start += 1;
         }
-        let shown = g.fit(F::Semi, 32.0, &self.text[self.at(start)..], room);
+        let shown = g.fit(F::Semi, 32.0, &t[at(start)..], room);
         g.text(F::Semi, 32.0, &shown, px + 46.0, py + 100.0, 0xffffffff, Align::Left);
-        let cx = g.fonts.width(F::Semi, 32.0, &self.text[self.at(start)..self.at(self.cur)]);
+        if self.secret {
+            g.text(F::Med, 19.0, if self.reveal { "SELECT hide" } else { "SELECT show" }, px + pw - 30.0, py + 40.0, 0x80ffffff, Align::Right);
+        }
+        let cx = g.fonts.width(F::Semi, 32.0, &t[at(start)..at(self.cur)]);
         g.rect(px + 47.0 + cx, py + 70.0, 3.0, 38.0, accent);
         let ky = py + 138.0;
         for (r, keys) in self.rows().iter().enumerate() {
@@ -176,7 +238,7 @@ impl Keyboard {
                     g.glyph("xmark", x + w / 2.0, y + kh / 2.0, 24.0, fg);
                 }
                 l => {
-                    let l = if l == "emoji" { if self.emoji { "ABC" } else { "😀" } } else { l };
+                    let l = if l == "emoji" { self.page_label() } else { l };
                     g.text(F::Semi, 24.0, l, x + w / 2.0, y + kh / 2.0 + 9.0, fg, Align::Center);
                 }
             }
