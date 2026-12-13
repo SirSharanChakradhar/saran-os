@@ -143,7 +143,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                         row(wifi::key(format!("wfs:{}", n.id)), n.ssid.clone(), Ctl::Button(st))
                     })
                     .collect();
-                groups.push(Group { title: "My networks · X forgets", rows: if mine.is_empty() { vec![info("None yet", "")] } else { mine } });
+                groups.push(Group { title: "My networks · X forgets", rows: if mine.is_empty() { vec![info(if w.loaded { "None yet" } else { "Loading…" }, "")] } else { mine } });
                 let mut other = vec![row("wifi-search", "Search again", Ctl::Button(if w.scanning { "Searching…".into() } else { "Search".into() }))];
                 other.extend(
                     w.nets
@@ -1311,6 +1311,7 @@ mod wifi {
         pub scanning: bool,
         pub busy: Option<(String, String)>, // (network, "Joining…")
         pub note: Option<String>,           // a result to show as a toast
+        pub loaded: bool,                   // the saved list has been read once
         seen: Option<Instant>,
         polling: bool,
     }
@@ -1342,7 +1343,9 @@ mod wifi {
                 (f.len() >= 3).then(|| Saved { id: f[0].into(), ssid: f[1].into(), current: f[2] == "true" })
             })
             .collect();
-        STATE.lock().unwrap().saved = saved;
+        let mut s = STATE.lock().unwrap();
+        s.saved = saved;
+        s.loaded = true;
     }
 
     /// Keep the lists fresh while the Wi-Fi page is on screen; search once when it opens.

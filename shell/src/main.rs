@@ -1036,11 +1036,22 @@ fn np_label(playing: bool, app: &str, saran: bool) -> String {
     }
 }
 
+/// Section timing for draw_home, while /tmp/saranpod-prof exists (see the frame log).
+static PROF_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn pmark(t: &mut (Instant, String), name: &str) {
+    if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        t.1.push_str(&format!(" {name} {:.1}", t.0.elapsed().as_secs_f32() * 1000.0));
+        t.0 = Instant::now();
+    }
+}
+
 fn draw_home(g: &mut Gfx, app: &mut App) {
+    let mut pt = (Instant::now(), String::new());
     let accent = app.theme.accent;
     let wp = wallpaper(app, None);
-    if let Some(a) = app.art.clone().filter(|_| wp.is_none() && !gfx::noir()) {
-        g.blit(&gfx::backdrop(&a));
+    if let Some(bg) = app.art_bg.as_ref().filter(|_| wp.is_none() && !gfx::noir()) {
+        // the blurred cover, made once per song (art_bg) and copied each frame
+        g.px.data_mut().copy_from_slice(bg.data());
     } else {
         wd::backdrop(g, wp.as_ref(), accent, 0x40000000);
     }
@@ -1048,6 +1059,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     wd::status_bar(g, &app.sys, 48.0, W as f32 - 48.0, app.music.song.is_some());
     let _ = accent;
 
+    pmark(&mut pt, "backdrop");
     // ---- menu: a title card and the list, or tiles and an actions card
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, 404.0f32, home_h(app));
     let rects = menu_rects(app.cfg.tiles, mh);
@@ -1104,6 +1116,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         }
     }
 
+    pmark(&mut pt, "menu");
     // ---- music widget: fills the column when no widgets are pinned
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
@@ -1251,6 +1264,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         g.text(F::Bold, 18.0, "›", bx + bw - 14.0, by + bh / 2.0 + 6.0, 0xff1c1c1e, Align::Center);
     }
 
+    pmark(&mut pt, "music");
     // ---- pinned widgets (chosen on the Widgets page); none pinned = no boxes
     if !pinned.is_empty() {
         let sy = uy + uh + 20.0;
@@ -1267,6 +1281,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     }
     page_dots(g, 1);
 
+    pmark(&mut pt, "pinned");
     // ---- dock: Music as a round glass button, the other apps in a pill beside it
     let docked = app.cfg.dock_list();
     let (round, pill, icons) = dock_layout(&app.dock, docked.len());
@@ -1307,6 +1322,10 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             g.pill(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
             g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, 0xffffffff, Align::Center);
         }
+    }
+    pmark(&mut pt, "dock");
+    if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && pt.1.len() > 0 {
+        log(&format!("home ms:{}", pt.1));
     }
 }
 
@@ -2299,6 +2318,9 @@ fn main() {
     // an app may have left the screen dark (Boombrick turns the backlight off for its
     // screen-off mode and can quit that way): Home always starts lit
     sys.backlight(true);
+    // an app may also have left the CPU pinned at full speed (many paks set "performance"
+    // in their launch script): Home puts the normal, battery-friendly policy back
+    sysd(&["cpu", "auto"]);
     let cfg = Cfg::load();
     let theme = Theme::load(cfg.follow_theme);
     saranpod_ui::set_12h(cfg.clock12);
@@ -2400,6 +2422,8 @@ fn main() {
     let mut last_poll = Instant::now() - Duration::from_secs(10);
     let mut last_stats = Instant::now();
     let mut dirty = true;
+    let mut prof = (false, 0u32, 0f32, 0f32); // (on, frames, draw ms, total ms)
+    let mut prof_check = Instant::now();
     'run: loop {
         let mut moves: Vec<i32> = vec![];
         let first = events.wait_event_timeout(if screen_on { 16 } else { 250 });
@@ -2918,6 +2942,7 @@ fn main() {
         Gfx::marquee_reset();
         dirty = false;
         last_draw = Instant::now();
+        let t_draw = Instant::now();
         if app.now {
             let st = app.music.clone();
             let badge = match &st.song {
@@ -2957,9 +2982,25 @@ fn main() {
         }
         island.draw(&mut g);
         g.maybe_shot();
+        let t_paint = t_draw.elapsed();
         tex.update(None, g.px.data(), (W * 4) as usize).ok();
         canvas.copy(&tex, None, None).ok();
         canvas.present();
+        // frame timing, for tuning: touch /tmp/saranpod-prof to log it every 30 frames
+        if prof_check.elapsed() > Duration::from_secs(2) {
+            prof_check = Instant::now();
+            prof.0 = std::path::Path::new("/tmp/saranpod-prof").exists();
+            PROF_ON.store(prof.0, std::sync::atomic::Ordering::Relaxed);
+        }
+        if prof.0 {
+            prof.1 += 1;
+            prof.2 += t_paint.as_secs_f32() * 1000.0;
+            prof.3 += t_draw.elapsed().as_secs_f32() * 1000.0;
+            if prof.1 == 30 {
+                log(&format!("frames: draw {:.1} ms, with upload {:.1} ms (avg of 30)", prof.2 / 30.0, prof.3 / 30.0));
+                (prof.1, prof.2, prof.3) = (0, 0.0, 0.0);
+            }
+        }
     }
     let z = match app.zone {
         Zone::Menu => "menu",

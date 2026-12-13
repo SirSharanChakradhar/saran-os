@@ -305,12 +305,7 @@ pub fn backdrop(g: &mut Gfx, img: Option<&Pixmap>, accent: u32, shade: u32) {
     // Noir: always plain black, whatever the wallpaper
     let img = img.filter(|_| !crate::gfx::noir());
     match img {
-        Some(b) => {
-            g.image(b, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
-            if shade >> 24 != 0 {
-                g.rect(0.0, 0.0, W as f32, H as f32, shade);
-            }
-        }
+        Some(b) => g.backdrop_layer(b, shade),
         None if crate::gfx::noir() => g.fill(0xff000000),
         None => {
             g.fill(0xff101014);

@@ -460,6 +460,27 @@ static MARQUEE_START: std::sync::Mutex<Option<std::collections::HashMap<String, 
 pub struct Gfx {
     pub px: Pixmap,
     pub fonts: Fonts,
+    /// Pictures already scaled (and rounded) to the size they are drawn at, so a frame
+    /// copies them instead of resampling the full image every time.
+    scaled: std::collections::HashMap<(u64, u32, u32, u32), (Pixmap, u64)>,
+    tick: u64, // use counter for the cache: least recently used goes first
+}
+
+/// Memory the scaled-picture cache may use (bytes).
+const CACHE_BYTES: usize = 24 << 20;
+
+/// A fingerprint of a picture: its size and a few of its pixels, so a cached copy is
+/// never mistaken for a different picture that happens to reuse the same memory.
+fn fingerprint(img: &Pixmap) -> u64 {
+    let d = img.data();
+    let mut h: u64 = (img.width() as u64) << 32 | img.height() as u64;
+    h ^= d.as_ptr() as u64;
+    let n = d.len().max(1);
+    for k in 0..24 {
+        let i = (k * 2654435761usize) % n;
+        h = h.wrapping_mul(0x100000001b3) ^ d[i] as u64;
+    }
+    h
 }
 
 #[derive(Clone, Copy)]
@@ -471,7 +492,7 @@ pub enum Align {
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        Gfx { px: Pixmap::new(W, H).unwrap(), fonts }
+        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0 }
     }
 
     pub fn fill(&mut self, argb: u32) {
@@ -511,8 +532,12 @@ impl Gfx {
             return self.noir_card(x, y, w, h, r);
         }
         if liquid() {
-            return self.liquid(x, y, w, h, r);
+            return self.liquid(x, y, w, h, r); // reads what is under it: not cached
         }
+        self.layered(1, x, y, w, h, r, 20.0, Self::glass_raw);
+    }
+
+    fn glass_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         self.shadow(x, y, w, h, r, 1.0);
         let Some(path) = rrect(x, y, w, h, r) else { return };
         self.px.fill_path(&path, &paint(0x78161619), FillRule::Winding, Transform::identity(), None);
@@ -551,6 +576,10 @@ impl Gfx {
     /// the top-left and fades around the card.
     pub fn noir_card(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let r = card_radius(w, h, r);
+        self.layered(2, x, y, w, h, r, 4.0, Self::noir_raw);
+    }
+
+    fn noir_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let Some(path) = rrect(x, y, w, h, r) else { return };
         self.px.fill_path(&path, &paint(0xeb070708), FillRule::Winding, Transform::identity(), None);
         if let Some(sh) = LinearGradient::new(
@@ -696,8 +725,95 @@ impl Gfx {
         }
     }
 
-    /// Image scaled to fill the rect with rounded corners (aspect: cover).
+    /// Image scaled to fill the rect with rounded corners (aspect: cover). Drawn at whole
+    /// pixels and full opacity, the scaled copy is kept and reused frame after frame.
     pub fn image(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32) {
+        let whole = |v: f32| (v - v.round()).abs() < 0.01;
+        if alpha >= 1.0 && whole(w) && whole(h) && w >= 1.0 && h >= 1.0 && w * h <= (W * H) as f32 {
+            let key = (fingerprint(img), w as u32, h as u32, (r * 4.0) as u32);
+            if !self.scaled.contains_key(&key) {
+                let Some(mut tmp) = Pixmap::new(w as u32, h as u32) else { return };
+                Self::image_into(&mut tmp, img, 0.0, 0.0, w, h, r, 1.0);
+                self.cache_put(key, tmp);
+            }
+            self.tick += 1;
+            let t = self.tick;
+            let e = self.scaled.get_mut(&key).unwrap();
+            e.1 = t;
+            self.px.draw_pixmap(x.round() as i32, y.round() as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            return;
+        }
+        Self::image_into(&mut self.px, img, x, y, w, h, r, alpha);
+    }
+
+    /// Draw something that only depends on its box (a card, a glow) through a cached
+    /// layer: drawn once into its own transparent pixmap, then just composited. Same
+    /// pixels as drawing directly, since blending onto a clear layer and then onto the
+    /// frame gives the same result (the layer keeps the fractional position).
+    fn layered(&mut self, tag: u32, x: f32, y: f32, w: f32, h: f32, r: f32, pad: f32, draw: fn(&mut Gfx, f32, f32, f32, f32, f32)) {
+        if w < 1.0 || h < 1.0 || w * h > (W * H) as f32 {
+            return draw(self, x, y, w, h, r);
+        }
+        let (ox, oy) = ((x - pad).floor(), (y - pad).floor());
+        let (lw, lh) = ((w + 2.0 * pad).ceil() as u32 + 2, (h + 2.0 * pad).ceil() as u32 + 2);
+        let mut hsh: u64 = 0xcbf29ce484222325;
+        let steps = shape_steps();
+        for v in [w.to_bits(), h.to_bits(), r.to_bits(), (x - ox).to_bits(), (y - oy).to_bits(), tag, noir() as u32]
+            .into_iter()
+            .chain(steps.iter().map(|&s| s as u32))
+        {
+            hsh = (hsh ^ v as u64).wrapping_mul(0x100000001b3);
+        }
+        let key = (hsh, lw, lh, tag | 0x4000_0000);
+        if !self.scaled.contains_key(&key) {
+            let Some(layer) = Pixmap::new(lw, lh) else { return draw(self, x, y, w, h, r) };
+            let frame = std::mem::replace(&mut self.px, layer);
+            draw(self, x - ox, y - oy, w, h, r);
+            let layer = std::mem::replace(&mut self.px, frame);
+            self.cache_put(key, layer);
+        }
+        self.tick += 1;
+        let t = self.tick;
+        let e = self.scaled.get_mut(&key).unwrap();
+        e.1 = t;
+        self.px.draw_pixmap(ox as i32, oy as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+
+    /// Keep a scaled picture, dropping the least recently used ones past the budget.
+    fn cache_put(&mut self, key: (u64, u32, u32, u32), pm: Pixmap) {
+        let size = |p: &Pixmap| p.data().len();
+        let mut total: usize = self.scaled.values().map(|e| size(&e.0)).sum::<usize>() + size(&pm);
+        while total > CACHE_BYTES && !self.scaled.is_empty() {
+            let old = *self.scaled.iter().min_by_key(|e| e.1 .1).unwrap().0;
+            total -= size(&self.scaled.remove(&old).unwrap().0);
+        }
+        self.tick += 1;
+        self.scaled.insert(key, (pm, self.tick));
+    }
+
+    /// A full-screen opaque layer (wallpaper + shade), composed once and then copied
+    /// straight into the frame: far cheaper than blending a picture every frame.
+    pub fn backdrop_layer(&mut self, img: &Pixmap, shade: u32) {
+        let key = (fingerprint(img), W, H, shade | 0x8000_0000);
+        if !self.scaled.contains_key(&key) {
+            let Some(mut l) = Pixmap::new(W, H) else { return };
+            l.fill(col(0xff000000));
+            Self::image_into(&mut l, img, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
+            if shade >> 24 != 0 {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, W as f32, H as f32) {
+                    l.fill_rect(rect, &paint(shade), Transform::identity(), None);
+                }
+            }
+            self.cache_put(key, l);
+        }
+        self.tick += 1;
+        let t = self.tick;
+        let e = self.scaled.get_mut(&key).unwrap();
+        e.1 = t;
+        self.px.data_mut().copy_from_slice(e.0.data());
+    }
+
+    fn image_into(px: &mut Pixmap, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32) {
         let (iw, ih) = (img.width() as f32, img.height() as f32);
         let s = (w / iw).max(h / ih);
         let tx = x + (w - iw * s) / 2.0;
@@ -707,7 +823,7 @@ impl Gfx {
         p.shader = shader;
         p.anti_alias = true;
         if let Some(path) = rrect(x, y, w, h, r) {
-            self.px.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+            px.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
         }
     }
 
@@ -866,6 +982,10 @@ impl Gfx {
     /// The selection: a soft white glow just outside the shape, no hard outline.
     /// Subtle, but brightest at the edge so the selected thing is still plain to see.
     pub fn focus(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        self.layered(3, x, y, w, h, r, 22.0, Self::focus_raw);
+    }
+
+    fn focus_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let n = 16;
         for i in 0..n {
             let k = 1.0 + i as f32 * 1.1; // distance out from the edge
@@ -887,6 +1007,16 @@ impl Gfx {
     /// `base` below it, all inside one rounded shape: the big Now Playing card.
     pub fn art_card(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, art_h: f32, base: u32) {
         let (cw, ch) = (w.max(1.0) as u32, h.max(1.0) as u32);
+        // built once per song and size, then copied each frame
+        let key = (fingerprint(img) ^ (base as u64) << 7 ^ (art_h as u64) << 40, cw, ch, (r * 4.0) as u32 | 1 << 31);
+        if self.scaled.contains_key(&key) {
+            self.tick += 1;
+            let t = self.tick;
+            let e = self.scaled.get_mut(&key).unwrap();
+            e.1 = t;
+            self.px.draw_pixmap(x.round() as i32, y.round() as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            return;
+        }
         let Some(mut card) = Pixmap::new(cw, ch) else { return };
         card.fill(col(base));
         if let Some(mut art) = Pixmap::new(cw, art_h.max(1.0) as u32) {
@@ -913,7 +1043,10 @@ impl Gfx {
             }
             card.draw_pixmap(0, 0, art.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
-        self.image(&card, x, y, w, h, r, 1.0);
+        let Some(mut out) = Pixmap::new(cw, ch) else { return };
+        Self::image_into(&mut out, &card, 0.0, 0.0, cw as f32, ch as f32, r, 1.0);
+        self.px.draw_pixmap(x.round() as i32, y.round() as i32, out.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        self.cache_put(key, out);
     }
 
     fn fill_path(&mut self, pb: PathBuilder, argb: u32) {
