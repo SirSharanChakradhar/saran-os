@@ -103,8 +103,9 @@ const WIDGETS: [(&str, &str); 15] = [
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 4;
-const WLAYOUT: [(&str, usize); 14] = [
+const WLAYOUT: [(&str, usize); 15] = [
     ("calendar", 2),
+    ("status", 2),
     ("battery", 1),
     ("wifi", 1),
     ("storage", 2),
@@ -1828,7 +1829,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
             let free = if st.sd_total > 0.0 { format!("{} GB free", gb(st.sd_free)) } else { "No SD card".into() };
             let rows: [(&str, String, String, u32); 4] = [
                 ("bolt", "Battery".into(), if chg { format!("{pct}% · charging") } else { format!("{pct}%") }, if pct <= 20 && !chg { 0xffff3b30 } else { c(0xff34c759) }),
-                ("wifi", "Wi-Fi".into(), if wifi { if st.ip.is_empty() { "Connected".into() } else { st.ip.clone() } } else { "Off".into() }, if wifi { c(0xff0a84ff) } else { 0x33ffffff }),
+                ("wifi", "Wi-Fi".into(), if wifi { if st.ssid.is_empty() { "Connected".into() } else { st.ssid.clone() } } else if saranpod_hw::load().wifi { "Not connected".into() } else { "Off".into() }, if wifi { c(0xff0a84ff) } else { 0x33ffffff }),
                 (app.sys.audio_icon(), "Sound".into(), name.clone(), c(0xff5e5ce6)),
                 ("server", "Storage".into(), free, c(0xffff9f0a)),
             ];
