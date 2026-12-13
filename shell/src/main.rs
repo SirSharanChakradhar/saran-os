@@ -2424,9 +2424,12 @@ fn main() {
     let mut dirty = true;
     let mut prof = (false, 0u32, 0f32, 0f32); // (on, frames, draw ms, total ms)
     let mut prof_check = Instant::now();
+    let mut fast = true; // something was animating last time round
     'run: loop {
         let mut moves: Vec<i32> = vec![];
-        let first = events.wait_event_timeout(if screen_on { 16 } else { 250 });
+        // 60 wake-ups a second only while something moves; otherwise a button press
+        // wakes us at once and timed redraws (clock, progress) can wait up to 100 ms
+        let first = events.wait_event_timeout(if !screen_on { 250 } else if fast { 16 } else { 100 });
         let mut evs: Vec<Event> = first.into_iter().collect();
         evs.extend(events.poll_iter());
         evs.extend(test_input());
@@ -2936,6 +2939,7 @@ fn main() {
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
+        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some();
         if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
             continue;
         }
