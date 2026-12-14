@@ -125,7 +125,7 @@ pub fn path() -> &'static str {
     if std::path::Path::new("/usr/saranpod/data").is_dir() {
         "/usr/saranpod/data/hw.cfg"
     } else {
-        "/mnt/SDCARD/.userdata/tg5040/SaranPod/hw.cfg"
+        "/usr/saranpod/data/hw.cfg"
     }
 }
 
@@ -146,7 +146,7 @@ impl Drop for Lock {
 /// Settings from the previous system's save file, used once if ours doesn't exist yet.
 fn seed() -> Settings {
     let mut s = Settings::default();
-    if let Ok(b) = fs::read("/mnt/SDCARD/.userdata/tg5040/msettings.bin") {
+    if let Ok(b) = fs::read("/mnt/UDISK/userdata/tg5040/msettings.bin") {
         let i = |n: usize| b.get(n * 4..n * 4 + 4).map(|x| i32::from_le_bytes([x[0], x[1], x[2], x[3]]));
         if i(0) == Some(11) {
             let g = |n: usize, d: i32| i(n).unwrap_or(d);
