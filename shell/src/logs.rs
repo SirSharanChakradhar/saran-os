@@ -4,7 +4,7 @@ use saranpod_ui::gfx::{Align, Gfx, F, H, W};
 use saranpod_ui::widgets as wd;
 use std::time::SystemTime;
 
-const APP_LOGS: &str = "/mnt/SDCARD/.userdata/tg5040/logs";
+const APP_LOGS: &str = "/mnt/UDISK/userdata/tg5040/logs";
 const MAX_LINES: usize = 2000; // the end of a long log is what matters
 
 #[derive(Clone)]

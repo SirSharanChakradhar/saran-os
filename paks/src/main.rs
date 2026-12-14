@@ -29,7 +29,7 @@ use tiny_skia::Pixmap;
 const HELPERS: [&str; 7] = ["minui-list", "minui-presenter", "minui-keyboard", "minui-power-control", "show2.elf", "say", "say.elf"];
 /// Copies outside the pak that paks call by full path (NextUI's own folder).
 const SYSTEM_HELPERS: [&str; 2] = ["/mnt/SDCARD/.system/tg5040/bin/show2.elf", "/mnt/SDCARD/.system/tg5040/bin/say.elf"];
-const DATA: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod";
+const DATA: &str = "/usr/saranpod/data";
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
@@ -41,6 +41,10 @@ fn main() {
         Some(c) => c,
         None => match rest.first().map(String::as_str) {
             Some("run") if rest.len() > 1 => run(&rest[1], &rest[2..]),
+            Some("adopt") => {
+                adopt();
+                0
+            }
             Some("stop-background") => stop_background(rest.get(1).map(String::as_str)),
             Some("background") => {
                 for (name, pids) in background() {
@@ -154,6 +158,60 @@ fn run(launch: &str, extra: &[String]) -> i32 {
 }
 
 const BG: &str = "/tmp/saranpod-bg";
+const APPS_DIR: &str = "/mnt/UDISK/Apps";
+const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
+
+fn mount_points() -> Vec<String> {
+    std::fs::read_to_string("/proc/mounts").unwrap_or_default().lines().filter_map(|l| l.split_whitespace().nth(1).map(|m| m.replace("\\040", " "))).collect()
+}
+
+fn sh(cmd: &str, args: &[&str]) -> bool {
+    std::process::Command::new(cmd).args(args).status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Move apps from the card into internal memory (`saranpod-paks adopt`). Not run
+/// automatically: apps the user adds stay on the card; this is a manual tool for making an
+/// app part of the stock set. Each card folder becomes a view (bind mount) of the internal one.
+fn adopt() {
+    let mounts = mount_points();
+    if !mounts.iter().any(|m| m == "/mnt/SDCARD") || !mounts.iter().any(|m| m == "/mnt/UDISK") {
+        return; // no card (or no internal storage): nothing to move
+    }
+    let Ok(rd) = std::fs::read_dir(CARD_APPS) else { return };
+    let _ = std::fs::create_dir_all(APPS_DIR);
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let card = format!("{CARD_APPS}/{name}");
+        if !name.ends_with(".pak") || name.starts_with("SaranPod") || mounts.contains(&card) || !e.path().join("launch.sh").is_file() {
+            continue;
+        }
+        let dest = format!("{APPS_DIR}/{name}");
+        let tmp = format!("{dest}.moving");
+        let _ = std::fs::remove_dir_all(&tmp);
+        if !sh("cp", &["-a", &card, &tmp]) {
+            eprintln!("saranpod-paks: could not move {name} to internal memory");
+            let _ = std::fs::remove_dir_all(&tmp);
+            continue;
+        }
+        // a newer copy on the card (reinstalled or updated there) replaces the internal one
+        if std::path::Path::new(&dest).exists() {
+            let old = format!("{APPS_DIR}/.replaced/{name}");
+            let _ = std::fs::create_dir_all(format!("{APPS_DIR}/.replaced"));
+            let _ = std::fs::remove_dir_all(&old);
+            let _ = std::fs::rename(&dest, &old);
+        }
+        if std::fs::rename(&tmp, &dest).is_err() {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(&card);
+        let _ = std::fs::create_dir_all(&card);
+        let ok = unsafe { libc::mount(cstr(&dest).as_ptr(), cstr(&card).as_ptr(), std::ptr::null(), libc::MS_BIND, std::ptr::null()) } == 0;
+        eprintln!("saranpod-paks: moved {name} to internal memory{}", if ok { "" } else { " (not shown on the card)" });
+    }
+}
+/// App settings (NextUI's .userdata), in internal memory. boot.sh also shows this folder
+/// at /mnt/SDCARD/.userdata for apps that use that path directly.
+const USERDATA: &str = "/mnt/UDISK/userdata";
 /// Where paks write their logs (shown in Settings › System › Logs).
 const TMP_LOGS: &str = "/tmp/logs";
 
@@ -163,7 +221,8 @@ fn nextui_env() -> Vec<(String, String)> {
     let sd = "/mnt/SDCARD";
     let plat = "tg5040";
     let sys = format!("{sd}/.system/{plat}");
-    let user = format!("{sd}/.userdata/{plat}");
+    // app settings live in internal memory, so apps keep them with no SD card in
+    let user = format!("{USERDATA}/{plat}");
     let get = |k: &str| std::env::var(k).unwrap_or_default();
     let mut v: Vec<(String, String)> = vec![
         ("PLATFORM".into(), plat.into()),
@@ -177,7 +236,7 @@ fn nextui_env() -> Vec<(String, String)> {
         ("SYSTEM_PATH".into(), sys.clone()),
         ("CORES_PATH".into(), format!("{sys}/cores")),
         ("USERDATA_PATH".into(), user.clone()),
-        ("SHARED_USERDATA_PATH".into(), format!("{sd}/.userdata/shared")),
+        ("SHARED_USERDATA_PATH".into(), format!("{USERDATA}/shared")),
         // in memory: the SD card is mounted "sync", where each log line costs about a
         // quarter of a second, and paks that trace every step (set -x) crawled for minutes
         ("LOGS_PATH".into(), { let _ = std::fs::create_dir_all(TMP_LOGS); TMP_LOGS.into() }),

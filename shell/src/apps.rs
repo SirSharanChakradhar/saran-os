@@ -3,7 +3,7 @@
 //! over a channel so the UI never blocks.
 //!
 //! Addresses and tokens live in a config file on the SD card (never in the source):
-//!   /mnt/SDCARD/.userdata/tg5040/SaranPod/apps.cfg
+//!   /usr/saranpod/data/apps.cfg
 use crate::adb;
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_SELECT, B_START, B_X, B_Y};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -19,7 +19,7 @@ fn green() -> u32 {
     if gfx::noir() { 0xffffffff } else { 0xff30d158 }
 }
 
-pub const CFG: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod/apps.cfg";
+pub const CFG: &str = "/usr/saranpod/data/apps.cfg";
 
 /// Widget keys that open a pop-up app.
 pub const APPS: [&str; 5] = ["claude", "speed", "lan", "memos", "tv"];

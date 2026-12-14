@@ -10,20 +10,37 @@ exec >>"$LOG" 2>&1
 echo "saranpod boot $(cut -d' ' -f1 /proc/uptime)"
 [ -x "$SP/SaranPod.pak/saranpod-shell" ] && [ -x "$SP/bin/saranpod-sysd" ] || exit 1
 
+# Everything Saran needs lives in internal memory: the system (/usr/saranpod), apps
+# (/mnt/UDISK/Apps) and app settings (/mnt/UDISK/userdata). The SD card holds your files
+# (music, games, saves, wallpapers); with no card, or a damaged one, Saran still works.
+# internal storage (apps, app settings, fonts and icons): wait for it (up to 5 s)
+n=0; while ! grep -q " /mnt/UDISK " /proc/mounts && [ $n -lt 10 ]; do sleep 0.5; n=$((n + 1)); done
+CARD=0; grep -q " /mnt/SDCARD " /proc/mounts && CARD=1
+
+UD=/mnt/UDISK/userdata
 export PLATFORM="tg5040"
 export SDCARD_PATH="/mnt/SDCARD"
-export USERDATA_PATH="$SDCARD_PATH/.userdata/$PLATFORM"
+export USERDATA_PATH="$UD/$PLATFORM"
 export LOGS_PATH="$USERDATA_PATH/logs" HOME="$USERDATA_PATH"
 export LD_LIBRARY_PATH="/usr/trimui/lib:$LD_LIBRARY_PATH"
 export PATH="$SP/bin:/usr/trimui/bin:$PATH"
-mkdir -p "$LOGS_PATH"
 
-# 1. SaranPod's folders live on internal memory; show them at the paths the programs use
+# 1. app settings: moved from the card into internal memory once (the card copy stays as it
+#    was, unused), then shown at the card's .userdata path for apps that use it directly
+if [ $CARD = 1 ] && [ ! -f "$UD/.moved-from-card" ] && [ -d "$SDCARD_PATH/.userdata" ]; then
+	echo "moving app settings into internal memory"
+	mkdir -p "$UD" && cp -a "$SDCARD_PATH/.userdata/." "$UD/" && rm -rf "$UD/$PLATFORM/SaranPod" && sync && touch "$UD/.moved-from-card"
+fi
+mkdir -p "$LOGS_PATH" "$UD/shared" "$USERDATA_PATH/SaranPod"
+mount --bind "$SP/data" "$USERDATA_PATH/SaranPod"     # Saran's settings, also at the old path
 T="$SDCARD_PATH/Tools/$PLATFORM"
-for d in "SaranPod.pak" "SaranPod Music.pak"; do
-	mkdir -p "$T/$d" && mount --bind "$SP/$d" "$T/$d"
-done
-mkdir -p "$USERDATA_PATH/SaranPod" && mount --bind "$SP/data" "$USERDATA_PATH/SaranPod"
+if [ $CARD = 1 ]; then
+	[ -f "$UD/.moved-from-card" ] && mount --bind "$UD" "$SDCARD_PATH/.userdata"
+	# Saran's own folders, at the card paths older programs use
+	for d in "SaranPod.pak" "SaranPod Music.pak"; do
+		mkdir -p "$T/$d" && mount --bind "$SP/$d" "$T/$d"
+	done
+fi
 
 # 2. hardware (5 V rail, LEDs off, CPU policy, sound, backlight, display colour), then the daemon
 syslogd -S
@@ -35,17 +52,20 @@ saranpod-sysd init
 # 3. SSH (saranpod-sshd; if it isn't listening on port 22 within 3 s, the old dropbear from the SD card as a safety net)
 ( while :; do saranpod-sshd 22; sleep 2; done ) &
 n=0; while ! grep -q ":0016 00000000:0000 0A" /proc/net/tcp && [ $n -lt 6 ]; do sleep 0.5; n=$((n + 1)); done
-[ -f "$SP/data/ssh-off" ] || grep -q ":0016 00000000:0000 0A" /proc/net/tcp || { echo "saranpod-sshd not up, starting dropbear"; "$T/SSH Server.pak/bin/on-boot"; }
+[ -f "$SP/data/ssh-off" ] || grep -q ":0016 00000000:0000 0A" /proc/net/tcp || { echo "saranpod-sshd not up, starting dropbear"; "/mnt/UDISK/Apps/SSH Server.pak/bin/on-boot" || "$T/SSH Server.pak/bin/on-boot"; }
 
-# fonts and icons live on the internal UDISK partition (/mnt/UDISK/saranpod); wait for it (up to 5 s)
-n=0; while ! grep -q " /mnt/UDISK " /proc/mounts && [ $n -lt 10 ]; do sleep 0.5; n=$((n + 1)); done
-
-# apps kept on internal memory (/mnt/UDISK/Apps/<name>.pak) show up in Tools like the others
-for p in /mnt/UDISK/Apps/*.pak; do
-	[ -f "$p/launch.sh" ] || continue
-	d="$T/${p##*/}"
-	mountpoint -q "$d" || { mkdir -p "$d" && mount --bind "$p" "$d"; }
-done
+# apps: Saran's stock apps live in internal memory (/mnt/UDISK/Apps); apps you add (copied, or
+# from the Pak Store) live on the card in Tools. The stock ones also show up in the card's Tools
+# folder, where NextUI and the Pak Store look.
+if [ $CARD = 1 ]; then
+	# the theme's wallpaper, kept in internal memory too
+	[ -f "$SDCARD_PATH/bg.png" ] && mkdir -p /mnt/UDISK/saranpod && cp -u "$SDCARD_PATH/bg.png" /mnt/UDISK/saranpod/bg.png
+	for p in /mnt/UDISK/Apps/*.pak; do
+		[ -f "$p/launch.sh" ] || continue
+		d="$T/${p##*/}"
+		mountpoint -q "$d" || { mkdir -p "$d" && mount --bind "$p" "$d"; }
+	done
+fi
 
 # 4. SaranPod, forever. If it ever stops, it is started again.
 cd "$SP"

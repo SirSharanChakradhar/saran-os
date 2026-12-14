@@ -280,7 +280,7 @@ fn font_choice_file() -> &'static str {
     if std::path::Path::new("/usr/saranpod/data").is_dir() {
         "/usr/saranpod/data/font"
     } else {
-        "/mnt/SDCARD/.userdata/tg5040/SaranPod/font"
+        "/usr/saranpod/data/font"
     }
 }
 

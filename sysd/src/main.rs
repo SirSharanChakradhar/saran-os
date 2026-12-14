@@ -353,7 +353,7 @@ fn led_in_app(which: usize) {
     }
     // the app: a pak run through saranpod-paks (games run an emulator and are left alone)
     let Some(root) = tree.iter().find(|(_, _, c)| c.contains("saranpod-paks run")).map(|t| t.0) else { return };
-    let cfg = fs::read_to_string("/mnt/SDCARD/.userdata/tg5040/SaranPod/theme.cfg").unwrap_or_default();
+    let cfg = fs::read_to_string("/usr/saranpod/data/theme.cfg").unwrap_or_default();
     let acts: Vec<usize> = cfg.lines().find_map(|l| l.strip_prefix("led=")).unwrap_or("0,1").split(',').filter_map(|x| x.trim().parse().ok()).collect();
     let act = acts.get(which).copied().unwrap_or(which);
     match act {

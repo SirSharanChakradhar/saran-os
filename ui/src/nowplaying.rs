@@ -10,7 +10,7 @@ use tiny_skia::Pixmap;
 pub const STYLES: [&str; 13] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
-const CFG: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod/style.cfg";
+const CFG: &str = "/usr/saranpod/data/style.cfg";
 
 /// (Now Playing style, Home music widget style)
 pub fn load() -> (usize, usize) {
@@ -20,7 +20,7 @@ pub fn load() -> (usize, usize) {
 }
 
 pub fn save(np: usize, widget: usize) {
-    let _ = std::fs::create_dir_all("/mnt/SDCARD/.userdata/tg5040/SaranPod");
+    let _ = std::fs::create_dir_all("/usr/saranpod/data");
     let _ = std::fs::write(CFG, format!("nowplaying={np}\nwidget={widget}\n"));
 }
 

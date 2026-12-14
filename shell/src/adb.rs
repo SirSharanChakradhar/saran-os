@@ -15,7 +15,7 @@ const OKAY: u32 = 0x5941_4b4f;
 const WRTE: u32 = 0x4554_5257;
 const CLSE: u32 = 0x4553_4c43;
 
-const KEY_FILE: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod/adbkey";
+const KEY_FILE: &str = "/usr/saranpod/data/adbkey";
 
 struct Packet {
     cmd: u32,

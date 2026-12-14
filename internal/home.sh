@@ -2,8 +2,9 @@
 # SaranPod home loop (installed as /usr/saranpod/home.sh, run by boot.sh).
 # Returns when NextUI's menu is wanted, on power-off/reboot, or after 3 quick crashes.
 # Safe mode: create .userdata/tg5040/SaranPod/disable (or delete this file) to boot straight to NextUI.
-PAK="$SDCARD_PATH/Tools/$PLATFORM/SaranPod.pak"  # bind-mounted from /usr/saranpod
-DATA="$USERDATA_PATH/SaranPod"
+# Saran runs from internal memory only: with no SD card (or a damaged one) Home still starts
+PAK=/usr/saranpod/SaranPod.pak
+DATA=/usr/saranpod/data
 mkdir -p "$DATA"
 [ -f "$DATA/disable" ] && exit 0
 [ -x "$PAK/saranpod-shell" ] || exit 0

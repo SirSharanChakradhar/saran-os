@@ -42,7 +42,7 @@ fn accent_file() -> &'static str {
     if std::path::Path::new("/usr/saranpod/data").is_dir() {
         "/usr/saranpod/data/accent"
     } else {
-        "/mnt/SDCARD/.userdata/tg5040/SaranPod/accent"
+        "/usr/saranpod/data/accent"
     }
 }
 
@@ -58,7 +58,7 @@ pub fn set_accent_choice(key: &str) {
 impl Theme {
     /// `follow_nextui` is only used until an accent is chosen in Settings.
     pub fn load(follow_nextui: bool) -> Theme {
-        let txt = std::fs::read_to_string(format!("{SD}/.userdata/shared/minuisettings.txt")).unwrap_or_default();
+        let txt = std::fs::read_to_string("/mnt/UDISK/userdata/shared/minuisettings.txt".to_string()).unwrap_or_default();
         let nextui_accent = txt.lines().find_map(|l| l.strip_prefix("color1=")).and_then(rgba_to_argb);
         let key = accent_choice().unwrap_or_else(|| if follow_nextui { "theme".into() } else { "red".into() });
         let accent = match ACCENTS.iter().find(|a| a.0 == key) {
@@ -92,7 +92,9 @@ impl Theme {
     /// Wallpaper for a folder (theme: folder/.media/bg.png), root = /mnt/SDCARD/bg.png.
     pub fn wallpaper(&mut self, folder: Option<&str>) -> Option<Pixmap> {
         match folder {
-            None => self.load_png(format!("{SD}/bg.png"), 1024),
+            // the card's, else the copy kept in internal memory (boot.sh), so Home looks
+            // the same with no SD card
+            None => self.load_png(format!("{SD}/bg.png"), 1024).or_else(|| self.load_png("/mnt/UDISK/saranpod/bg.png".into(), 1024)),
             Some(f) => self.load_png(format!("{f}/.media/bg.png"), 1024),
         }
     }

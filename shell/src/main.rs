@@ -37,9 +37,10 @@ const B_LED2: u8 = 10;
 /// What a light button can do (Settings > System > Buttons).
 pub const LED_ACTIONS: [&str; 6] = ["Recent apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing"];
 
-const DATA: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod";
+const DATA: &str = "/usr/saranpod/data";
 const PAKS: &str = "/usr/saranpod/bin/saranpod-paks";
-const MUSIC_PAK: &str = "/mnt/SDCARD/Tools/tg5040/SaranPod Music.pak";
+// Saran Music lives in internal storage, so it opens even with no SD card in the Brick
+const MUSIC_PAK: &str = "/usr/saranpod/SaranPod Music.pak";
 
 // ---------------------------------------------------------------- settings
 
@@ -68,7 +69,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(String::from).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home }
@@ -200,7 +201,7 @@ impl Stats {
         st.temp = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.0) / 1000.0;
         let link = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         st.ssid = link.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(String::from)).unwrap_or_default();
-        st.bt_on = std::fs::read_to_string(format!("{SD}/.userdata/shared/minuisettings.txt")).unwrap_or_default().lines().any(|l| l.trim() == "bluetooth=1");
+        st.bt_on = std::fs::read_to_string("/mnt/UDISK/userdata/shared/minuisettings.txt".to_string()).unwrap_or_default().lines().any(|l| l.trim() == "bluetooth=1");
         st.uptime = std::fs::read_to_string("/proc/uptime").ok().and_then(|v| v.split('.').next().and_then(|x| x.parse().ok())).unwrap_or(0);
         st
     }
@@ -294,7 +295,7 @@ fn rom_from_path(p: &str, alias: Option<&str>) -> Option<Rom> {
 
 /// NextUI's recently played list (paths relative to the SD card, optional "\talias").
 fn recents() -> Vec<Rom> {
-    std::fs::read_to_string(format!("{SD}/.userdata/shared/.minui/recent.txt"))
+    std::fs::read_to_string("/mnt/UDISK/userdata/shared/.minui/recent.txt".to_string())
         .unwrap_or_default()
         .lines()
         .filter_map(|l| {
@@ -307,7 +308,7 @@ fn recents() -> Vec<Rom> {
 }
 
 fn add_recent(r: &Rom) {
-    let path = format!("{SD}/.userdata/shared/.minui/recent.txt");
+    let path = "/mnt/UDISK/userdata/shared/.minui/recent.txt".to_string();
     let rel = r.path.strip_prefix(SD).unwrap_or(&r.path).to_string();
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let mut lines = vec![rel.clone()];
@@ -348,23 +349,38 @@ fn display_name_of(pak: &str) -> String {
     }
 }
 
-/// Tool paks (except SaranPod's own and HIDDEN): (shown name, launch.sh).
+/// Saran's stock apps: internal memory, so they work with no SD card.
+const APPS_DIR: &str = "/mnt/UDISK/Apps";
+/// Apps the user adds (copied there, or from the Pak Store): on the SD card.
+const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
+
+/// An app's launch.sh, preferring its internal copy (older settings kept card paths).
+fn norm_launch(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix(CARD_APPS) {
+        let internal = format!("{APPS_DIR}{rest}");
+        if std::path::Path::new(&internal).exists() {
+            return internal;
+        }
+    }
+    p.to_string()
+}
+
+/// Tool paks (except SaranPod's own and HIDDEN): (shown name, launch.sh). Internal apps
+/// first; an app only on the card is listed too (until it is moved in).
 fn apps() -> Vec<(String, String)> {
-    let dir = format!("{SD}/Tools/tg5040");
-    let mut v: Vec<(String, String)> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| {
-                    let f = e.file_name().to_string_lossy().into_owned();
-                    let name = f.strip_suffix(".pak")?.to_string();
-                    if name.starts_with("SaranPod") || HIDDEN.contains(&name.as_str()) || !e.path().join("launch.sh").exists() {
-                        return None;
-                    }
-                    Some((display_name_of(&name), e.path().join("launch.sh").to_string_lossy().into_owned()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let mut v: Vec<(String, String)> = vec![];
+    for dir in [APPS_DIR, CARD_APPS] {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let f = e.file_name().to_string_lossy().into_owned();
+            let Some(name) = f.strip_suffix(".pak").map(String::from) else { continue };
+            if name.starts_with("SaranPod") || HIDDEN.contains(&name.as_str()) || !e.path().join("launch.sh").exists() || !seen.insert(name.clone()) {
+                continue;
+            }
+            v.push((display_name_of(&name), e.path().join("launch.sh").to_string_lossy().into_owned()));
+        }
+    }
     v.sort_by_key(|a| a.0.to_lowercase());
     v
 }
@@ -407,7 +423,7 @@ fn console_name(folder: &str) -> String {
 
 /// Apps the user hid from the App Library (their launch.sh, one per line).
 fn hidden_apps() -> Vec<String> {
-    std::fs::read_to_string(format!("{DATA}/hidden-apps")).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect()
+    std::fs::read_to_string(format!("{DATA}/hidden-apps")).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(norm_launch).collect()
 }
 
 pub fn set_hidden_apps(v: &[String]) {
@@ -419,16 +435,19 @@ pub fn set_hidden_apps(v: &[String]) {
 fn delete_app(launch: &str) -> bool {
     let Some(dir) = std::path::Path::new(launch).parent() else { return false };
     let Some(pak) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
-    if !pak.ends_with(".pak") || !dir.starts_with(format!("{SD}/Tools")) {
+    if !pak.ends_with(".pak") || !(dir.starts_with(APPS_DIR) || dir.starts_with(CARD_APPS)) {
         return false; // only app folders, never anything else
     }
-    let mounted = std::process::Command::new("mountpoint").arg("-q").arg(dir).status().map(|s| s.success()).unwrap_or(false);
+    // the card's folder for it (a mount point of the internal one, or the app itself)
+    let card = std::path::PathBuf::from(format!("{CARD_APPS}/{pak}"));
+    let mounted = std::process::Command::new("mountpoint").arg("-q").arg(&card).status().map(|s| s.success()).unwrap_or(false);
     if mounted {
-        let _ = std::process::Command::new("umount").arg(dir).status();
+        let _ = std::process::Command::new("umount").arg(&card).status();
     }
-    let internal = format!("/mnt/UDISK/Apps/{pak}");
+    let internal = format!("{APPS_DIR}/{pak}");
     let _ = std::fs::remove_dir_all(&internal);
-    std::fs::remove_dir_all(dir).is_ok() || !dir.exists()
+    let _ = std::fs::remove_dir_all(&card);
+    !std::path::Path::new(&internal).exists() && !card.exists()
 }
 
 fn library() -> Vec<(String, Vec<AppEntry>)> {
@@ -690,8 +709,7 @@ pub fn set_default_music_app(a: &str) {
 
 /// launch.sh of an installed pak, by folder name.
 pub fn pak_launch(name: &str) -> Option<String> {
-    let p = format!("{SD}/Tools/tg5040/{name}.pak/launch.sh");
-    std::path::Path::new(&p).exists().then_some(p)
+    [format!("{APPS_DIR}/{name}.pak/launch.sh"), format!("{CARD_APPS}/{name}.pak/launch.sh")].into_iter().find(|p| std::path::Path::new(p).exists())
 }
 
 /// The pak folder name ("Files") from its launch.sh path, for icons: the shown name can differ.
@@ -707,7 +725,8 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
     cus(app, "app", name)
         .or_else(|| listed_icon(name).and_then(|f| app.theme.file(&f, 144)))
         .or_else(|| pack(app, false))
-        .or_else(|| app.theme.icon(&format!("{SD}/Tools/tg5040"), name))
+        .or_else(|| app.theme.icon(APPS_DIR, name))
+        .or_else(|| app.theme.icon(CARD_APPS, name))
         .or_else(|| pack(app, true))
         .or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144))
 }
@@ -769,6 +788,7 @@ impl App {
     }
 
     fn launch_pak(&mut self, launch_sh: &str) {
+        let launch_sh = &norm_launch(launch_sh);
         self.cfg.recents.retain(|r| r != launch_sh);
         self.cfg.recents.insert(0, launch_sh.to_string());
         self.cfg.recents.truncate(8);

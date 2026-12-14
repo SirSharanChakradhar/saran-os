@@ -6,6 +6,8 @@ use saranpod_ui::widgets as wd;
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
 
+/// Saran's stock wallpapers (internal memory) and the user's own (the SD card).
+pub const STOCK: &str = "/mnt/UDISK/saranpod/wallpapers";
 pub const DIR: &str = "/mnt/SDCARD/Wallpapers";
 const COLS: usize = 4;
 const ROWS: usize = 3;
@@ -21,9 +23,16 @@ pub struct Picker {
     thumbs: HashMap<usize, Option<Pixmap>>,
 }
 
-/// The pictures in the Wallpapers folder, A–Z.
+/// Stock wallpapers, then the user's, each A–Z.
 pub fn list() -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(DIR)
+    let mut v = list_dir(STOCK);
+    v.extend(list_dir(DIR));
+    v
+}
+
+/// The pictures in one folder, A–Z.
+fn list_dir(dir: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
         .map(|d| {
             d.flatten()
                 .map(|e| e.path().display().to_string())
@@ -38,10 +47,38 @@ pub fn list() -> Vec<String> {
     v
 }
 
+/// Copy a chosen picture into internal memory and return that copy's path ("" stays "").
+pub fn keep(path: &str) -> String {
+    if path.is_empty() || path.starts_with(STOCK) {
+        return path.to_string(); // stock ones are already in internal memory
+    }
+    let ext = path.rsplit('.').next().unwrap_or("jpg").to_lowercase();
+    let dest = format!("{KEPT}.{ext}");
+    for e in ["jpg", "jpeg", "png"] {
+        let _ = std::fs::remove_file(format!("{KEPT}.{e}"));
+    }
+    let _ = std::fs::create_dir_all("/mnt/UDISK/saranpod");
+    match std::fs::copy(path, &dest) {
+        Ok(_) => {
+            let _ = std::fs::write(format!("{KEPT}.name"), name(path));
+            dest
+        }
+        Err(_) => path.to_string(),
+    }
+}
+
+/// The internal copy of the chosen wallpaper (plus .name: the picture's own name).
+const KEPT: &str = "/mnt/UDISK/saranpod/wallpaper";
+
 /// A picture's name without folder and extension.
 pub fn name(path: &str) -> String {
     if path.is_empty() {
         return "Theme".into();
+    }
+    if path.starts_with(KEPT) {
+        if let Ok(n) = std::fs::read_to_string(format!("{KEPT}.name")) {
+            return n;
+        }
     }
     let f = path.rsplit('/').next().unwrap_or(path);
     f.rsplit_once('.').map(|(s, _)| s).unwrap_or(f).to_string()
@@ -51,7 +88,9 @@ impl Picker {
     pub fn open(current: &str) -> Picker {
         let mut files = vec![String::new()];
         files.extend(list());
-        let sel = files.iter().position(|f| f == current).unwrap_or(0);
+        // the setting holds the internal copy: match the picture by name
+        let cur = if current.is_empty() { String::new() } else { name(current) };
+        let sel = files.iter().position(|f| (f.is_empty() && cur.is_empty()) || (!f.is_empty() && name(f) == cur)).unwrap_or(0);
         let mut p = Picker { files, sel, top: 0, thumbs: HashMap::new() };
         p.follow();
         p
@@ -86,7 +125,9 @@ impl Picker {
         g.fill(0xff000000);
         wd::status(g, sys, 48.0, W as f32 - 48.0);
         g.text(F::Bold, 34.0, "Wallpaper", 48.0, 104.0, 0xffffffff, Align::Left);
-        g.text(F::Med, 19.0, &format!("{} pictures on the SD card", self.files.len() - 1), W as f32 - 48.0, 104.0, 0x80ffffff, Align::Right);
+        let stock = self.files.iter().filter(|f| f.starts_with(STOCK)).count();
+        let card = self.files.len() - 1 - stock;
+        g.text(F::Med, 19.0, &format!("{stock} Saran · {card} on SD card"), W as f32 - 48.0, 104.0, 0x80ffffff, Align::Right);
         let x0 = (W as f32 - (COLS as f32 * TW + (COLS as f32 - 1.0) * GAP)) / 2.0;
         // decode at most two new thumbnails a frame, so moving stays smooth
         let mut budget = 2;
@@ -114,7 +155,8 @@ impl Picker {
                 g.pill(x + 10.0, y + TH - 40.0, 86.0, 30.0, 15.0, 0xb3000000);
                 g.text(F::Semi, 18.0, "Theme", x + 53.0, y + TH - 19.0, 0xffffffff, Align::Center);
             }
-            if self.files[i] == current {
+            let in_use = if current.is_empty() { i == 0 } else { i > 0 && name(&self.files[i]) == name(current) };
+            if in_use {
                 // the one in use: a tick in the corner
                 g.circle(x + TW - 22.0, y + 22.0, 14.0, 0xffffffff);
                 g.glyph("check", x + TW - 22.0, y + 22.0, 16.0, 0xff000000);

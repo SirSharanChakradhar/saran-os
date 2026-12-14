@@ -576,7 +576,8 @@ pub fn button(app: &mut App, b: u8) {
     if let Some(p) = ui.wpick.as_ref() {
         match b {
             B_A => {
-                app.cfg.wp = p.chosen();
+                // kept in internal memory, so it shows even with no SD card
+                app.cfg.wp = crate::wallpick::keep(&p.chosen());
                 app.cfg.wallpaper = true;
                 app.cfg.save();
                 app.toast(&format!("Wallpaper: {}", crate::wallpick::name(&app.cfg.wp)));

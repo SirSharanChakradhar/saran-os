@@ -2,7 +2,7 @@
 //! when Claude asks a yes/no question, any SaranPod screen shows an alert over itself
 //! (and wakes the screen). A = Allow, X = Deny, B = leave it to the laptop.
 //!
-//! Settings come from /mnt/SDCARD/.userdata/tg5040/SaranPod/apps.cfg: bridge=, bridge_key=.
+//! Settings come from /usr/saranpod/data/apps.cfg: bridge=, bridge_key=.
 use crate::gfx::{self, Align, F, Gfx, H, W};
 use crate::widgets as wd;
 use std::collections::HashSet;
@@ -11,8 +11,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 use std::time::Duration;
 
-const CFG: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod/apps.cfg";
-const FLAG: &str = "/mnt/SDCARD/.userdata/tg5040/SaranPod/claude-approvals";
+const CFG: &str = "/usr/saranpod/data/apps.cfg";
+const FLAG: &str = "/usr/saranpod/data/claude-approvals";
 /// How long the PC waits for an answer (matches saranpod-bridge).
 pub const WAIT_SECS: i64 = 90;
 pub const ORANGE: u32 = 0xffd97757;

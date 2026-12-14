@@ -78,7 +78,8 @@ impl Server {
     pub fn load() -> Option<Server> {
         let paths = [
             std::env::var("SARANPOD_CFG").unwrap_or_default(),
-            "/mnt/SDCARD/.userdata/tg5040/SaranPod/navidrome.cfg".into(),
+            "/usr/saranpod/data/navidrome.cfg".into(),
+            "/mnt/UDISK/Apps/UIPod.pak/uipod/navidrome.cfg".into(),
             "/mnt/SDCARD/Tools/tg5040/UIPod.pak/uipod/navidrome.cfg".into(),
         ];
         let txt = paths.iter().filter(|p| !p.is_empty()).find_map(|p| std::fs::read_to_string(p).ok())?;

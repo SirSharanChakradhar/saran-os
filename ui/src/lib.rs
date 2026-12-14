@@ -15,9 +15,9 @@ use std::sync::OnceLock;
 
 static LOG: OnceLock<String> = OnceLock::new();
 
-/// Log to /mnt/SDCARD/.userdata/tg5040/logs/<name>.txt (truncated on start).
+/// Log to /mnt/UDISK/userdata/tg5040/logs/<name>.txt (truncated on start).
 pub fn init_log(name: &str) {
-    let dir = "/mnt/SDCARD/.userdata/tg5040/logs";
+    let dir = "/mnt/UDISK/userdata/tg5040/logs";
     let _ = std::fs::create_dir_all(dir);
     let p = format!("{dir}/{name}.txt");
     let _ = std::fs::write(&p, "");
