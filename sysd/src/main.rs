@@ -488,6 +488,8 @@ fn daemon() {
     let bt_starting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut muted = get("/sys/class/gpio/gpio243/value") == "1";
     let mut sink = -1;
+    let mut next_batt = Instant::now() + Duration::from_secs(60);
+    let mut low_reads = 0;
 
     loop {
         let mut pfds: Vec<libc::pollfd> = inputs.iter().map(|(_, f)| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
@@ -495,6 +497,24 @@ fn daemon() {
         let wait = if held.is_some() { 50 } else { 200 };
         unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as _, wait) };
         let now = Instant::now();
+        // a nearly flat battery: power off properly (save, unmount) before the battery
+        // cuts the power mid-write, which damages the SD card's file system
+        if now >= next_batt {
+            next_batt = now + Duration::from_secs(30);
+            let pct = fs::read_to_string("/sys/class/power_supply/axp2202-battery/capacity").ok().and_then(|t| t.trim().parse::<i32>().ok());
+            let chg = get("/sys/class/power_supply/axp2202-usb/online") == "1";
+            match pct {
+                Some(p) if p <= 3 && !chg => {
+                    low_reads += 1;
+                    log(&format!("battery {p}%, not charging ({low_reads})"));
+                    if low_reads >= 2 {
+                        log("battery nearly empty: powering off safely");
+                        power(true);
+                    }
+                }
+                _ => low_reads = 0,
+            }
+        }
         // anything that queued up while the device slept is stale
         let stale = now.duration_since(last) > Duration::from_secs(1);
         last = now;
