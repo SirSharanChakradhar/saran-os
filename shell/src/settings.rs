@@ -981,18 +981,26 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     for (gi, gr) in groups.iter().enumerate() {
         let (gy, gh, ty) = pos[gi];
         let (gy, ty) = (oy + gy, oy + ty);
-        if gy > pbot || gy + gh < ptop || (gr.title.is_empty() && gy < ptop - 2.0) || (!gr.title.is_empty() && ty < ptop - 2.0) {
+        if gy > pbot || gy + gh < ptop {
             continue;
         }
-        if !gr.title.is_empty() {
+        // a group partly scrolled off the top: its rows that left are not drawn (they would
+        // cover the status bar); the card starts at the first row still in view
+        let first = (0..gr.rows.len()).find(|&ri| gy + ri as f32 * rh >= ptop - 2.0);
+        let Some(first) = first else { continue };
+        if !gr.title.is_empty() && ty >= ptop - 2.0 {
             g.text(F::Semi, 20.0, gr.title, px + 18.0, ty + 22.0, 0x99ffffff, Align::Left);
         }
-        g.glass(px, gy, pw, gh, 22.0);
+        let vy = gy + first as f32 * rh;
+        g.glass(px, vy, pw, gy + gh - vy, 22.0);
         for (ri, r) in gr.rows.iter().enumerate() {
+            if ri < first {
+                continue;
+            }
             let ry = gy + ri as f32 * rh;
             let cy = ry + rh / 2.0;
             let on = focus == Some((gi, ri));
-            if ri > 0 {
+            if ri > first {
                 g.rect(px + 20.0, ry, pw - 40.0, 1.0, 0x1fffffff);
             }
             if on {
@@ -1121,9 +1129,18 @@ fn preview(g: &mut Gfx, app: &mut App, key: &str, style: usize) -> Pixmap {
         }
     }
     let saved = std::mem::replace(&mut g.px, Pixmap::new(W, H).unwrap());
+    // nothing has played yet: show the style with a sample song, so there is something to see
+    let sample = app.music.song.is_none();
+    let real = if sample {
+        let (st, art, bg) = sample_song();
+        Some((std::mem::replace(&mut app.music, st), std::mem::replace(&mut app.art, art), std::mem::replace(&mut app.art_bg, bg)))
+    } else {
+        None
+    };
     if key == "player" {
         let st = app.music.clone();
-        let np = nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge: String::new() };
+        let badge = if sample { "Sample".to_string() } else { String::new() };
+        let np = nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge };
         nowplaying::draw(g, &app.sys, style, &np);
     } else {
         let (old_style, old_set, old_zone) = (app.widget_style, app.set.take(), app.zone);
@@ -1134,12 +1151,52 @@ fn preview(g: &mut Gfx, app: &mut App, key: &str, style: usize) -> Pixmap {
         app.zone = old_zone;
         app.set = old_set;
     }
+    if let Some((m, a, b)) = real {
+        app.music = m;
+        app.art = a;
+        app.art_bg = b;
+    }
     let pic = std::mem::replace(&mut g.px, saved);
     Gfx::marquee_reset(); // a scrolling title in the picture doesn't need redraws here
     if let Some(u) = app.set.as_mut() {
         u.preview = Some((tag, pic.clone()));
     }
     pic
+}
+
+/// A made-up song for style previews when nothing has played yet. Its artwork is one of the
+/// stock wallpapers (always in internal memory), cut square.
+fn sample_song() -> (saranpod_ui::ipc::State, Option<Pixmap>, Option<Pixmap>) {
+    use saranpod_ui::ipc::{Song, State};
+    thread_local! {
+        static ART: std::cell::OnceCell<Option<(Pixmap, Pixmap)>> = const { std::cell::OnceCell::new() };
+    }
+    let art = ART.with(|c| {
+        c.get_or_init(|| {
+            let wp = std::fs::read(format!("{}/Dusk.png", crate::wallpick::STOCK)).ok()?;
+            let full = gfx::decode(&wp, 1024)?;
+            // the middle square of the picture
+            let s = full.height().min(full.width());
+            let mut sq = Pixmap::new(s, s)?;
+            let off = (full.width() - s) as i32 / 2;
+            sq.draw_pixmap(-off, 0, full.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+            let bg = gfx::backdrop(&sq);
+            Some((sq, bg))
+        })
+        .clone()
+    });
+    let st = State {
+        song: Some(Song { id: "sample".into(), title: "Evening Light".into(), artist: "Saran".into(), album: "Sample".into(), suffix: "flac".into(), duration: 214, ..Default::default() }),
+        playing: true,
+        position: 71.0,
+        duration: 214.0,
+        loaded: 1.0,
+        ..Default::default()
+    };
+    match art {
+        Some((a, b)) => (st, Some(a), Some(b)),
+        None => (st, None, None),
+    }
 }
 
 /// Bluetooth devices: listed, searched for and paired through saranpod-sysd, on threads,

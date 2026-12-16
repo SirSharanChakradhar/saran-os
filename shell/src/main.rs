@@ -172,8 +172,10 @@ impl Stats {
                     (gb(v.f_bavail as u64), gb(v.f_blocks as u64))
                 })
             };
-            if let Some((f, t)) = fs(c"/mnt/SDCARD") {
-                (st.sd_free, st.sd_total) = (f, t);
+            if card_in() {
+                if let Some((f, t)) = fs(c"/mnt/SDCARD") {
+                    (st.sd_free, st.sd_total) = (f, t);
+                }
             }
             for p in [c"/", c"/mnt/UDISK"] {
                 if let Some((f, t)) = fs(p) {
@@ -223,10 +225,30 @@ fn tag(system: &str) -> Option<String> {
     (b > a).then(|| system[a + 1..b].to_string())
 }
 
+/// Saran's stock games (internal memory), in the same console folders as the card's Roms.
+const STOCK_ROMS: &str = "/mnt/UDISK/Roms";
+/// The emulators, in internal memory (also shown at the card's .system path).
+const SYSTEM_DIR: &str = "/mnt/UDISK/System";
+
+/// Is a real SD card in? (Without one, /mnt/SDCARD is Saran's stand-in for the internal files.)
+pub fn card_in() -> bool {
+    std::fs::read_to_string("/proc/mounts").is_ok_and(|m| m.lines().any(|l| l.starts_with("/dev/mmcblk") && l.contains(" /mnt/SDCARD ")))
+}
+
+/// Folders games are listed from: the card's (or its stand-in's) and the stock ones. Without a
+/// card the stand-in's Roms *is* the stock folder, so it is listed once.
+fn rom_dirs() -> Vec<String> {
+    let mut v = vec![format!("{SD}/Roms")];
+    if card_in() {
+        v.push(STOCK_ROMS.to_string());
+    }
+    v
+}
+
 /// NextUI emulator pak for a ROM folder: user Emus first, then the built-in ones.
 fn emulator(system: &str) -> Option<String> {
     let t = tag(system)?;
-    [format!("{SD}/Emus/tg5040/{t}.pak/launch.sh"), format!("{SD}/.system/tg5040/paks/Emus/{t}.pak/launch.sh")]
+    [format!("{SD}/Emus/tg5040/{t}.pak/launch.sh"), format!("{SD}/.system/tg5040/paks/Emus/{t}.pak/launch.sh"), format!("{SYSTEM_DIR}/tg5040/paks/Emus/{t}.pak/launch.sh")]
         .into_iter()
         .find(|p| std::path::Path::new(p).exists())
 }
@@ -247,48 +269,42 @@ fn display_name(file: &str) -> String {
     s.trim().to_string()
 }
 
+/// Consoles with games (stock and the card's together), with how many games each has.
 fn systems() -> Vec<(String, usize)> {
-    let mut v: Vec<(String, usize)> = std::fs::read_dir(format!("{SD}/Roms"))
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
-                .filter_map(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    if n.starts_with('.') {
-                        return None;
-                    }
-                    let count = std::fs::read_dir(e.path()).map(|r| r.filter_map(|x| x.ok()).filter(|x| !x.file_name().to_string_lossy().starts_with('.')).count()).unwrap_or(0);
-                    Some((n, count))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut names: Vec<String> = vec![];
+    for d in rom_dirs() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if !n.starts_with('.') && e.path().is_dir() && !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    let mut v: Vec<(String, usize)> = names.into_iter().map(|n| { let c = roms(&n).len(); (n, c) }).collect();
     v.sort_by_key(|s| s.0.to_lowercase());
     v
 }
 
+/// One console's games, stock and the card's, A–Z (a game in both is listed once).
 fn roms(system: &str) -> Vec<Rom> {
-    let dir = format!("{SD}/Roms/{system}");
-    let mut v: Vec<Rom> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| {
-                    let f = e.file_name().to_string_lossy().into_owned();
-                    if f.starts_with('.') || f.ends_with(".txt") || f.ends_with(".png") {
-                        return None;
-                    }
-                    Some(Rom { name: display_name(&f), path: format!("{dir}/{f}"), system: system.to_string() })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut v: Vec<Rom> = vec![];
+    for d in rom_dirs() {
+        let dir = format!("{d}/{system}");
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let f = e.file_name().to_string_lossy().into_owned();
+            if f.starts_with('.') || f.ends_with(".txt") || f.ends_with(".png") || v.iter().any(|r| r.path.ends_with(&format!("/{f}"))) {
+                continue;
+            }
+            v.push(Rom { name: display_name(&f), path: format!("{dir}/{f}"), system: system.to_string() });
+        }
+    }
     v.sort_by_key(|r| r.name.to_lowercase());
     v
 }
 
 fn rom_from_path(p: &str, alias: Option<&str>) -> Option<Rom> {
-    let abs = if p.starts_with(SD) { p.to_string() } else { format!("{SD}{p}") };
-    let rel = abs.strip_prefix(&format!("{SD}/Roms/"))?;
+    let abs = if p.starts_with(SD) || p.starts_with(STOCK_ROMS) { p.to_string() } else { format!("{SD}{p}") };
+    let rel = abs.strip_prefix(&format!("{SD}/Roms/")).or_else(|| abs.strip_prefix(&format!("{STOCK_ROMS}/")))?;
     let system = rel.split('/').next()?.to_string();
     let file = abs.rsplit('/').next()?.to_string();
     Some(Rom { name: alias.map(String::from).unwrap_or_else(|| display_name(&file)), path: abs, system })
@@ -813,7 +829,9 @@ impl App {
             Some(emu) => {
                 add_recent(r);
                 self.opening = Some(("", String::new(), r.name.clone()));
-                self.launch(format!("'{emu}' '{}'", r.path.replace('\'', "'\\''")));
+                // through saranpod-paks: it gives the emulator NextUI's folders (cores, saves, BIOS)
+                let run = if std::path::Path::new(PAKS).exists() { format!("{PAKS} run ") } else { String::new() };
+                self.launch(format!("{run}'{emu}' '{}'", r.path.replace('\'', "'\\''")));
             }
             None => self.toast(&format!("No emulator for {}", r.system)),
         }

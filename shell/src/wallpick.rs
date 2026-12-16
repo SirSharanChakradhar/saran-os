@@ -75,7 +75,8 @@ pub fn name(path: &str) -> String {
     if path.is_empty() {
         return "Theme".into();
     }
-    if path.starts_with(KEPT) {
+    // the kept copy is "wallpaper.<ext>" (not the stock "wallpapers/" folder beside it)
+    if path.strip_prefix(KEPT).is_some_and(|rest| rest.starts_with('.') && !rest.contains('/')) {
         if let Ok(n) = std::fs::read_to_string(format!("{KEPT}.name")) {
             return n;
         }

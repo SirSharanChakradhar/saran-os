@@ -40,7 +40,17 @@ set -x
 mkdir -p "$LOGS_PATH" "$UD/shared" "$USERDATA_PATH/SaranPod"
 mount --bind "$SP/data" "$USERDATA_PATH/SaranPod"     # Saran's settings, also at the old path
 T="$SDCARD_PATH/Tools/$PLATFORM"
+SYS=/mnt/UDISK/System   # the emulators (NextUI's .system), kept in internal memory
+mkdir -p /mnt/UDISK/Roms /mnt/UDISK/Saves /mnt/UDISK/Bios /mnt/UDISK/Cheats
 card_setup() {
+	# emulators: copied from the card into internal memory once, then shown at the card's
+	# .system path (the emulator has some card paths built in)
+	if [ ! -d "$SYS/$PLATFORM/cores" ] && [ -d "$SDCARD_PATH/.system/$PLATFORM/cores" ]; then
+		echo "copying the emulators into internal memory"
+		rm -rf "$SYS.new" && mkdir -p "$SYS.new" && cp -a "$SDCARD_PATH/.system/$PLATFORM" "$SDCARD_PATH/.system/res" "$SYS.new/" &&
+			cp -a "$SDCARD_PATH/.system/version.txt" "$SYS.new/" 2>/dev/null; sync && mv "$SYS.new" "$SYS"
+	fi
+	[ -d "$SYS/$PLATFORM/cores" ] && timeout 10 mount --bind "$SYS" "$SDCARD_PATH/.system"
 	# 1. app settings: moved from the card into internal memory once (the card copy stays as
 	#    it was, unused), then shown at the card's .userdata path for apps that use it directly
 	if [ ! -f "$UD/.moved-from-card" ] && [ -d "$SDCARD_PATH/.userdata" ]; then
@@ -64,9 +74,27 @@ card_setup() {
 	[ -f "$SDCARD_PATH/bg.png" ] && cp -u "$SDCARD_PATH/bg.png" /mnt/UDISK/saranpod/bg.png
 	echo "card ready"
 }
+# no card: a stand-in at /mnt/SDCARD showing the internal emulators, stock games and saves,
+# so games (whose emulator has card paths built in) still play
+no_card() {
+	echo "no card: stand-in for /mnt/SDCARD"
+	mount -t tmpfs -o size=1m,mode=755 saranpod-nocard "$SDCARD_PATH" || return
+	for d in .system Roms Saves Bios Cheats; do mkdir -p "$SDCARD_PATH/$d"; done
+	[ -d "$SYS/$PLATFORM/cores" ] && mount --bind "$SYS" "$SDCARD_PATH/.system"
+	for d in Roms Saves Bios Cheats; do mount --bind "/mnt/UDISK/$d" "$SDCARD_PATH/$d"; done
+}
+card_mounted() { grep -q "^/dev/mmcblk[^ ]* $SDCARD_PATH " /proc/mounts; }
 (
-	n=0; while ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 240 ]; do sleep 0.5; n=$((n + 1)); done
-	grep -q " /mnt/SDCARD " /proc/mounts && card_setup || echo "no card"
+	# a card that is in gets mounted within a few seconds; with none, the stand-in goes up at once
+	n=0; while [ -b /dev/mmcblk1p1 ] && ! card_mounted && [ $n -lt 240 ]; do sleep 0.5; n=$((n + 1)); done
+	if card_mounted; then
+		card_setup
+	else
+		no_card
+		# a card put in later is mounted over the stand-in: set it up then
+		while ! card_mounted; do sleep 5; done
+		card_setup
+	fi
 ) &
 
 # 2. hardware (5 V rail, LEDs off, CPU policy, sound, backlight, display colour), then the daemon
