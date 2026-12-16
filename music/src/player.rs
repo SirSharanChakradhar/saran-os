@@ -61,6 +61,10 @@ impl Player {
     pub fn send(&self, c: Cmd) {
         let _ = self.tx.send(c);
     }
+    /// For threads that send the player commands later.
+    pub fn sender(&self) -> Sender<Cmd> {
+        self.tx.clone()
+    }
     pub fn toggle(&self) {
         let p = self.sh.paused.load(Relaxed);
         self.sh.paused.store(!p, Relaxed);

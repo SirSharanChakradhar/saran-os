@@ -73,6 +73,39 @@ fn saran_player() -> Option<Player> {
     Some(Player { key: SARAN.into(), app: "Saran Music".into(), path: String::new(), playing: v["playing"].as_bool().unwrap_or(false), state: v })
 }
 
+const MUSIC_DIR: &str = "/usr/saranpod/SaranPod Music.pak";
+
+/// Start Saran Music's background service (if it isn't running) and play a shuffled mix.
+/// Runs on its own thread: starting the service and fetching songs takes a moment.
+fn start_saran_music() {
+    std::thread::spawn(|| {
+        if UnixStream::connect(MUSIC_SOCK).is_err() {
+            use std::os::unix::process::CommandExt;
+            let mut c = std::process::Command::new(format!("{MUSIC_DIR}/saranpod-music"));
+            c.arg("--service").current_dir(MUSIC_DIR);
+            for v in ["SDL_HQ_SCALER", "SDL_ROTATION", "SDL_BLITTER_DISABLED"] {
+                c.env_remove(v);
+            }
+            // own session, so it outlives this request (and this service, on restart)
+            unsafe {
+                c.pre_exec(|| {
+                    libc::setsid();
+                    Ok(())
+                });
+            }
+            let _ = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            for _ in 0..60 {
+                if UnixStream::connect(MUSIC_SOCK).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        eprintln!("saranpod-media: Play with nothing open: starting a Saran Music mix");
+        music_request(&json!({"cmd": "shuffle"}));
+    });
+}
+
 /// Send a command to one player.
 fn command(bus: Option<&mpris::Bus>, p: &Player, cmd: &str) {
     if p.key == SARAN {
@@ -246,6 +279,11 @@ fn serve(stream: UnixStream, shared: &Mutex<Shared>, bus: &Mutex<Option<mpris::B
                 Some(p) => {
                     command(bus.lock().unwrap().as_ref(), &p, cmd);
                     json!({"ok": true, "app": p.app})
+                }
+                // Play with nothing open (earbud tap, like on a phone): Saran Music, a shuffled mix
+                None if cmd == "play" || cmd == "toggle" => {
+                    start_saran_music();
+                    json!({"ok": true, "app": "Saran Music"})
                 }
                 None => json!({"ok": false, "error": "nothing is playing"}),
             }

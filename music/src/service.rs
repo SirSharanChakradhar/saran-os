@@ -73,6 +73,17 @@ pub fn run(srv: Server) {
                         player.send(Cmd::Play(songs, i.min(usize::MAX)));
                     }
                 }
+                "shuffle" => {
+                    // a mix of the whole library (headphone Play with nothing open); fetched on
+                    // a thread, the server can be slow
+                    let (srv, ptx) = (srv.clone(), player.sender());
+                    std::thread::spawn(move || {
+                        let songs: Vec<Song> = srv.random(50).unwrap_or_default().into_iter().filter_map(|e| if let crate::api::Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
+                        if !songs.is_empty() {
+                            let _ = ptx.send(Cmd::Play(songs, 0));
+                        }
+                    });
+                }
                 "toggle" => player.toggle(),
                 "pause" => player.sh.paused.store(true, Relaxed),
                 "resume" => player.sh.paused.store(false, Relaxed),
