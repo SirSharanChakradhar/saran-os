@@ -51,6 +51,7 @@ struct Cfg {
     wp: String,         // a picture from the SD card's Wallpapers folder ("" = the theme's)
     clock12: bool,      // 12-hour clock
     clocks: bool,       // show the clock widgets on the Widgets page (off by default)
+    standby: bool,      // StandBy: a bedside clock while charging and left alone (on by default)
     tiles: bool,        // Home menu as 2×2 tiles + Control Centre/Power, not the list
     title: String,      // the name on Home's title card
     datefmt: usize,     // which of DATE_FORMATS Home shows
@@ -69,7 +70,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home }
@@ -78,7 +79,7 @@ impl Cfg {
         let _ = std::fs::create_dir_all(DATA);
         let _ = std::fs::write(
             format!("{DATA}/theme.cfg"),
-            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp),
+            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp),
         );
     }
 }
@@ -758,6 +759,8 @@ struct App {
     cc_confirm: Option<(usize, Instant)>, // restart / power off need a second press
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
+    standby: bool,        // the StandBy bedside screen is showing
+    last_input: Instant,  // last button press, for StandBy
     now: bool,          // the theme's own Now Playing screen
     np_style: usize,    // Now Playing style (shared with SaranPod Music)
     npui: saranpod_ui::nowplaying::NpUi,
@@ -2016,6 +2019,23 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
 
 /// Noir clock: a black card with minute ticks around its edge, like a watch bezel, and a
 /// big light time in the middle.
+/// StandBy (like a phone on its stand at night): a big analog clock and this month on black;
+/// while music plays, the StandBy Now Playing instead. Drawn once a second.
+fn draw_standby(g: &mut Gfx, app: &mut App) {
+    if app.music.song.is_some() && app.music.playing {
+        let st = app.music.clone();
+        let badge = match &st.song {
+            Some(s) if matches!(s.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".to_string(),
+            Some(s) => s.suffix.to_uppercase(),
+            None => String::new(),
+        };
+        let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge };
+        let _ = saranpod_ui::nowplaying::draw(g, &app.sys, 13, &np);
+        return;
+    }
+    saranpod_ui::standby::draw(g);
+}
+
 fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
     g.glass(x, y, w, h, rr);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -2451,6 +2471,8 @@ fn main() {
         cc_confirm: None,
         power_confirm: None,
         sleep_req: false,
+        standby: false,
+        last_input: Instant::now(),
         wscroll: 0,
         now: false,
         np_style: saranpod_ui::nowplaying::load().0,
@@ -2527,10 +2549,17 @@ fn main() {
             match e {
                 Event::Quit { .. } => break 'run,
                 Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } => {
+                    app.last_input = Instant::now();
                     screen_on = !screen_on;
                     app.sys.backlight(screen_on);
                 }
                 Event::JoyButtonDown { button_idx, which, .. } if screen_on => {
+                    app.last_input = Instant::now();
+                    // any button leaves StandBy (and does nothing else)
+                    if app.standby {
+                        app.standby = false;
+                        continue;
+                    }
                     // a question from Claude comes first, on any screen (real buttons only)
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
                         if which != TEST_PAD {
@@ -3025,6 +3054,14 @@ fn main() {
             last_stats = Instant::now();
             app.stats = Stats::read();
             dirty |= app.widgets.is_some();
+            // StandBy: charging, on plain Home, no button for a minute
+            let (_, charging) = app.sys.battery();
+            let home = !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none();
+            let want = app.cfg.standby && charging && home && app.last_input.elapsed() > Duration::from_secs(60);
+            if want != app.standby && (want || !charging) {
+                app.standby = want;
+                dirty = true;
+            }
         }
 
         if !screen_on {
@@ -3037,7 +3074,7 @@ fn main() {
             app.toast = None;
         }
         let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass")));
-        let period = if app.music.playing || clock_visible { 1000 } else { 10_000 };
+        let period = if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
         if Gfx::shot_pending() || settings::busy(&app) {
             dirty = true;
         }
@@ -3049,7 +3086,7 @@ fn main() {
         }
         // only time passed (no button, nothing moving, same minute): just the music card
         let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
-        let plain_home = !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
+        let plain_home = !app.standby && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
         app.home_partial = !dirty && !animating && !marquee && !island_live && plain_home && minute == home_minute;
         if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && !app.home_partial && plain_home {
             log(&format!("full draw: dirty={dirty} anim={animating} marquee={marquee} island={island_live} minute={}", minute != home_minute));
@@ -3061,7 +3098,9 @@ fn main() {
         dirty = false;
         last_draw = Instant::now();
         let t_draw = Instant::now();
-        if app.now {
+        if app.standby {
+            draw_standby(&mut g, &mut app);
+        } else if app.now {
             let st = app.music.clone();
             let badge = match &st.song {
                 _ if st.buffering => "Buffering…".to_string(),

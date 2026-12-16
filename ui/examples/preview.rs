@@ -32,9 +32,17 @@ fn main() {
     g.text(F::Semi, 29.0, "4:16", 48.0, 600.0, 0xffffffff, Align::Left);
     g.wifi(200.0, 590.0, true, 0xffffffff);
     save(&g, &format!("{out}/bits.png"));
+    standby(out, fonts);
 }
 fn save(g: &Gfx, p: &str) {
     let mut b = g.px.data().to_vec();
     b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
     image::RgbaImage::from_raw(g.px.width(), g.px.height(), b).unwrap().save(p).unwrap();
+}
+// StandBy screen: cargo run --example preview -- <fonts> <cover> <out> (writes standby.png too)
+#[allow(dead_code)]
+fn standby(out: &str, fonts: &str) {
+    let mut g = Gfx::new(Fonts::load(fonts));
+    saranpod_ui::standby::draw(&mut g);
+    save(&g, &format!("{out}/standby.png"));
 }

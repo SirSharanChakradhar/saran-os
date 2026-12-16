@@ -263,6 +263,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
                     row("datefmt", "Date format", Ctl::Popup(app.cfg.datefmt, DATE_FORMATS.to_vec(), vec![])),
                     row("clocks", "Clock widgets", Ctl::Toggle(app.cfg.clocks)),
+                    row("standby", "StandBy while charging", Ctl::Toggle(app.cfg.standby)),
                 ],
             },
             ];
@@ -353,6 +354,10 @@ fn toggle(app: &mut App, key: &str) {
         "clock12" => {
             app.cfg.clock12 = !app.cfg.clock12;
             saranpod_ui::set_12h(app.cfg.clock12);
+            app.cfg.save();
+        }
+        "standby" => {
+            app.cfg.standby = !app.cfg.standby;
             app.cfg.save();
         }
         "clocks" => {

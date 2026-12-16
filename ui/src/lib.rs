@@ -6,6 +6,7 @@ pub mod island;
 pub mod keyboard;
 pub mod media;
 pub mod nowplaying;
+pub mod standby;
 pub mod sys;
 pub mod theme;
 pub mod widgets;

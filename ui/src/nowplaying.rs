@@ -7,7 +7,7 @@ use crate::sys::Sys;
 use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
-pub const STYLES: [&str; 13] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir"];
+pub const STYLES: [&str; 15] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 const CFG: &str = "/usr/saranpod/data/style.cfg";
@@ -396,6 +396,110 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
     };
     let (wf, hf) = (W as f32, H as f32);
     match style % STYLES.len() {
+        // ---- StandBy: a bedside view. The whole screen is washed in the artwork's colours;
+        //      big rounded artwork on the left, the title, artist and huge controls on the right
+        13 => {
+            match np.art {
+                Some(img) => {
+                    let bg = soft_bg(img);
+                    g.blit(&bg);
+                    g.rect(0.0, 0.0, wf, hf, 0x40000000);
+                }
+                None => g.fill(0xff2a2a2e),
+            }
+            let tc = tint(np.art, 0xffaaaaaa);
+            let soft = (tc & 0x00ffffff) | 0x99000000;
+            let asz = 420.0;
+            let (ax, ay) = (52.0, (hf - asz) / 2.0 - 10.0);
+            art(g, np, ax, ay, asz, 34.0);
+            let x0 = ax + asz + 40.0;
+            let (x1, c) = (wf - 44.0, (x0 + wf - 44.0) / 2.0);
+            // where it plays: speaker or Bluetooth, top right
+            let (rk, _) = sys.audio_out();
+            g.glyph(sys.audio_icon(), x1 - 24.0, 76.0, 34.0, if rk == "speaker" { soft } else { 0xe6ffffff });
+            hit_c(Act::Route, x1 - 24.0, 76.0, 30.0);
+            g.marquee(F::Bold, 46.0, &sg.title, c, 250.0, x1 - x0, 0xf2ffffff, Align::Center);
+            let a = g.fit(F::Bold, 30.0, &sg.artist, x1 - x0);
+            g.text(F::Bold, 30.0, &a, c, 296.0, soft, Align::Center);
+            let cy = 410.0;
+            let gap = 135.0;
+            hit_c(Act::Prev, c - gap, cy, 50.0);
+            hit_c(Act::Toggle, c, cy, 56.0);
+            hit_c(Act::Next, c + gap, cy, 50.0);
+            g.skip(c - gap, cy, 60.0, 0xf2ffffff, false);
+            if st.playing {
+                g.pause(c, cy, 76.0, 0xf2ffffff);
+            } else {
+                g.play(c + 6.0, cy, 80.0, 0xf2ffffff);
+            }
+            g.skip(c + gap, cy, 60.0, 0xf2ffffff, true);
+            let py = 520.0;
+            let pw = x1 - x0 - 20.0;
+            let px = x0 + 10.0;
+            hit(Act::Seek, px - 8.0, py - 16.0, pw + 16.0, 52.0);
+            bar(g, px, py, pw, 20.0, frac(st), 0x40ffffff, 0xf2ffffff, 0.0);
+            let dur = st.duration.max(1.0);
+            g.text(F::Bold, 24.0, &mmss(st.position.min(dur)), px, py + 60.0, soft, Align::Left);
+            g.text(F::Bold, 24.0, &format!("−{}", mmss(dur - st.position.min(dur))), px + pw, py + 60.0, soft, Align::Right);
+            badge(g, np, c, py + 104.0);
+        }
+        // ---- Tinted: a calm player in one colour taken from the artwork; artwork left,
+        //      title, artist, a heart, a long bar with the file quality, and a full row of controls
+        14 => {
+            let base = match np.art {
+                Some(a) => gfx::shade(gfx::avg_color(a), 0.55) | 0xff000000,
+                None => 0xff1c1c1e,
+            };
+            g.fill(base);
+            wd::status(g, sys, 48.0, wf - 48.0);
+            let asz = 470.0;
+            let (ax, ay) = (48.0, 112.0);
+            art(g, np, ax, ay, asz, 20.0);
+            let x0 = ax + asz + 44.0;
+            let x1 = wf - 44.0;
+            let c = (x0 + x1) / 2.0;
+            g.marquee(F::Bold, 40.0, &sg.title, c, 222.0, x1 - x0, 0xffffffff, Align::Center);
+            let a = g.fit(F::Med, 28.0, &sg.artist, x1 - x0);
+            g.text(F::Med, 28.0, &a, c, 266.0, 0xccffffff, Align::Center);
+            // heart (favourite) and "more"
+            if sg.starred {
+                g.heart(x0 + 22.0, 330.0, 30.0, 0xffff375f);
+            } else {
+                g.heart(x0 + 22.0, 330.0, 30.0, 0xb3ffffff);
+            }
+            hit_c(Act::Star, x0 + 22.0, 330.0, 26.0);
+            more(g, x1 - 22.0, 330.0, 18.0, 0xe6ffffff);
+            hit_c(Act::More, x1 - 22.0, 330.0, 26.0);
+            let py = 392.0;
+            hit(Act::Seek, x0 - 8.0, py - 16.0, x1 - x0 + 16.0, 44.0);
+            bar(g, x0, py, x1 - x0, 12.0, frac(st), 0x33ffffff, 0xe6ffffff, 0.0);
+            let dur = st.duration.max(1.0);
+            g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x0, py + 46.0, 0xccffffff, Align::Left);
+            g.text(F::Med, 20.0, &format!("-{}", mmss(dur - st.position.min(dur))), x1, py + 46.0, 0xccffffff, Align::Right);
+            if !np.badge.is_empty() {
+                let b = g.fit(F::Med, 18.0, &np.badge, x1 - x0 - 200.0);
+                g.text(F::Med, 18.0, &b, c, py + 45.0, 0x99ffffff, Align::Center);
+            }
+            // shuffle · prev · pause · next · repeat
+            let cy = 530.0;
+            let step = (x1 - x0) / 4.0;
+            g.circle(x0 + 26.0, cy, 34.0, 0x2effffff);
+            g.glyph("shuffle", x0 + 26.0, cy, 28.0, 0xe6ffffff);
+            hit_c(Act::Shuffle, x0 + 26.0, cy, 34.0);
+            controls(g, st, c, cy, step / 120.0 * 0.9, false);
+            repeat(g, x1 - 26.0, cy, 30.0, rep_col(st));
+            if st.repeat == 2 {
+                g.text(F::Bold, 13.0, "1", x1 - 26.0, cy + 5.0, 0xffffffff, Align::Center);
+            }
+            hit_c(Act::Repeat, x1 - 26.0, cy, 30.0);
+            // bottom row: output, lyrics, queue
+            let by = 690.0;
+            route(g, sys, wf / 2.0 - 120.0, by);
+            lyrics(g, wf / 2.0 + 90.0, by, 30.0, 0xccffffff);
+            hit_c(Act::Lyrics, wf / 2.0 + 90.0, by, 28.0);
+            list(g, wf / 2.0 + 170.0, by, 30.0, 0xccffffff);
+            hit_c(Act::Queue, wf / 2.0 + 170.0, by, 28.0);
+        }
         // ---- Noir: one black card with a thin rim light; artwork left, details right,
         //      hairlines and plain white controls (like the desktop's music widget)
         12 => {
