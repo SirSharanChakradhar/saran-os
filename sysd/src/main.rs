@@ -501,6 +501,10 @@ fn daemon() {
         // cuts the power mid-write, which damages the SD card's file system
         if now >= next_batt {
             next_batt = now + Duration::from_secs(30);
+            // a card mounted after start-up (late, or inserted later) comes up slow (sync): fix it
+            if fs::read_to_string("/proc/mounts").is_ok_and(|m| m.lines().any(|l| l.contains(" /mnt/SDCARD ") && l.contains(",sync"))) {
+                storage_fast();
+            }
             let pct = fs::read_to_string("/sys/class/power_supply/axp2202-battery/capacity").ok().and_then(|t| t.trim().parse::<i32>().ok());
             let chg = get("/sys/class/power_supply/axp2202-usb/online") == "1";
             match pct {

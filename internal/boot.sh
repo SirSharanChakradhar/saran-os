@@ -15,6 +15,8 @@ echo "saranpod boot $(cut -d' ' -f1 /proc/uptime)"
 # (music, games, saves, wallpapers); with no card, or a damaged one, Saran still works.
 # internal storage (apps, app settings, fonts and icons): wait for it (up to 5 s)
 n=0; while ! grep -q " /mnt/UDISK " /proc/mounts && [ $n -lt 10 ]; do sleep 0.5; n=$((n + 1)); done
+# the SD card: if one is inserted, wait for the system to finish mounting it (up to 10 s)
+n=0; while [ -b /dev/mmcblk1p1 ] && ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
 CARD=0; grep -q " /mnt/SDCARD " /proc/mounts && CARD=1
 
 UD=/mnt/UDISK/userdata
