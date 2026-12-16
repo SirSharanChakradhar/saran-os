@@ -93,7 +93,10 @@ fn start_saran_music() {
                     Ok(())
                 });
             }
-            let _ = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            if let Ok(mut child) = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+                // collect it when it exits, so it doesn't linger as a zombie
+                std::thread::spawn(move || child.wait());
+            }
             for _ in 0..60 {
                 if UnixStream::connect(MUSIC_SOCK).is_ok() {
                     break;
