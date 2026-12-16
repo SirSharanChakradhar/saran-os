@@ -60,6 +60,7 @@ pub fn run(srv: Server) {
     let art = std::sync::Arc::new(std::sync::Mutex::new(String::new())); // path of the current cover in /tmp
     let mut art_cover = String::new();
     let mut idle_since = Instant::now();
+    let (mut sink, mut sink_check) = (current_sink(), Instant::now());
     log("service ready");
     loop {
         let mut quit = false;
@@ -159,6 +160,19 @@ pub fn run(srv: Server) {
                 *a = if std::path::Path::new(&path).exists() { path } else { String::new() };
             });
         }
+        // the output changed (Bluetooth earbuds came or went, USB DAC): reopen the device on
+        // the new one, or the sound keeps going to the old one
+        if sink_check.elapsed() > Duration::from_secs(1) {
+            sink_check = Instant::now();
+            let s = current_sink();
+            if s != sink {
+                if dev.is_some() {
+                    dev = None;
+                    log(&format!("audio output changed ({sink} -> {s}): reopening"));
+                }
+                sink = s;
+            }
+        }
         // audio device follows play/pause
         let playing = player.playing();
         if playing {
@@ -191,6 +205,11 @@ pub fn run(srv: Server) {
     drop(dev);
     let _ = std::fs::remove_file(SOCK);
     log("service stopped");
+}
+
+/// The audio output sysd picked (hw.cfg "sink=": device, Bluetooth, USB).
+fn current_sink() -> String {
+    std::fs::read_to_string("/usr/saranpod/data/hw.cfg").unwrap_or_default().lines().find_map(|l| l.strip_prefix("sink=")).unwrap_or("0").trim().to_string()
 }
 
 fn status(p: &Player) -> Value {
