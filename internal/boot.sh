@@ -35,27 +35,39 @@ set -x
 # SSH first, before anything that touches the SD card, so the Brick can always be reached
 ( while :; do saranpod-sshd 22; sleep 2; done ) &
 
-# the SD card: if one is inserted, wait for the system to finish mounting it (up to 10 s)
-n=0; while [ -b /dev/mmcblk1p1 ] && ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
-CARD=0; grep -q " /mnt/SDCARD " /proc/mounts && CARD=1
-echo "card: $CARD"
-
-# 1. app settings: moved from the card into internal memory once (the card copy stays as it
-#    was, unused), then shown at the card's .userdata path for apps that use it directly
-if [ $CARD = 1 ] && [ ! -f "$UD/.moved-from-card" ] && [ -d "$SDCARD_PATH/.userdata" ]; then
-	echo "moving app settings into internal memory"
-	mkdir -p "$UD" && cp -a "$SDCARD_PATH/.userdata/." "$UD/" && rm -rf "$UD/$PLATFORM/SaranPod" && sync && touch "$UD/.moved-from-card"
-fi
+# the SD card. The system mounts it a little after start-up (sometimes 10+ s), so everything
+# that needs it runs in the background, as soon as it appears (up to 2 minutes)
 mkdir -p "$LOGS_PATH" "$UD/shared" "$USERDATA_PATH/SaranPod"
 mount --bind "$SP/data" "$USERDATA_PATH/SaranPod"     # Saran's settings, also at the old path
 T="$SDCARD_PATH/Tools/$PLATFORM"
-if [ $CARD = 1 ]; then
+card_setup() {
+	# 1. app settings: moved from the card into internal memory once (the card copy stays as
+	#    it was, unused), then shown at the card's .userdata path for apps that use it directly
+	if [ ! -f "$UD/.moved-from-card" ] && [ -d "$SDCARD_PATH/.userdata" ]; then
+		echo "moving app settings into internal memory"
+		cp -a "$SDCARD_PATH/.userdata/." "$UD/" && rm -rf "$UD/$PLATFORM/SaranPod" && sync && touch "$UD/.moved-from-card"
+	fi
 	[ -f "$UD/.moved-from-card" ] && timeout 10 mount --bind "$UD" "$SDCARD_PATH/.userdata"
 	# Saran's own folders, at the card paths older programs use
 	for d in "SaranPod.pak" "SaranPod Music.pak"; do
 		timeout 10 mkdir -p "$T/$d" && timeout 10 mount --bind "$SP/$d" "$T/$d"
 	done
-fi
+	# apps: Saran's stock apps live in internal memory (/mnt/UDISK/Apps); apps you add (copied,
+	# or from the Pak Store) live on the card in Tools. The stock ones also show up in the
+	# card's Tools folder, where NextUI and the Pak Store look.
+	for p in /mnt/UDISK/Apps/*.pak; do
+		[ -f "$p/launch.sh" ] || continue
+		d="$T/${p##*/}"
+		mountpoint -q "$d" || { timeout 10 mkdir -p "$d" && timeout 10 mount --bind "$p" "$d"; }
+	done
+	# the theme's wallpaper, kept in internal memory too
+	[ -f "$SDCARD_PATH/bg.png" ] && cp -u "$SDCARD_PATH/bg.png" /mnt/UDISK/saranpod/bg.png
+	echo "card ready"
+}
+(
+	n=0; while ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 240 ]; do sleep 0.5; n=$((n + 1)); done
+	grep -q " /mnt/SDCARD " /proc/mounts && card_setup || echo "no card"
+) &
 
 # 2. hardware (5 V rail, LEDs off, CPU policy, sound, backlight, display colour), then the daemon
 syslogd -S
@@ -66,20 +78,7 @@ saranpod-sysd init
 
 # 3. SSH (saranpod-sshd; if it isn't listening on port 22 within 3 s, the old dropbear from the SD card as a safety net)
 n=0; while ! grep -q ":0016 00000000:0000 0A" /proc/net/tcp && [ $n -lt 6 ]; do sleep 0.5; n=$((n + 1)); done
-[ -f "$SP/data/ssh-off" ] || grep -q ":0016 00000000:0000 0A" /proc/net/tcp || { echo "saranpod-sshd not up, starting dropbear"; "/mnt/UDISK/Apps/SSH Server.pak/bin/on-boot" || "$T/SSH Server.pak/bin/on-boot"; }
-
-# apps: Saran's stock apps live in internal memory (/mnt/UDISK/Apps); apps you add (copied, or
-# from the Pak Store) live on the card in Tools. The stock ones also show up in the card's Tools
-# folder, where NextUI and the Pak Store look.
-if [ $CARD = 1 ]; then
-	# the theme's wallpaper, kept in internal memory too
-	[ -f "$SDCARD_PATH/bg.png" ] && mkdir -p /mnt/UDISK/saranpod && cp -u "$SDCARD_PATH/bg.png" /mnt/UDISK/saranpod/bg.png
-	for p in /mnt/UDISK/Apps/*.pak; do
-		[ -f "$p/launch.sh" ] || continue
-		d="$T/${p##*/}"
-		mountpoint -q "$d" || { timeout 10 mkdir -p "$d" && timeout 10 mount --bind "$p" "$d"; }
-	done
-fi
+[ -f "$SP/data/ssh-off" ] || grep -q ":0016 00000000:0000 0A" /proc/net/tcp || { echo "saranpod-sshd not up, starting dropbear"; "/mnt/UDISK/Apps/SSH Server.pak/bin/on-boot"; }
 
 set +x
 exec 2>>"$LOG"
