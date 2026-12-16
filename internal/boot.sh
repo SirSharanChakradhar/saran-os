@@ -15,9 +15,6 @@ echo "saranpod boot $(cut -d' ' -f1 /proc/uptime)"
 # (music, games, saves, wallpapers); with no card, or a damaged one, Saran still works.
 # internal storage (apps, app settings, fonts and icons): wait for it (up to 5 s)
 n=0; while ! grep -q " /mnt/UDISK " /proc/mounts && [ $n -lt 10 ]; do sleep 0.5; n=$((n + 1)); done
-# the SD card: if one is inserted, wait for the system to finish mounting it (up to 10 s)
-n=0; while [ -b /dev/mmcblk1p1 ] && ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
-CARD=0; grep -q " /mnt/SDCARD " /proc/mounts && CARD=1
 
 UD=/mnt/UDISK/userdata
 export PLATFORM="tg5040"
@@ -26,6 +23,22 @@ export USERDATA_PATH="$UD/$PLATFORM"
 export LOGS_PATH="$USERDATA_PATH/logs" HOME="$USERDATA_PATH"
 export LD_LIBRARY_PATH="/usr/trimui/lib:$LD_LIBRARY_PATH"
 export PATH="$SP/bin:/usr/trimui/bin:$PATH"
+
+# a step-by-step record of this start-up, kept in internal memory (survives a restart), so a
+# start-up that gets stuck can be read afterwards; the one before is kept as boot-trace.old
+TRACE=/mnt/UDISK/saranpod/boot-trace.log
+mkdir -p /mnt/UDISK/saranpod && mv -f "$TRACE" "$TRACE.old" 2>/dev/null
+exec 2>>"$TRACE"
+PS4='+ $(cut -d" " -f1 /proc/uptime) '
+set -x
+
+# SSH first, before anything that touches the SD card, so the Brick can always be reached
+( while :; do saranpod-sshd 22; sleep 2; done ) &
+
+# the SD card: if one is inserted, wait for the system to finish mounting it (up to 10 s)
+n=0; while [ -b /dev/mmcblk1p1 ] && ! grep -q " /mnt/SDCARD " /proc/mounts && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+CARD=0; grep -q " /mnt/SDCARD " /proc/mounts && CARD=1
+echo "card: $CARD"
 
 # 1. app settings: moved from the card into internal memory once (the card copy stays as it
 #    was, unused), then shown at the card's .userdata path for apps that use it directly
@@ -37,10 +50,10 @@ mkdir -p "$LOGS_PATH" "$UD/shared" "$USERDATA_PATH/SaranPod"
 mount --bind "$SP/data" "$USERDATA_PATH/SaranPod"     # Saran's settings, also at the old path
 T="$SDCARD_PATH/Tools/$PLATFORM"
 if [ $CARD = 1 ]; then
-	[ -f "$UD/.moved-from-card" ] && mount --bind "$UD" "$SDCARD_PATH/.userdata"
+	[ -f "$UD/.moved-from-card" ] && timeout 10 mount --bind "$UD" "$SDCARD_PATH/.userdata"
 	# Saran's own folders, at the card paths older programs use
 	for d in "SaranPod.pak" "SaranPod Music.pak"; do
-		mkdir -p "$T/$d" && mount --bind "$SP/$d" "$T/$d"
+		timeout 10 mkdir -p "$T/$d" && timeout 10 mount --bind "$SP/$d" "$T/$d"
 	done
 fi
 
@@ -52,7 +65,6 @@ saranpod-sysd init
 ( while :; do saranpod-media 2>>"$LOGS_PATH/saranpod-media.txt"; sleep 1; done ) &   # now playing, one sound at a time
 
 # 3. SSH (saranpod-sshd; if it isn't listening on port 22 within 3 s, the old dropbear from the SD card as a safety net)
-( while :; do saranpod-sshd 22; sleep 2; done ) &
 n=0; while ! grep -q ":0016 00000000:0000 0A" /proc/net/tcp && [ $n -lt 6 ]; do sleep 0.5; n=$((n + 1)); done
 [ -f "$SP/data/ssh-off" ] || grep -q ":0016 00000000:0000 0A" /proc/net/tcp || { echo "saranpod-sshd not up, starting dropbear"; "/mnt/UDISK/Apps/SSH Server.pak/bin/on-boot" || "$T/SSH Server.pak/bin/on-boot"; }
 
@@ -65,10 +77,12 @@ if [ $CARD = 1 ]; then
 	for p in /mnt/UDISK/Apps/*.pak; do
 		[ -f "$p/launch.sh" ] || continue
 		d="$T/${p##*/}"
-		mountpoint -q "$d" || { mkdir -p "$d" && mount --bind "$p" "$d"; }
+		mountpoint -q "$d" || { timeout 10 mkdir -p "$d" && timeout 10 mount --bind "$p" "$d"; }
 	done
 fi
 
+set +x
+exec 2>>"$LOG"
 # 4. SaranPod, forever. If it ever stops, it is started again.
 cd "$SP"
 while :; do

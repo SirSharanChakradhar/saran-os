@@ -2555,16 +2555,17 @@ fn main() {
                 }
                 Event::JoyButtonDown { button_idx, which, .. } if screen_on => {
                     app.last_input = Instant::now();
-                    // any button leaves StandBy (and does nothing else)
-                    if app.standby {
-                        app.standby = false;
-                        continue;
-                    }
                     // a question from Claude comes first, on any screen (real buttons only)
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
+                        app.standby = false;
                         if which != TEST_PAD {
                             app.apps.watcher.as_mut().map(|w| w.button(button_idx));
                         }
+                        continue;
+                    }
+                    // any other button leaves StandBy (and does nothing else)
+                    if app.standby {
+                        app.standby = false;
                         continue;
                     }
                     // the light buttons work on every screen of Saran
@@ -3056,7 +3057,7 @@ fn main() {
             dirty |= app.widgets.is_some();
             // StandBy: charging, on plain Home, no button for a minute
             let (_, charging) = app.sys.battery();
-            let home = !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none();
+            let home = !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
             let want = app.cfg.standby && charging && home && app.last_input.elapsed() > Duration::from_secs(60);
             if want != app.standby && (want || !charging) {
                 app.standby = want;
