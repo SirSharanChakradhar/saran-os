@@ -150,7 +150,7 @@ fn main() {
             "size": bytes.len(),
             "url": format!("https://github.com/{REPO}/releases/download/store/{id}-{ver}.tar.gz"),
             "sha256": sum,
-            "icon": format!("https://raw.githubusercontent.com/{REPO}/main/store/icons/{id}.png"),
+            "icon": format!("https://raw.githubusercontent.com/{REPO}/master/store/icons/{id}.png"),
         }));
         let _ = std::fs::remove_dir_all(&stage);
     }

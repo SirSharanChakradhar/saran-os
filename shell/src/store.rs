@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-pub const CATALOG: &str = "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/main/store/catalog.json";
+pub const CATALOG: &str = "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/catalog.json";
 const STAGE: &str = "/mnt/SDCARD/Saran/Apps/.staging";
 const ICONS: &str = "/mnt/SDCARD/Saran/Apps/.staging/icons";
 
