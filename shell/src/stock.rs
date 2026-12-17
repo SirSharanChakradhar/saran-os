@@ -1250,36 +1250,43 @@ impl Torch {
     }
 }
 
-/// The Brick's lights: all on in one colour at a strength (0..60), or all off.
+/// The Brick's lights: all on in one colour at a strength (0..60), or all off. The Brick has
+/// 14 (the top bar's 8, F1/F2, and 4 on the shoulders): a whole frame lights every one
+/// (the way LED'oh! does it), where the effect channels reach only some.
 fn leds(on: Option<(&str, u32)>) {
-    let l = "/sys/class/led_anim";
-    let put = |k: &str, v: &str| {
-        let _ = std::fs::write(format!("{l}/{k}"), v);
-    };
-    match on {
-        Some((hex, scale)) => {
-            for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
-                put(k, &scale.min(60).to_string());
-            }
-            for k in ["lr", "m", "f1", "f2"] {
-                put(&format!("effect_rgb_hex_{k}"), &format!("{hex} "));
-                put(&format!("effect_cycles_{k}"), "-1");
-                put(&format!("effect_duration_{k}"), "1000");
-                put(&format!("effect_{k}"), "4"); // static
-            }
-            put("effect_enable", "1");
+    let on = on.map(|(h, s)| (h.to_string(), s));
+    std::thread::spawn(move || {
+        let l = "/sys/class/led_anim";
+        let put = |k: &str, v: &str| {
+            let _ = std::fs::write(format!("{l}/{k}"), v);
+        };
+        for k in ["l", "r", "m", "lr", "f1", "f2"] {
+            put(&format!("effect_{k}"), "0");
         }
-        None => {
-            for k in ["l", "r", "m", "lr", "f1", "f2"] {
-                put(&format!("effect_{k}"), "0");
+        match on {
+            Some((hex, scale)) => {
+                let sc = scale.min(60).to_string();
+                for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                    put(k, &sc);
+                }
+                put("effect_enable", "0");
+                put("frame_hex", &format!("{} ", vec![hex.as_str(); 14].join(" ")));
+                std::thread::sleep(Duration::from_millis(120));
+                put("effect_enable", "1");
+                put("effect_enable", "0");
             }
-            put("effect_enable", "0");
-            put("frame_hex", "000000 000000 000000 000000 000000 000000 000000");
-            for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
-                put(k, "0");
+            None => {
+                put("effect_enable", "0");
+                put("frame_hex", &format!("{} ", vec!["000000"; 14].join(" ")));
+                std::thread::sleep(Duration::from_millis(120));
+                put("effect_enable", "1");
+                put("effect_enable", "0");
+                for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                    put(k, "0");
+                }
             }
         }
-    }
+    });
 }
 
 /// A note's title (first line, tags and markdown marks taken off) and its tags.
