@@ -22,7 +22,7 @@ fn green() -> u32 {
 pub const CFG: &str = "/usr/saranpod/data/apps.cfg";
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 8] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather"];
+pub const APPS: [&str; 11] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)
@@ -918,7 +918,7 @@ fn rel_time(s: i64) -> String {
     }
 }
 
-fn memos_list(url: &str, tok: &str) -> Result<Vec<Memo>, String> {
+pub fn memos_list(url: &str, tok: &str) -> Result<Vec<Memo>, String> {
     let r = ureq::get(&format!("{url}/api/v1/memos?pageSize=20"))
         .set("Authorization", &format!("Bearer {tok}"))
         .timeout(Duration::from_secs(10))

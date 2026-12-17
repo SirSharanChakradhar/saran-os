@@ -2,14 +2,21 @@
 //! Weather. They open as pop-up sheets like the other small apps (apps.rs) and are listed
 //! in the App Library under "Saran". Weather asks Open-Meteo (free, no account) on a worker
 //! thread; nothing here blocks the screen.
-use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
+use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 3] = [("clockapp", "Clock", "clock"), ("calc", "Calculator", "calculator"), ("weather", "Weather", "weather_google")];
+pub const STOCK: [(&str, &str, &str); 6] = [
+    ("clockapp", "Clock", "clock"),
+    ("calc", "Calculator", "calculator"),
+    ("weather", "Weather", "weather_google"),
+    ("notes", "Notes", "samsung_notes"),
+    ("panchang", "Panchang", "moon"),
+    ("torch", "Flashlight", "torch"),
+];
 
 pub fn is_stock(key: &str) -> bool {
     STOCK.iter().any(|s| s.0 == key)
@@ -51,12 +58,18 @@ pub struct Weather {
     pub day: bool,                               // daytime now (the sky colour)
     pub sun: (String, String),                   // today's sunrise, sunset ("5:12 AM")
     pub uv: f32,
+    pub coords: Option<(f64, f64)>, // where (Panchang uses it for sunrise)
     pub loading: bool,
     pub error: Option<String>,
     pub when: Option<Instant>,
 }
 
 pub struct Stock {
+    pub notes: Notes,
+    pub torch: Torch,
+    pan: Option<(i64, crate::panchang::Day)>, // worked out once a minute
+    ntx: Sender<NotesMsg>,
+    nrx: Receiver<NotesMsg>,
     pub clock: Clock,
     pub calc: Calc,
     pub weather: Weather,
@@ -69,7 +82,13 @@ pub struct Stock {
 impl Stock {
     pub fn new() -> Stock {
         let (tx, rx) = channel();
-        Stock { clock: Clock { t_set: 300, ..Default::default() }, calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
+        let (ntx, nrx) = channel();
+        Stock {
+            notes: Notes::default(),
+            torch: Torch { level: 10, leds: app_cfg("torch_leds").as_deref() != Some("0"), ..Default::default() },
+            pan: None,
+            ntx,
+            nrx, clock: Clock { t_set: 300, ..Default::default() }, calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
     }
 
     /// Called every pass: weather results, the timer going off, and a redraw while a clock runs.
@@ -84,6 +103,35 @@ impl Stock {
         let stale = self.weather.when.is_none_or(|t| t.elapsed() > Duration::from_secs(1800));
         if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
             self.fetch_weather(&Default::default());
+        }
+        while let Ok(m) = self.nrx.try_recv() {
+            redraw = true;
+            match m {
+                NotesMsg::List(Ok(l)) => {
+                    self.notes.list = l;
+                    self.notes.error = None;
+                    self.notes.loading = false;
+                    self.notes.when = Some(Instant::now());
+                }
+                NotesMsg::List(Err(e)) => {
+                    self.notes.error = Some(e);
+                    self.notes.loading = false;
+                }
+                NotesMsg::Posted(ok) => {
+                    self.notes.status = Some((if ok { "Saved to Memos" } else { "Couldn't save: no connection" }.into(), Instant::now()));
+                    if ok {
+                        self.fetch_notes();
+                    }
+                }
+            }
+        }
+        // the flashlight gives the screen back when it closes, however it closed
+        if self.torch.saved.is_some() && open != Some("torch") {
+            self.torch.off();
+        }
+        if open == Some("panchang") && self.tick.elapsed() > Duration::from_secs(20) {
+            self.tick = Instant::now();
+            redraw = true;
         }
         let mut want = None;
         let c = &mut self.clock;
@@ -112,6 +160,15 @@ impl Stock {
         }
         if key == "calc" {
             self.calc.key = 19; // on "="
+        }
+        if key == "notes" {
+            self.notes.view = None;
+            if self.notes.when.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                self.fetch_notes();
+            }
+        }
+        if key == "torch" {
+            self.torch.on();
         }
     }
 
@@ -145,6 +202,9 @@ impl Stock {
         match key {
             "clockapp" => self.clock_button(b),
             "calc" => self.calc_button(b),
+            "notes" => self.notes_button(b),
+            "torch" => self.torch_button(b),
+            "panchang" => matches!(b, B_B | B_MENU),
             "weather" => match b {
                 B_B | B_MENU => true,
                 B_A | B_X | B_Y => {
@@ -162,6 +222,15 @@ impl Stock {
     pub fn hat(&mut self, key: &str, dx: i32, dy: i32) {
         match key {
             "clockapp" => self.clock_hat(dx, dy),
+            "notes" => self.notes_hat(dx, dy),
+            "torch" => {
+                let t = &mut self.torch;
+                t.level = (t.level - dy).clamp(1, 10);
+                if dx != 0 {
+                    t.color = (t.color as i32 + dx).rem_euclid(TORCH.len() as i32) as usize;
+                }
+                t.apply();
+            }
             "calc" => {
                 let k = self.calc.key as i32;
                 let (r, c) = ((k / 4 + dy).clamp(0, 4), (k % 4 + dx).clamp(0, 3));
@@ -173,6 +242,9 @@ impl Stock {
 
     pub fn hints(&self, key: &str) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str)>) {
         let (mut l, r) = self.hints_app(key);
+        if self.notes.kb.is_some() && key == "notes" {
+            return (vec![("X", "Space"), ("Y", "Shift")], vec![("B", "Delete"), ("START", "Save")]);
+        }
         if self.clock.ringing.is_none() && self.clock.picking.is_none() {
             l.insert(0, ("START", "Settings"));
         }
@@ -204,6 +276,10 @@ impl Stock {
                 (left, right)
             }
             "calc" => (vec![("X", "Clear"), ("Y", "=")], vec![("B", "Delete"), ("A", "Press")]),
+            "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
+            "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
+            "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
+            "panchang" => (vec![], vec![("B", "Close")]),
             _ => (vec![], vec![("B", "Close"), ("A", "Refresh")]),
         }
     }
@@ -214,9 +290,20 @@ impl Stock {
             "clockapp" => self.draw_clock(g),
             "calc" => self.draw_calc(g),
             "weather" => self.draw_weather(g),
+            "notes" => self.draw_notes(g),
+            "panchang" => self.draw_panchang(g),
+            "torch" => {
+                self.draw_torch(g);
+                return; // a plain lit screen: no status bar
+            }
             _ => {}
         }
         wd::status(g, sys, 48.0, W as f32 - 48.0);
+        if key == "notes" {
+            if let Some(kb) = &self.notes.kb {
+                kb.draw(g, 0xffffd60a);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Clock
@@ -532,7 +619,8 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
     let day = c["is_day"].as_i64().unwrap_or(1) == 1;
     let sun = (clock_of(d["sunrise"][0].as_str().unwrap_or("")), clock_of(d["sunset"][0].as_str().unwrap_or("")));
     let uv = f(&d["uv_index_max"][0]);
-    Ok(Weather { place, now, days, hours, day, sun, uv, ..Default::default() })
+    let coords = lat.parse().ok().zip(lon.parse().ok());
+    Ok(Weather { place, now, days, hours, day, sun, uv, coords, ..Default::default() })
 }
 
 /// "Mon" from "2026-12-17".
@@ -673,6 +761,45 @@ impl Stock {
                 g.text(F::Bold, (h * 0.26).min(w * 0.24), &value, x + w / 2.0, y + h * 0.68, 0xffffffff, Align::Center);
                 let sub = if c.t_end.is_some() || c.sw_start.is_some() { "Running" } else { "Ready" };
                 g.text(F::Med, 18.0, sub, x + w / 2.0, y + h - 20.0, 0x99ffffff, Align::Center);
+            }
+            "notes" => {
+                head(g, "memo", "Notes", 0xffffb300);
+                let rows = if h > 300.0 { 4 } else { 2 };
+                for (i, m) in self.notes.list.iter().take(rows).enumerate() {
+                    let (t, _, _) = note_parts(&m.content);
+                    let ry = y + pad + 66.0 + i as f32 * 52.0;
+                    let tf = g.fit(F::Semi, 20.0, &t, w - 2.0 * pad);
+                    g.text(F::Semi, 20.0, &tf, x + pad, ry, 0xffffffff, Align::Left);
+                    g.text(F::Med, 16.0, &note_date(m.created), x + pad, ry + 22.0, 0x99ffffff, Align::Left);
+                }
+                if self.notes.list.is_empty() {
+                    g.text(F::Med, 18.0, "Open to read", x + pad, y + h - 24.0, 0x99ffffff, Align::Left);
+                }
+            }
+            "panchang" => {
+                // tithi and nakshatra, and the next Rahu Kalam
+                let d = match &self.pan {
+                    Some((_, d)) => d.clone(),
+                    None => {
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                        let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+                        crate::panchang::compute(now, off, self.weather.coords)
+                    }
+                };
+                let s = (h * 0.32).min(56.0);
+                moon_phase(g, x + w - pad - s * 0.6, y + pad + s * 0.6, s * 0.5, d.lit, d.waxing ^ self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false));
+                g.text(F::Semi, 16.0, &d.paksha.to_uppercase(), x + pad, y + pad + 16.0, 0xffffa53d, Align::Left);
+                g.text(F::Bold, 30.0, &d.tithi.0, x + pad, y + pad + 54.0, 0xffffffff, Align::Left);
+                let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), w - 2.0 * pad);
+                g.text(F::Med, 18.0, &nf, x + pad, y + pad + 82.0, 0xccffffff, Align::Left);
+                if let Some(k) = d.kalam.iter().find(|k| k.0 == "Rahu Kalam") {
+                    g.text(F::Semi, 17.0, &format!("Rahu Kalam {} – {}", at(k.1), at(k.2)), x + pad, y + h - 22.0, 0xffff6961, Align::Left);
+                }
+            }
+            "torch" => {
+                head(g, "sun", "Flashlight", 0xff3a3a3c);
+                g.circle(x + w / 2.0, y + h * 0.6, h * 0.18, 0x33ffffff);
+                g.glyph("power", x + w / 2.0, y + h * 0.6, h * 0.16, 0xffffffff);
             }
             "calc" => {
                 head(g, "plus", "Calculator", 0xff8e8e93);
@@ -1069,4 +1196,497 @@ impl Stock {
             g.text(F::Med, 16.0, "Updating…", w / 2.0, h - 54.0, 0xccffffff, Align::Center);
         }
     }
+}
+
+// ==================================================================== Notes, Panchang, Flashlight
+
+pub enum NotesMsg {
+    List(Result<Vec<crate::apps::Memo>, String>),
+    Posted(bool),
+}
+
+#[derive(Default)]
+pub struct Notes {
+    pub list: Vec<crate::apps::Memo>,
+    sel: usize,
+    view: Option<usize>, // reading a note: lines scrolled
+    kb: Option<saranpod_ui::keyboard::Keyboard>,
+    loading: bool,
+    error: Option<String>,
+    when: Option<Instant>,
+    status: Option<(String, Instant)>,
+}
+
+/// Flashlight colours: (name, screen colour, light colour).
+const TORCH: [(&str, u32, &str); 3] = [("White", 0xffffffff, "FFFFFF"), ("Warm", 0xffffd29a, "FF9A40"), ("Night red", 0xffff2a14, "FF0000")];
+
+#[derive(Default)]
+pub struct Torch {
+    level: i32, // 1..10
+    color: usize,
+    pub leds: bool,
+    saved: Option<i32>, // the screen brightness before it opened
+    since: Option<Instant>,
+}
+
+impl Torch {
+    fn on(&mut self) {
+        if self.saved.is_none() {
+            self.saved = Some(saranpod_hw::load().brightness);
+        }
+        self.since = Some(Instant::now());
+        self.apply();
+    }
+    fn apply(&self) {
+        let lv = self.level;
+        saranpod_hw::update(|s| s.brightness = lv.clamp(1, saranpod_hw::BRIGHTNESS_MAX));
+        leds(if self.leds { Some((TORCH[self.color].2, (lv * 6) as u32)) } else { None });
+    }
+    fn off(&mut self) {
+        if let Some(b) = self.saved.take() {
+            saranpod_hw::update(|s| s.brightness = b);
+        }
+        leds(None);
+    }
+}
+
+/// The Brick's lights: all on in one colour at a strength (0..60), or all off.
+fn leds(on: Option<(&str, u32)>) {
+    let l = "/sys/class/led_anim";
+    let put = |k: &str, v: &str| {
+        let _ = std::fs::write(format!("{l}/{k}"), v);
+    };
+    match on {
+        Some((hex, scale)) => {
+            for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                put(k, &scale.min(60).to_string());
+            }
+            for k in ["lr", "m", "f1", "f2"] {
+                put(&format!("effect_rgb_hex_{k}"), &format!("{hex} "));
+                put(&format!("effect_cycles_{k}"), "-1");
+                put(&format!("effect_duration_{k}"), "1000");
+                put(&format!("effect_{k}"), "4"); // static
+            }
+            put("effect_enable", "1");
+        }
+        None => {
+            for k in ["l", "r", "m", "lr", "f1", "f2"] {
+                put(&format!("effect_{k}"), "0");
+            }
+            put("effect_enable", "0");
+            put("frame_hex", "000000 000000 000000 000000 000000 000000 000000");
+            for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                put(k, "0");
+            }
+        }
+    }
+}
+
+/// A note's title (first line, tags and markdown marks taken off) and its tags.
+fn note_parts(text: &str) -> (String, String, Vec<String>) {
+    let tags: Vec<String> = text.split_whitespace().filter(|w| w.starts_with('#') && w.len() > 1 && !w[1..].starts_with('#')).map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '-').to_string()).take(3).collect();
+    let clean = |l: &str| l.split_whitespace().filter(|w| !(w.starts_with('#') && w.len() > 1)).collect::<Vec<_>>().join(" ").trim_start_matches(['#', '*', '-', ' ']).to_string();
+    let mut lines = text.lines().map(clean).filter(|l| !l.trim().is_empty());
+    let title = lines.next().unwrap_or_else(|| "New Note".into());
+    let rest = lines.collect::<Vec<_>>().join(" ");
+    (title, rest, tags)
+}
+
+/// "3:40 PM", "Yesterday", "Monday", "12 Dec" — like Notes' list.
+fn note_date(unix: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (d0, d1) = ((now + off).div_euclid(86400), (unix + off).div_euclid(86400));
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let tt = (unix + off) as libc::time_t;
+    unsafe { libc::gmtime_r(&tt, &mut tm) };
+    match d0 - d1 {
+        0 => {
+            let (t, ap) = hm(tm.tm_hour, tm.tm_min);
+            format!("{t} {ap}").trim().to_string()
+        }
+        1 => "Yesterday".into(),
+        2..=6 => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][tm.tm_wday as usize % 7].into(),
+        _ => format!("{} {}", tm.tm_mday, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][tm.tm_mon as usize % 12]),
+    }
+}
+
+/// A clock time for a unix moment, in local time.
+fn at(unix: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let s = (unix + off).rem_euclid(86400);
+    let (t, ap) = hm((s / 3600) as i32, (s / 60 % 60) as i32);
+    format!("{t} {ap}").trim().to_string()
+}
+
+/// "until 3:57 AM" — with "tomorrow" when it runs past midnight.
+fn until(end: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let days = (end + off).div_euclid(86400) - (now + off).div_euclid(86400);
+    match days {
+        0 => format!("until {}", at(end)),
+        1 => format!("until {} tomorrow", at(end)),
+        _ => format!("until {} +{days}d", at(end)),
+    }
+}
+
+/// "in 1 h 20 min" / "in 12 min".
+fn in_time(secs: i64) -> String {
+    let m = (secs + 59) / 60;
+    if m >= 60 { format!("in {} h {} min", m / 60, m % 60) } else { format!("in {m} min") }
+}
+
+const YELLOW: u32 = 0xffffd60a;
+
+impl Stock {
+    // ---------------------------------------------------------------- Notes
+
+    fn fetch_notes(&mut self) {
+        let (Some(url), Some(tok)) = (app_cfg("memos_url"), app_cfg("memos_token")) else {
+            self.notes.error = Some("Add your Memos server in Settings › Accounts".into());
+            return;
+        };
+        self.notes.loading = true;
+        let tx = self.ntx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(NotesMsg::List(crate::apps::memos_list(url.trim_end_matches('/'), &tok)));
+        });
+    }
+
+    fn post_note(&mut self, text: String) {
+        let (Some(url), Some(tok)) = (app_cfg("memos_url"), app_cfg("memos_token")) else { return };
+        self.notes.status = Some(("Saving…".into(), Instant::now()));
+        let tx = self.ntx.clone();
+        std::thread::spawn(move || {
+            let body = serde_json::json!({ "content": text, "visibility": "PRIVATE" });
+            let ok = ureq::post(&format!("{}/api/v1/memos", url.trim_end_matches('/'))).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).send_json(body).is_ok();
+            let _ = tx.send(NotesMsg::Posted(ok));
+        });
+    }
+
+    fn notes_button(&mut self, b: u8) -> bool {
+        use saranpod_ui::keyboard::Kb;
+        if let Some(kb) = self.notes.kb.as_mut() {
+            let r = match b {
+                B_A => kb.press(),
+                B_B => {
+                    kb.backspace();
+                    Kb::Typing
+                }
+                B_X => {
+                    kb.space();
+                    Kb::Typing
+                }
+                B_Y => {
+                    kb.shift();
+                    Kb::Typing
+                }
+                B_L1 => {
+                    kb.left();
+                    Kb::Typing
+                }
+                B_R1 => {
+                    kb.right();
+                    Kb::Typing
+                }
+                B_START => kb.done(),
+                B_MENU => {
+                    self.notes.kb = None;
+                    return false;
+                }
+                _ => Kb::Typing,
+            };
+            if let Kb::Done(t) = r {
+                self.notes.kb = None;
+                if !t.trim().is_empty() {
+                    self.post_note(t);
+                }
+            }
+            return false;
+        }
+        let n = &mut self.notes;
+        if n.view.is_some() {
+            if matches!(b, B_B | B_MENU) {
+                n.view = None;
+            }
+            return false;
+        }
+        match b {
+            B_B | B_MENU => return true,
+            B_A if !n.list.is_empty() => n.view = Some(0),
+            B_X => n.kb = Some(saranpod_ui::keyboard::Keyboard::new("New Note", "", 1000)),
+            B_Y => self.fetch_notes(),
+            _ => {}
+        }
+        false
+    }
+
+    fn notes_hat(&mut self, dx: i32, dy: i32) {
+        let n = &mut self.notes;
+        if let Some(kb) = n.kb.as_mut() {
+            kb.hat(dx, dy);
+            return;
+        }
+        match n.view.as_mut() {
+            Some(v) => *v = (*v as i32 + dy * 3).max(0) as usize,
+            None if !n.list.is_empty() => n.sel = (n.sel as i32 + dy).clamp(0, n.list.len() as i32 - 1) as usize,
+            None => {}
+        }
+    }
+
+    fn draw_notes(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let n = &self.notes;
+        if let Some(scroll) = n.view {
+            let Some(m) = n.list.get(n.sel) else { return };
+            g.text(F::Semi, 24.0, "‹ Notes", 40.0, 120.0, YELLOW, Align::Left);
+            g.text(F::Med, 18.0, &note_date(m.created), w / 2.0, 120.0, GREY_TXT, Align::Center);
+            let (title, _, tags) = note_parts(&m.content);
+            // the body: wrapped, scrolled by lines
+            let body: String = m.content.lines().map(|l| l.split_whitespace().filter(|w| !(w.starts_with('#') && w.len() > 1)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+            let mut lines = vec![];
+            for para in body.split('\n') {
+                let mut v = wd::wrap(g, F::Med, 26.0, para, w - 120.0, 200);
+                if v.is_empty() {
+                    v.push(String::new());
+                }
+                lines.extend(v);
+            }
+            if lines.first().map(|l| l.trim_start_matches(['#', ' ']) == title.as_str()).unwrap_or(false) {
+                lines.remove(0);
+            }
+            let mut y = 200.0 - scroll as f32 * 38.0;
+            if scroll == 0 {
+                let tl = wd::wrap(g, F::Bold, 40.0, &title, w - 120.0, 3);
+                for l in tl {
+                    g.text(F::Bold, 40.0, &l, 60.0, y, 0xffffffff, Align::Left);
+                    y += 50.0;
+                }
+                let mut x = 60.0;
+                for t in &tags {
+                    let tw = g.fonts.width(F::Semi, 17.0, t) + 24.0;
+                    g.pill(x, y - 18.0, tw, 30.0, 15.0, 0x33ffd60a);
+                    g.text(F::Semi, 17.0, t, x + 12.0, y + 3.0, YELLOW, Align::Left);
+                    x += tw + 8.0;
+                }
+                y += if tags.is_empty() { 10.0 } else { 46.0 };
+            } else {
+                y = 160.0;
+            }
+            for l in lines.iter().skip(if scroll == 0 { 0 } else { scroll }) {
+                if y > h - 70.0 {
+                    break;
+                }
+                g.text(F::Med, 26.0, l, 60.0, y, 0xf2ffffff, Align::Left);
+                y += 38.0;
+            }
+            return;
+        }
+        g.text(F::Bold, 52.0, "Notes", 48.0, 140.0, 0xffffffff, Align::Left);
+        let sub = if n.loading && n.list.is_empty() {
+            "Loading…".to_string()
+        } else if let Some(e) = &n.error {
+            e.clone()
+        } else {
+            format!("{} Notes · Memos", n.list.len())
+        };
+        let sub = match &n.status {
+            Some((s, t)) if t.elapsed() < Duration::from_secs(4) => s.clone(),
+            _ => sub,
+        };
+        g.text(F::Med, 20.0, &sub, w - 48.0, 140.0, GREY_TXT, Align::Right);
+        // the list: a rounded card of rows
+        let (x0, y0, cw, rh) = (40.0, 168.0, w - 80.0, 88.0);
+        let fit = ((h - 76.0 - y0) / rh) as usize;
+        let first = n.sel.saturating_sub(fit.saturating_sub(1));
+        let shown = n.list.len().saturating_sub(first).min(fit);
+        if shown > 0 {
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+        }
+        for (i, m) in n.list.iter().enumerate().skip(first).take(fit) {
+            let y = y0 + (i - first) as f32 * rh;
+            if i == n.sel {
+                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+            }
+            let (title, rest, tags) = note_parts(&m.content);
+            let pin = if m.pinned { "• " } else { "" };
+            let tf = g.fit(F::Semi, 25.0, &format!("{pin}{title}"), cw - 60.0);
+            g.text(F::Semi, 25.0, &tf, x0 + 26.0, y + 38.0, 0xffffffff, Align::Left);
+            let date = note_date(m.created);
+            let dw = g.text(F::Semi, 19.0, &date, x0 + 26.0, y + 68.0, 0xccffffff, Align::Left);
+            let mut tx = x0 + 26.0 + dw + 14.0;
+            for t in tags.iter().take(2) {
+                let w2 = g.fonts.width(F::Semi, 15.0, t) + 18.0;
+                g.pill(tx, y + 52.0, w2, 24.0, 12.0, 0x33ffd60a);
+                g.text(F::Semi, 15.0, t, tx + 9.0, y + 69.0, YELLOW, Align::Left);
+                tx += w2 + 6.0;
+            }
+            let pf = g.fit(F::Med, 19.0, if rest.is_empty() { "No additional text" } else { &rest }, x0 + cw - 30.0 - tx);
+            g.text(F::Med, 19.0, &pf, tx + 4.0, y + 68.0, GREY_TXT, Align::Left);
+            if i + 1 < first + shown && i != n.sel && i + 1 != n.sel {
+                g.rect(x0 + 26.0, y + rh - 1.0, cw - 52.0, 1.0, HAIR);
+            }
+        }
+        if n.list.is_empty() && !n.loading && n.error.is_none() {
+            g.text(F::Med, 24.0, "No notes yet · X writes one", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+        }
+    }
+
+    // ---------------------------------------------------------------- Panchang
+
+    /// Today's panchang, worked out at most once a minute.
+    pub fn panchang(&mut self) -> &crate::panchang::Day {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let min = now / 60;
+        let stale = self.pan.as_ref().is_none_or(|(m, d)| *m != min || (d.sun.is_none() && self.weather.coords.is_some()));
+        if stale {
+            let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+            self.pan = Some((min, crate::panchang::compute(now, off, self.weather.coords)));
+        }
+        &self.pan.as_ref().unwrap().1
+    }
+
+    fn draw_panchang(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        let south = self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false);
+        let place = self.weather.place.clone();
+        let d = self.panchang().clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        g.vgradient(0.0, 0.0, w, h, 0xff120a24, 0xff3a1424);
+        const SAFFRON: u32 = 0xffffa53d;
+        // left: the moon, the tithi, the year and month
+        let (lx, mx, my, r) = (48.0, 230.0, 236.0, 92.0);
+        moon_phase(g, mx, my, r, d.lit, d.waxing ^ south);
+        g.text(F::Semi, 17.0, &format!("{} · {}", d.vara.to_uppercase(), place.to_uppercase()).trim_end_matches(" · ").to_string(), mx, 116.0, 0x99ffffff, Align::Center);
+        g.text(F::Bold, 44.0, &d.tithi.0, mx, my + r + 66.0, 0xffffffff, Align::Center);
+        g.text(F::Semi, 21.0, &d.paksha, mx, my + r + 100.0, SAFFRON, Align::Center);
+        g.text(F::Med, 19.0, &until(d.tithi.1), mx, my + r + 128.0, 0xb3ffffff, Align::Center);
+        g.pill(lx, my + r + 152.0, 364.0, 106.0, 22.0, 0x1fffffff);
+        g.text(F::Semi, 15.0, "SAMVATSARA", lx + 20.0, my + r + 182.0, 0x99ffffff, Align::Left);
+        g.text(F::Semi, 24.0, &d.samvatsara, lx + 20.0, my + r + 220.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 15.0, "MASA", lx + 176.0, my + r + 182.0, 0x99ffffff, Align::Left);
+        let mf = g.fit(F::Semi, 24.0, &d.masa, 180.0);
+        g.text(F::Semi, 24.0, &mf, lx + 176.0, my + r + 220.0, 0xffffffff, Align::Left);
+        // right: the other limbs
+        let (cx0, cw) = (440.0, w - 440.0 - 40.0);
+        g.pill(cx0, 76.0, cw, 196.0, 24.0, 0x1fffffff);
+        let cells = [("NAKSHATRA", &d.nakshatra), ("YOGA", &d.yoga), ("KARANA", &d.karana)];
+        let colw = cw / 3.0;
+        for (i, (k, (name, end))) in cells.iter().enumerate() {
+            let x = cx0 + 22.0 + colw * i as f32;
+            g.text(F::Semi, 15.0, k, x, 110.0, 0x99ffffff, Align::Left);
+            let lines = wd::wrap(g, F::Semi, 24.0, name, colw - 24.0, 2);
+            for (j, l) in lines.iter().enumerate() {
+                g.text(F::Semi, 24.0, l, x, 148.0 + j as f32 * 30.0, 0xffffffff, Align::Left);
+            }
+            let u = until(*end).replace("until ", "till ").replace(" tomorrow", " ›");
+            let uf = g.fit(F::Med, 17.0, &u, colw - 26.0);
+            g.text(F::Med, 17.0, &uf, x, 246.0, 0xb3ffffff, Align::Left);
+        }
+        // the sun's day: an arc from sunrise to sunset with the sun on it
+        let sy = 288.0;
+        g.pill(cx0, sy, cw, 130.0, 24.0, 0x1fffffff);
+        match d.sun {
+            Some((rise, set)) => {
+                let (ax0, ax1, base) = (cx0 + 150.0, cx0 + cw - 150.0, sy + 104.0);
+                let (acx, ar) = ((ax0 + ax1) / 2.0, (ax1 - ax0) / 2.0);
+                g.rect(cx0 + 24.0, base, cw - 48.0, 1.0, 0x33ffffff);
+                let mut pts = vec![];
+                for k in 0..=40 {
+                    let a = std::f32::consts::PI * k as f32 / 40.0;
+                    pts.push((acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4));
+                }
+                g.line(&pts, 2.0, 0x55ffffff);
+                let f = ((now - rise) as f32 / (set - rise).max(1) as f32).clamp(0.0, 1.0);
+                let a = std::f32::consts::PI * f;
+                let (sx, syy) = (acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4);
+                if now > rise && now < set {
+                    g.circle(sx, syy, 16.0, 0x44ffd60a);
+                    g.circle(sx, syy, 10.0, 0xffffd60a);
+                }
+                g.text(F::Semi, 15.0, "SUNRISE", cx0 + 24.0, sy + 34.0, 0x99ffffff, Align::Left);
+                g.text(F::Semi, 26.0, &at(rise), cx0 + 24.0, sy + 72.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 15.0, "SUNSET", cx0 + cw - 24.0, sy + 34.0, 0x99ffffff, Align::Right);
+                g.text(F::Semi, 26.0, &at(set), cx0 + cw - 24.0, sy + 72.0, 0xffffffff, Align::Right);
+            }
+            None => {
+                g.text(F::Med, 20.0, "Sunrise needs your place: open Weather once", cx0 + cw / 2.0, sy + 72.0, 0xb3ffffff, Align::Center);
+            }
+        }
+        // the day's times, with what's on now
+        let ky = sy + 146.0;
+        let rows = d.kalam.len().max(1);
+        let rh = 50.0;
+        g.pill(cx0, ky, cw, 18.0 + rows as f32 * rh, 24.0, 0x1fffffff);
+        for (i, (name, a, b, good)) in d.kalam.iter().enumerate() {
+            let y = ky + 9.0 + i as f32 * rh;
+            let dot = if *good { 0xff30d158 } else { 0xffff453a };
+            g.circle(cx0 + 30.0, y + rh / 2.0, 6.0, dot);
+            g.text(F::Semi, 22.0, name, cx0 + 48.0, y + 33.0, 0xffffffff, Align::Left);
+            g.text(F::Med, 20.0, &format!("{} – {}", at(*a), at(*b)), cx0 + cw * 0.44, y + 33.0, 0xd9ffffff, Align::Left);
+            let (chip, col) = if now >= *a && now < *b {
+                ("Now".to_string(), dot)
+            } else if now < *a {
+                (in_time(*a - now), 0x99ffffff)
+            } else {
+                ("Done".to_string(), 0x55ffffff)
+            };
+            g.text(F::Semi, 18.0, &chip, cx0 + cw - 24.0, y + 32.0, col, Align::Right);
+            if i + 1 < rows {
+                g.rect(cx0 + 48.0, y + rh, cw - 72.0, 1.0, 0x22ffffff);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Flashlight
+
+    fn torch_button(&mut self, b: u8) -> bool {
+        match b {
+            B_B | B_MENU => true,
+            B_A => {
+                self.torch.leds = !self.torch.leds;
+                crate::settings::cfg_set(crate::apps::CFG, "torch_leds", if self.torch.leds { "1" } else { "0" });
+                self.torch.apply();
+                false
+            }
+            B_X | B_Y | B_SELECT => {
+                self.torch.color = (self.torch.color + 1) % TORCH.len();
+                self.torch.apply();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn draw_torch(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        let t = &self.torch;
+        g.rect(0.0, 0.0, w, h, TORCH[t.color].1);
+        // a quiet label that fades after a few seconds
+        if t.since.is_some_and(|s| s.elapsed() < Duration::from_secs(4)) {
+            let ink = if t.color == 2 { 0x99000000 } else { 0x80000000 };
+            g.text(F::Semi, 26.0, &format!("{} · {}0%{}", TORCH[t.color].0, t.level, if t.leds { " · lights on" } else { "" }), w / 2.0, h / 2.0, ink, Align::Center);
+            g.text(F::Med, 19.0, "Up/down brightness · left/right colour", w / 2.0, h / 2.0 + 36.0, ink, Align::Center);
+        }
+    }
+}
+
+/// The Moon as it looks tonight: lit part from the phase, terminator as an ellipse.
+fn moon_phase(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, right: bool) {
+    g.circle(cx, cy, r + 18.0, 0x14ffe9c2);
+    g.circle(cx, cy, r, 0xff2a2638);
+    let side = if right { 1.0 } else { -1.0 };
+    let k = 1.0 - 2.0 * lit; // 1 = new, -1 = full
+    let mut pts = vec![];
+    for i in 0..=48 {
+        let th = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / 48.0;
+        pts.push((cx + side * r * th.cos(), cy + r * th.sin()));
+    }
+    for i in (0..=48).rev() {
+        let th = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / 48.0;
+        pts.push((cx + side * k * r * th.cos(), cy + r * th.sin()));
+    }
+    g.polygon(&pts, 0xfff3e7c6);
 }

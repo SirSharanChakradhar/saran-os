@@ -6,6 +6,7 @@ mod adb;
 mod apps;
 mod logs;
 mod settings;
+mod panchang;
 mod stock;
 mod tasks;
 mod wallpick;
@@ -103,7 +104,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-const WIDGETS: [(&str, &str); 18] = [
+const WIDGETS: [(&str, &str); 21] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -122,12 +123,18 @@ const WIDGETS: [(&str, &str); 18] = [
     ("weather", "Weather"),
     ("clockapp", "Timer & Stopwatch"),
     ("calc", "Calculator"),
+    ("panchang", "Panchang"),
+    ("notes", "Notes"),
+    ("torch", "Flashlight"),
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 4;
-const WLAYOUT: [(&str, usize); 18] = [
+const WLAYOUT: [(&str, usize); 21] = [
     ("weather", 2),
+    ("panchang", 2),
+    ("notes", 2),
+    ("torch", 1),
     ("clockapp", 1),
     ("calc", 1),
     ("calendar", 2),
@@ -3149,7 +3156,7 @@ fn main() {
         // Auto-Lock (Settings › Display): no press for a while turns the screen off, like a
         // phone; Power turns it back on. Not in StandBy (charging), not while Claude asks.
         let lock_after = AUTOLOCK[app.cfg.autolock.min(AUTOLOCK.len() - 1)].1;
-        if screen_on && lock_after > 0 && !app.standby && app.refresh.is_none() && app.last_input.elapsed() > Duration::from_secs(lock_after) {
+        if screen_on && lock_after > 0 && !app.standby && app.refresh.is_none() && app.apps.open != Some("torch") && app.last_input.elapsed() > Duration::from_secs(lock_after) {
             let charging_standby = app.cfg.standby && app.sys.battery().1;
             let asking = app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some();
             if !charging_standby && !asking {
