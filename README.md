@@ -77,6 +77,20 @@ Built in, with a widget each and their settings in **Settings › Apps** (or STA
 The place for weather and panchang comes from Settings › Apps, or else from the time zone
 (India: Tirupati).
 
+## Saran Store
+
+Our own store: **App Library › Saran › Store**. Apps made for Saran install onto the SD card
+and show up in the App Library under their own category. Every download is checked against
+the catalog's SHA-256 and swapped in only once it is complete; X twice removes an app.
+
+| App | What it does |
+|---|---|
+| Hacker News | Top, new, best, Ask and Show HN, with each story's text and top comments |
+| GitHub | This week's fastest-rising projects (all, Rust, Python, TypeScript, Go) and the all-time greats, with their READMEs |
+
+Coming next: a reading browser, a Wi-Fi scanner and Reddit. How a Saran app is made and
+added is in [store/README.md](store/README.md).
+
 ## Build
 
 You need Rust, [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) and an aarch64
@@ -244,7 +258,9 @@ never play at once. `saranpod-paks background` lists them; `saranpod-paks stop-b
 | `shell/` | the SaranPod home screen |
 | `music/` | the music app and its background service |
 | `paks/` | `saranpod-paks`: pak helpers in Saran's style |
-| `tools/` | PC-side helpers: Cuscon icon import, `saranpod-bridge` |
+| `apps/` | apps for the Saran Store, and a ready-made reader they share |
+| `store/` | the Store's catalog, app manifests and icons |
+| `tools/` | PC-side helpers: Cuscon icon import, `saranpod-bridge`, `mkstore` |
 | `sd/` | what goes on the SD card: paks and the boot hook |
 
 ## License

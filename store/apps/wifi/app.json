@@ -1,0 +1,11 @@
+{
+  "id": "wifi",
+  "name": "Wi-Fi Scanner",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "developer": "Saran",
+  "exec": "saran-wifi",
+  "summary": "See the Wi-Fi networks around you: signal strength, channel, band and security, and which channels are crowded, to pick the best one for your router. Read-only.",
+  "icon": { "from": "#34d399", "to": "#0f8f5f", "text": "Wi" },
+  "draft": true
+}
