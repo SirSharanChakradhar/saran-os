@@ -90,7 +90,7 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(0) }
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1) }
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(DATA);
@@ -2674,7 +2674,9 @@ fn main() {
                     app.last_input = Instant::now();
                     // a question from Claude comes first, on any screen (real buttons only)
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
-                        app.standby = false;
+                        if std::mem::take(&mut app.standby) {
+                            app.sys.backlight(true);
+                        }
                         if which != TEST_PAD {
                             app.apps.watcher.as_mut().map(|w| w.button(button_idx));
                         }
@@ -2688,6 +2690,7 @@ fn main() {
                     // any other button leaves StandBy (and does nothing else)
                     if app.standby {
                         app.standby = false;
+                        app.sys.backlight(true); // back to the saved brightness
                         continue;
                     }
                     // the light buttons work on every screen of Saran
@@ -3237,6 +3240,13 @@ fn main() {
                 app.standby = want;
                 app.standby_since = Instant::now();
                 dirty = true;
+                // StandBy dims, like a bedside clock: a bright screen on a weak charger
+                // can use nearly all the power coming in. Leaving it puts the level back.
+                if want {
+                    saranpod_hw::set_raw_brightness(saranpod_hw::brightness_raw(app.sys.brightness().min(2)));
+                } else {
+                    app.sys.backlight(true);
+                }
             }
             // StandBy's screen sleeps after the time set in Settings › Home Screen
             let off = STANDBY_OFF[app.cfg.standby_off].1;
