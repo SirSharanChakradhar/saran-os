@@ -348,3 +348,13 @@ pub fn wrap(g: &mut Gfx, f: F, size: f32, text: &str, width: f32, max: usize) ->
     }
     out.iter().map(|l| if g.fonts.width(f, size, l) > width { g.fit(f, size, l, width) } else { l.clone() }).collect()
 }
+
+/// A pill under the status bar saying the network is missing (Now Playing, Music lists).
+pub fn no_wifi(g: &mut Gfx, msg: &str) {
+    let w = g.fonts.width(F::Semi, 20.0, msg) + 64.0;
+    let (x, y) = ((W as f32 - w) / 2.0, 62.0);
+    g.shadow(x, y, w, 40.0, 20.0, 0.35);
+    g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
+    g.wifi(x + 30.0, y + 24.0, false, 0xffff453a);
+    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, 0xffffffff, Align::Left);
+}

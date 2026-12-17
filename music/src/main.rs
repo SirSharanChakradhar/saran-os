@@ -267,7 +267,20 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     wd::backdrop(g, app.backdrop.as_ref(), accent, 0);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let depth = app.stack.len();
-    let back = if depth > 1 { format!("‹ {}", app.stack[depth - 2].title) } else { if api::offline() { "Offline · songs on this Brick".into() } else { "Navidrome library".into() } };
+    let wifi = app.sys.wifi();
+    let back = if depth > 1 {
+        format!("‹ {}", app.stack[depth - 2].title)
+    } else if !wifi {
+        "No Wi-Fi · songs on this Brick".into()
+    } else if api::offline() {
+        "Server not answering · songs on this Brick".into()
+    } else {
+        // which address the server is reached on (Settings › Music)
+        match app.srv.route() {
+            r if r.is_empty() => "Navidrome library".into(),
+            r => format!("Navidrome · {r}"),
+        }
+    };
     let (title, cover_id, collection, count, n) = {
         let p = app.stack.last().unwrap();
         (p.title.clone(), p.cover.clone(), p.collection, p.songs().len(), p.rows.len())
@@ -287,6 +300,9 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     let empty = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
     wd::list(g, accent, &rows, &mut p.st, card, &empty);
     draw_mini(g, app);
+    if !wifi {
+        wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
+    }
 }
 
 /// iOS 27 Music floating capsule player.

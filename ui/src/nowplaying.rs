@@ -393,13 +393,7 @@ fn offline_banner(g: &mut Gfx, sys: &Sys, np: &Np) {
     if sg.id.starts_with("file:") || sys.wifi() {
         return;
     }
-    let msg = "No Wi-Fi · streaming needs a connection";
-    let w = g.fonts.width(F::Semi, 20.0, msg) + 64.0;
-    let (x, y) = ((W as f32 - w) / 2.0, 62.0);
-    g.shadow(x, y, w, 40.0, 20.0, 0.35);
-    g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
-    g.wifi(x + 30.0, y + 24.0, false, 0xffff453a);
-    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, 0xffffffff, Align::Left);
+    wd::no_wifi(g, "No Wi-Fi · streaming needs a connection");
 }
 
 fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
