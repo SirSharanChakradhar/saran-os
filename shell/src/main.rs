@@ -907,12 +907,8 @@ impl App {
             Act::Music => self.open_music(false),
             Act::Settings => self.set = Some(settings::SetUi::default()),
             Act::Files => {
-                let items = vec![
-                    Item::File("/mnt/UDISK".into(), "Internal storage".into(), true, 0),
-                    Item::File("/mnt/SDCARD".into(), "SD card".into(), true, 0),
-                    Item::File("/usr/saranpod".into(), "SaranPod system".into(), true, 0),
-                ];
-                self.push("Files", "‹ Home", items, None, false);
+                // Saran's Files app (the old list browser is kept for the system folder)
+                self.apps.open("files");
             }
             Act::Control => self.cc = Some(0),
             Act::Power => {
@@ -2961,6 +2957,10 @@ fn main() {
                                                 app.apps.open(&key);
                                             } else if CLOCKS.contains(&key.as_str()) {
                                                 app.apps.open("clockapp"); // a clock opens Clock
+                                            } else if key == "calendar" {
+                                                app.apps.open("calapp");
+                                            } else if key == "battery" {
+                                                app.apps.open("batteryapp");
                                             } else if let Some(i) = WIDGETS.iter().position(|w| w.0 == key) {
                                                 app.widgets = Some(i); // show it on the Widgets page
                                             }

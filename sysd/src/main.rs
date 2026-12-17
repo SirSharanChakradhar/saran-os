@@ -52,6 +52,22 @@ fn count_cycles(level: i32) {
     }
 }
 
+/// Battery history for Saran's Battery app: "unix level charging" every 10 minutes, the
+/// last two days kept (/usr/saranpod/data/battery-log).
+fn log_battery(level: i32, chg: bool) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    const F: &str = "/usr/saranpod/data/battery-log";
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now < LAST.load(Ordering::Relaxed) + 600 {
+        return;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    let old = fs::read_to_string(F).unwrap_or_default();
+    let keep: Vec<&str> = old.lines().filter(|l| l.split(' ').next().and_then(|t| t.parse::<u64>().ok()).is_some_and(|t| t + 2 * 86400 > now)).collect();
+    put(F, &format!("{}{now} {level} {}\n", keep.iter().map(|l| format!("{l}\n")).collect::<String>(), chg as u8));
+}
+
 /// The program that ran this command (its parent), for the log.
 fn caller() -> String {
     let pp = std::os::unix::process::parent_id();
@@ -546,6 +562,7 @@ fn daemon() {
             let chg = get("/sys/class/power_supply/axp2202-usb/online") == "1";
             if let Some(p) = pct {
                 count_cycles(p);
+                log_battery(p, chg);
             }
             match pct {
                 Some(p) if p <= 3 && !chg => {

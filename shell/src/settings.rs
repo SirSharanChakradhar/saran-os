@@ -620,6 +620,14 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     title: "Flashlight",
                     rows: vec![row("open-torch", "Open Flashlight", Ctl::Button(String::new())), row("torch-leds", "Lights on too", Ctl::Toggle(crate::stock::app_cfg("torch_leds").as_deref() != Some("0")))],
                 },
+                Group {
+                    title: "More apps",
+                    rows: vec![
+                        row("open-calapp", "Open Calendar", Ctl::Button(String::new())),
+                        row("open-batteryapp", "Open Battery", Ctl::Button(String::new())),
+                        row("open-files", "Open Files", Ctl::Button("Also Home › Files".into())),
+                    ],
+                },
                 Group { title: "", rows: vec![info("Widgets", "Add them on Home › Widgets")] },
             ]
         }

@@ -237,3 +237,18 @@ pub fn compute(now: i64, off: i64, place: Option<(f64, f64)>) -> Day {
         kalam,
     }
 }
+
+/// The tithi at sunrise on a local day (`midnight` = unix of its local midnight): the one the
+/// day is named after. Sunrise from the place, or 6 am without one.
+pub fn day_tithi(midnight: i64, place: Option<(f64, f64)>) -> i32 {
+    let rise = place.and_then(|(la, lo)| sun_times((midnight + 43200) as f64, la, lo)).map(|r| r.0).unwrap_or((midnight + 6 * 3600) as f64);
+    tithi_i(rise)
+}
+
+/// A short tithi name for a calendar cell.
+pub fn tithi_short(t: i32) -> &'static str {
+    if t == 29 {
+        return "Amavasya";
+    }
+    TITHI[(t % 15) as usize]
+}

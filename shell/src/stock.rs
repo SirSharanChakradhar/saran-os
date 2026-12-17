@@ -9,13 +9,16 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 6] = [
+pub const STOCK: [(&str, &str, &str); 9] = [
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
     ("weather", "Weather", "weather_google"),
     ("notes", "Notes", "samsung_notes"),
     ("panchang", "Panchang", "moon"),
     ("torch", "Flashlight", "torch"),
+    ("calapp", "Calendar", "calendar"),
+    ("batteryapp", "Battery", "accubattery"),
+    ("files", "Files", "files"),
 ];
 
 pub fn is_stock(key: &str) -> bool {
@@ -65,6 +68,8 @@ pub struct Weather {
 }
 
 pub struct Stock {
+    cal: Cal,
+    files: Files,
     pub notes: Notes,
     pub torch: Torch,
     pan: Option<(i64, crate::panchang::Day)>, // worked out once a minute
@@ -84,6 +89,8 @@ impl Stock {
         let (tx, rx) = channel();
         let (ntx, nrx) = channel();
         Stock {
+            cal: Cal::default(),
+            files: Files::default(),
             notes: Notes::default(),
             torch: Torch { level: 10, leds: app_cfg("torch_leds").as_deref() != Some("0"), ..Default::default() },
             pan: None,
@@ -170,6 +177,12 @@ impl Stock {
         if key == "torch" {
             self.torch.on();
         }
+        if key == "calapp" {
+            self.cal = Cal::default();
+        }
+        if key == "files" && self.files.dir.is_none() {
+            self.files = Files::default();
+        }
     }
 
     pub fn fetch_weather(&mut self, cfg: &std::collections::HashMap<String, String>) {
@@ -204,7 +217,9 @@ impl Stock {
             "calc" => self.calc_button(b),
             "notes" => self.notes_button(b),
             "torch" => self.torch_button(b),
-            "panchang" => matches!(b, B_B | B_MENU),
+            "panchang" | "batteryapp" => matches!(b, B_B | B_MENU),
+            "calapp" => self.cal_button(b),
+            "files" => self.files_button(b),
             "weather" => match b {
                 B_B | B_MENU => true,
                 B_A | B_X | B_Y => {
@@ -223,6 +238,12 @@ impl Stock {
         match key {
             "clockapp" => self.clock_hat(dx, dy),
             "notes" => self.notes_hat(dx, dy),
+            "calapp" => {
+                let c = &mut self.cal;
+                c.day = c.day.saturating_add_signed((dx + dy * 7) as i64);
+                c.pick = true;
+            }
+            "files" => self.files_hat(dy),
             "torch" => {
                 let t = &mut self.torch;
                 t.level = (t.level - dy).clamp(1, 10);
@@ -279,7 +300,14 @@ impl Stock {
             "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
             "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
             "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
-            "panchang" => (vec![], vec![("B", "Close")]),
+            "panchang" | "batteryapp" => (vec![], vec![("B", "Close")]),
+            "calapp" => (vec![("L1/R1", "Month"), ("X", "Today")], vec![("B", "Close")]),
+            "files" if self.files.view.is_some() => (vec![], vec![("B", "Back")]),
+            "files" => {
+                let del = if self.files.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Press X again" } else { "Delete" };
+                let left = if self.files.dir.is_some() { vec![("X", del), ("Y", "Sort")] } else { vec![] };
+                (left, vec![("B", if self.files.dir.is_some() { "Back" } else { "Close" }), ("A", "Open")])
+            }
             _ => (vec![], vec![("B", "Close"), ("A", "Refresh")]),
         }
     }
@@ -292,6 +320,9 @@ impl Stock {
             "weather" => self.draw_weather(g),
             "notes" => self.draw_notes(g),
             "panchang" => self.draw_panchang(g),
+            "calapp" => self.draw_calendar(g),
+            "batteryapp" => self.draw_battery(g),
+            "files" => self.draw_files(g),
             "torch" => {
                 self.draw_torch(g);
                 return; // a plain lit screen: no status bar
@@ -1696,4 +1727,482 @@ fn moon_phase(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, right: bool) {
         pts.push((cx + side * k * r * th.cos(), cy + r * th.sin()));
     }
     g.polygon(&pts, 0xfff3e7c6);
+}
+
+// ==================================================================== Calendar, Battery, Files
+
+const RED: u32 = 0xffff453a;
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+fn local_off() -> i64 {
+    crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0)
+}
+/// Days since 1970-01-01 → (year, month 1-12, day)
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+/// (year, month, day) → days since 1970-01-01
+fn days_of(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+#[derive(Default)]
+pub struct Cal {
+    day: u64,  // the highlighted day (days since 1970); 0 = today
+    pick: bool,
+    cache: Option<(i64, Vec<i32>)>, // month start day → tithi of each day of the grid
+}
+
+impl Stock {
+    fn today() -> i64 {
+        (unix_now() + local_off()).div_euclid(86400)
+    }
+
+    fn cal_day(&mut self) -> i64 {
+        if self.cal.day == 0 {
+            self.cal.day = Self::today() as u64;
+        }
+        self.cal.day as i64
+    }
+
+    fn cal_button(&mut self, b: u8) -> bool {
+        let d = self.cal_day();
+        let (y, m, dd) = civil(d);
+        match b {
+            B_B | B_MENU => return true,
+            B_L1 | B_R1 => {
+                let (ny, nm) = if b == B_R1 { if m == 12 { (y + 1, 1) } else { (y, m + 1) } } else if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+                let last = civil(days_of(if nm == 12 { ny + 1 } else { ny }, if nm == 12 { 1 } else { nm + 1 }, 1) - 1).2;
+                self.cal.day = days_of(ny, nm, dd.min(last)) as u64;
+            }
+            B_X => self.cal.day = Self::today() as u64,
+            _ => {}
+        }
+        false
+    }
+
+    fn draw_calendar(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let sel = self.cal_day();
+        let today = Self::today();
+        let (y, m, _) = civil(sel);
+        let first = days_of(y, m, 1);
+        let start = first - (first + 4).rem_euclid(7); // the Sunday on or before the 1st
+        // the tithi of each day in the grid (worked out once per month)
+        let coords = self.weather.coords;
+        let off = local_off();
+        if self.cal.cache.as_ref().is_none_or(|c| c.0 != start) {
+            let v = (0..42).map(|i| crate::panchang::day_tithi((start + i) * 86400 - off, coords)).collect();
+            self.cal.cache = Some((start, v));
+        }
+        let tithis = self.cal.cache.as_ref().unwrap().1.clone();
+        g.text(F::Bold, 44.0, MONTHS[(m - 1) as usize], 40.0, 130.0, 0xffffffff, Align::Left);
+        let mw = g.fonts.width(F::Bold, 44.0, MONTHS[(m - 1) as usize]);
+        g.text(F::Bold, 44.0, &y.to_string(), 52.0 + mw, 130.0, RED, Align::Left);
+        let (gx, gy, cw, ch) = (32.0, 186.0, 88.0, 78.0);
+        for (i, dn) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
+            g.text(F::Semi, 17.0, dn, gx + cw * (i as f32 + 0.5), gy - 14.0, GREY_TXT, Align::Center);
+        }
+        g.rect(gx, gy - 4.0, cw * 7.0, 1.0, HAIR);
+        for i in 0..42i64 {
+            let day = start + i;
+            let (_, dm, dd) = civil(day);
+            let (cx, cy) = (gx + cw * ((i % 7) as f32 + 0.5), gy + ch * (i / 7) as f32 + 30.0);
+            let inmonth = dm == m;
+            if day == sel {
+                g.circle(cx, cy, 24.0, if day == today { RED } else { 0xffffffff });
+            } else if day == today {
+                g.circle(cx, cy, 24.0, 0x33ff453a);
+            }
+            let ink = if day == sel { if day == today { 0xffffffff } else { 0xff000000 } } else if day == today { RED } else if inmonth { 0xffffffff } else { 0x55ffffff };
+            g.text(F::Semi, 24.0, &dd.to_string(), cx, cy + 9.0, ink, Align::Center);
+            let t = tithis[i as usize];
+            // Ekadashi, Purnima and Amavasya marked under the date
+            let (mark, col) = match t {
+                10 | 25 => ("Ekadashi", 0xffffa53d),
+                14 => ("Purnima", 0xfff3e7c6),
+                29 => ("Amavasya", 0xff8e8ec8),
+                _ => ("", 0),
+            };
+            if !mark.is_empty() && inmonth {
+                g.circle(cx, cy + 34.0, 3.5, col);
+            }
+        }
+        // the day panel on the right
+        let (px, pw) = (668.0, w - 668.0 - 32.0);
+        g.pill(px, 96.0, pw, h - 96.0 - 70.0, 26.0, 0xff1c1c1e);
+        let (yy, mm, dd) = civil(sel);
+        let wd = ((sel + 4).rem_euclid(7)) as usize;
+        let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
+        g.text(F::Semi, 18.0, &wname.to_uppercase(), px + 24.0, 138.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
+        g.text(F::Bold, 40.0, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 184.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 18.0, &yy.to_string(), px + 24.0, 212.0, GREY_TXT, Align::Left);
+        // that day's panchang at sunrise
+        let d = crate::panchang::compute(sel * 86400 - off + 6 * 3600, off, coords);
+        let rows: [(&str, String); 4] = [
+            ("Tithi", format!("{} · {}", d.tithi.0, d.paksha.replace(" Paksha", ""))),
+            ("Nakshatra", d.nakshatra.0.clone()),
+            ("Masa", d.masa.clone()),
+            ("Rahu Kalam", d.kalam.iter().find(|k| k.0 == "Rahu Kalam").map(|k| format!("{} – {}", at(k.1), at(k.2))).unwrap_or_else(|| "—".into())),
+        ];
+        for (i, (k, v)) in rows.iter().enumerate() {
+            let ry = 262.0 + i as f32 * 76.0;
+            g.rect(px + 24.0, ry - 30.0, pw - 48.0, 1.0, HAIR);
+            g.text(F::Semi, 15.0, &k.to_uppercase(), px + 24.0, ry, GREY_TXT, Align::Left);
+            let vf = g.fit(F::Semi, 23.0, v, pw - 48.0);
+            g.text(F::Semi, 23.0, &vf, px + 24.0, ry + 30.0, 0xffffffff, Align::Left);
+        }
+        let t = tithis[(sel - start).clamp(0, 41) as usize];
+        let note = match t {
+            10 | 25 => "Ekadashi fast",
+            14 => "Purnima · full moon",
+            29 => "Amavasya · new moon",
+            _ => "",
+        };
+        if !note.is_empty() {
+            g.pill(px + 24.0, h - 140.0, pw - 48.0, 44.0, 22.0, 0x26ffa53d);
+            g.text(F::Semi, 19.0, note, px + pw / 2.0, h - 111.0, 0xffffa53d, Align::Center);
+        }
+    }
+
+    // ---------------------------------------------------------------- Battery
+
+    fn draw_battery(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).unwrap_or_default().trim().to_string();
+        let pct: i32 = rd("capacity").parse().unwrap_or(0);
+        let chg = std::fs::read_to_string("/sys/class/power_supply/axp2202-usb/online").map(|s| s.trim() == "1").unwrap_or(false);
+        let temp = rd("temp").parse::<f32>().map(|t| t / 10.0).ok();
+        let volt = rd("voltage_now").parse::<f32>().map(|v| v / 1e6).ok();
+        let health = rd("health");
+        g.text(F::Bold, 44.0, "Battery", 40.0, 130.0, 0xffffffff, Align::Left);
+        // the level, big, with a drawn battery
+        let col = if pct <= 20 && !chg { RED } else { 0xff30d158 };
+        let (bx, by, bw, bh) = (40.0, 168.0, 300.0, 132.0);
+        g.pill(bx, by, bw, bh, 28.0, 0xff1c1c1e);
+        g.pill(bx + 8.0, by + 8.0, (bw - 16.0) * pct.clamp(0, 100) as f32 / 100.0, bh - 16.0, 22.0, col);
+        g.pill(bx + bw + 6.0, by + bh / 2.0 - 22.0, 12.0, 44.0, 6.0, 0xff3a3a3c);
+        g.text(F::Bold, 64.0, &format!("{pct}%"), bx + bw / 2.0, by + bh / 2.0 + 22.0, 0xffffffff, Align::Center);
+        let state = if chg { "Charging" } else { "On battery" };
+        g.text(F::Semi, 24.0, state, bx, by + bh + 44.0, if chg { 0xff30d158 } else { 0xffffffff }, Align::Left);
+        // the last 24 hours: a bar each 30 minutes, charging shaded green (like iOS)
+        let log = std::fs::read_to_string("/usr/saranpod/data/battery-log").unwrap_or_default();
+        let now = unix_now();
+        let pts: Vec<(i64, i32, bool)> = log
+            .lines()
+            .filter_map(|l| {
+                let v: Vec<&str> = l.split(' ').collect();
+                Some((v.first()?.parse().ok()?, v.get(1)?.parse().ok()?, v.get(2) == Some(&"1")))
+            })
+            .filter(|p: &(i64, i32, bool)| p.0 > now - 86400)
+            .collect();
+        let (cx, cy, cw2, ch) = (400.0, 104.0, w - 400.0 - 40.0, 250.0);
+        g.pill(cx, cy, cw2, ch + 76.0, 24.0, 0xff1c1c1e);
+        g.text(F::Semi, 15.0, "LAST 24 HOURS", cx + 22.0, cy + 32.0, GREY_TXT, Align::Left);
+        let (gx0, gy0, gw, gh) = (cx + 22.0, cy + 50.0, cw2 - 90.0, ch - 30.0);
+        for k in [0, 50, 100] {
+            let y = gy0 + gh * (1.0 - k as f32 / 100.0);
+            g.rect(gx0, y, gw, 1.0, HAIR);
+            g.text(F::Med, 15.0, &format!("{k}%"), gx0 + gw + 10.0, y + 5.0, GREY_TXT, Align::Left);
+        }
+        let n = 48;
+        let bwid = gw / n as f32;
+        for i in 0..n {
+            let t0 = now - 86400 + i as i64 * 1800;
+            let inb: Vec<&(i64, i32, bool)> = pts.iter().filter(|p| p.0 >= t0 && p.0 < t0 + 1800).collect();
+            let Some(last) = inb.last() else { continue };
+            let lv = last.1.clamp(0, 100) as f32 / 100.0;
+            let x = gx0 + i as f32 * bwid;
+            if inb.iter().any(|p| p.2) {
+                g.rect(x, gy0, bwid - 1.0, gh, 0x1a30d158);
+            }
+            let c = if last.1 <= 20 { RED } else { 0xff30d158 };
+            g.pill(x + 1.0, gy0 + gh * (1.0 - lv), (bwid - 3.0).max(2.0), gh * lv, 2.0, c);
+        }
+        if pts.is_empty() {
+            g.text(F::Med, 19.0, "History starts now · check back in a while", gx0 + gw / 2.0, gy0 + gh / 2.0, GREY_TXT, Align::Center);
+        }
+        for (k, lab) in [(0.0, "24 h ago"), (0.5, "12 h"), (1.0, "Now")] {
+            g.text(F::Med, 15.0, lab, gx0 + gw * k, gy0 + gh + 26.0, GREY_TXT, if k == 0.0 { Align::Left } else if k == 1.0 { Align::Right } else { Align::Center });
+        }
+        // health tiles
+        let cycles = std::fs::read_to_string("/usr/saranpod/data/battery-cycles").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("percent=")).and_then(|v| v.trim().parse::<f32>().ok())).map(|p| format!("{:.1}", p / 100.0)).unwrap_or_else(|| "—".into());
+        let tiles = [
+            ("CONDITION", if health.is_empty() { "—".to_string() } else { health }),
+            ("CHARGE CYCLES", cycles),
+            ("TEMPERATURE", temp.map(|t| format!("{t:.1} °C")).unwrap_or_else(|| "—".into())),
+            ("VOLTAGE", volt.map(|v| format!("{v:.2} V")).unwrap_or_else(|| "—".into())),
+        ];
+        let (tx0, ty0) = (40.0, 452.0);
+        let tw = (w - 80.0 - 3.0 * 14.0) / 4.0;
+        for (i, (k, v)) in tiles.iter().enumerate() {
+            let x = tx0 + i as f32 * (tw + 14.0);
+            g.pill(x, ty0, tw, 124.0, 22.0, 0xff1c1c1e);
+            g.text(F::Semi, 15.0, k, x + 20.0, ty0 + 34.0, GREY_TXT, Align::Left);
+            g.text(F::Semi, 30.0, v, x + 20.0, ty0 + 90.0, 0xffffffff, Align::Left);
+        }
+        g.text(F::Med, 18.0, "Saran turns the Brick off safely at 3% · Settings › Battery has more", w / 2.0, ty0 + 170.0, GREY_TXT, Align::Center);
+    }
+}
+
+// ---------------------------------------------------------------- Files
+
+#[derive(Default)]
+pub struct Files {
+    dir: Option<std::path::PathBuf>, // None = the locations list
+    list: Vec<(String, bool, u64, i64)>, // name, folder, size, modified
+    sel: usize,
+    sort: u8, // 0 name, 1 size, 2 date
+    confirm: Option<Instant>,
+    view: Option<(Vec<String>, usize)>, // a text file open: lines, scroll
+    msg: Option<(String, Instant)>,
+}
+
+const LOCATIONS: [(&str, &str); 2] = [("SD Card", "/mnt/SDCARD"), ("On My Brick", "/mnt/UDISK")];
+
+impl Files {
+    fn load(&mut self) {
+        self.list.clear();
+        let Some(d) = &self.dir else { return };
+        if let Ok(rd) = std::fs::read_dir(d) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let md = e.metadata().ok();
+                let folder = md.as_ref().is_some_and(|m| m.is_dir());
+                let size = md.as_ref().map(|m| m.len()).unwrap_or(0);
+                let mt = md.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+                self.list.push((name, folder, size, mt));
+            }
+        }
+        match self.sort {
+            1 => self.list.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2))),
+            2 => self.list.sort_by(|a, b| b.3.cmp(&a.3)),
+            _ => self.list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase()))),
+        }
+        self.sel = self.sel.min(self.list.len().saturating_sub(1));
+    }
+}
+
+fn human(n: u64) -> String {
+    let f = n as f64;
+    if f >= 1e9 { format!("{:.1} GB", f / 1e9) } else if f >= 1e6 { format!("{:.1} MB", f / 1e6) } else if f >= 1e3 { format!("{:.0} KB", f / 1e3) } else { format!("{n} bytes") }
+}
+
+fn file_kind(name: &str) -> (&'static str, u32) {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "flac" | "mp3" | "m4a" | "ogg" | "wav" | "opus" => ("♪", 0xffff2d55),
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => ("IMG", 0xff30d158),
+        "txt" | "md" | "cfg" | "log" | "ini" | "json" | "sh" | "conf" | "xml" => ("TXT", 0xff8e8e93),
+        "zip" | "7z" | "gz" | "tar" => ("ZIP", 0xffbf5af2),
+        "pdf" | "epub" | "cbz" => ("DOC", 0xffff9f0a),
+        _ if name.contains(".") => ("ROM", 0xff5e5ce6),
+        _ => ("FILE", 0xff636366),
+    }
+}
+
+impl Stock {
+    fn files_hat(&mut self, dy: i32) {
+        let f = &mut self.files;
+        if let Some((_, sc)) = f.view.as_mut() {
+            *sc = (*sc as i32 + dy * 5).max(0) as usize;
+            return;
+        }
+        let n = if f.dir.is_some() { f.list.len() } else { LOCATIONS.len() };
+        if n > 0 {
+            f.sel = (f.sel as i32 + dy).clamp(0, n as i32 - 1) as usize;
+        }
+        f.confirm = None;
+    }
+
+    fn files_button(&mut self, b: u8) -> bool {
+        let f = &mut self.files;
+        if f.view.is_some() {
+            if matches!(b, B_B | B_MENU) {
+                f.view = None;
+            }
+            return false;
+        }
+        match b {
+            B_MENU => return true,
+            B_B => match f.dir.clone() {
+                None => return true,
+                Some(d) => {
+                    let up = d.parent().map(|p| p.to_path_buf());
+                    let at_root = LOCATIONS.iter().any(|l| std::path::Path::new(l.1) == d);
+                    let name = d.file_name().map(|n| n.to_string_lossy().into_owned());
+                    f.dir = if at_root { None } else { up };
+                    f.load();
+                    // land on the folder we came out of
+                    f.sel = match (&f.dir, name) {
+                        (None, _) => LOCATIONS.iter().position(|l| std::path::Path::new(l.1) == d).unwrap_or(0),
+                        (Some(_), Some(n)) => f.list.iter().position(|e| e.0 == n).unwrap_or(0),
+                        _ => 0,
+                    };
+                }
+            },
+            B_A => match f.dir.clone() {
+                None => {
+                    f.dir = Some(LOCATIONS[f.sel.min(1)].1.into());
+                    f.sel = 0;
+                    f.load();
+                }
+                Some(d) => {
+                    if let Some((name, folder, size, _)) = f.list.get(f.sel).cloned() {
+                        let p = d.join(&name);
+                        if folder {
+                            f.dir = Some(p);
+                            f.sel = 0;
+                            f.load();
+                        } else if file_kind(&name).0 == "TXT" && size < 512 * 1024 {
+                            let t = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                            f.view = Some((t.lines().map(|l| l.chars().take(300).collect()).collect(), 0));
+                        } else {
+                            f.msg = Some(("Open it from its app".into(), Instant::now()));
+                        }
+                    }
+                }
+            },
+            B_Y if f.dir.is_some() => {
+                f.sort = (f.sort + 1) % 3;
+                f.load();
+                f.msg = Some((["Sorted by name", "Sorted by size", "Sorted by date"][f.sort as usize].into(), Instant::now()));
+            }
+            B_X if f.dir.is_some() => {
+                // files only, and only on a second press
+                let Some((name, folder, _, _)) = f.list.get(f.sel).cloned() else { return false };
+                if folder {
+                    f.msg = Some(("Folders can't be deleted here".into(), Instant::now()));
+                } else if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                    let p = f.dir.as_ref().unwrap().join(&name);
+                    let ok = std::fs::remove_file(&p).is_ok();
+                    f.confirm = None;
+                    f.msg = Some((if ok { format!("Deleted {name}") } else { "Couldn't delete it".into() }, Instant::now()));
+                    f.load();
+                } else {
+                    f.confirm = Some(Instant::now());
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn draw_files(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        const BLUE: u32 = 0xff0a84ff;
+        let f = &self.files;
+        if let Some((lines, sc)) = &f.view {
+            let name = f.list.get(f.sel).map(|e| e.0.clone()).unwrap_or_default();
+            g.text(F::Semi, 22.0, "‹ Back", 40.0, 120.0, BLUE, Align::Left);
+            let nf = g.fit(F::Semi, 22.0, &name, w * 0.6);
+            g.text(F::Semi, 22.0, &nf, w / 2.0, 120.0, 0xffffffff, Align::Center);
+            for (i, l) in lines.iter().skip(*sc).take(17).enumerate() {
+                let lf = g.fit(F::Med, 20.0, l, w - 100.0);
+                g.text(F::Med, 20.0, &lf, 50.0, 168.0 + i as f32 * 31.0, 0xe6ffffff, Align::Left);
+            }
+            return;
+        }
+        let title = match &f.dir {
+            None => "Browse".to_string(),
+            Some(d) => {
+                let root = LOCATIONS.iter().find(|l| std::path::Path::new(l.1) == d.as_path());
+                root.map(|l| l.0.to_string()).unwrap_or_else(|| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            }
+        };
+        let tf = g.fit(F::Bold, 44.0, &title, w - 300.0);
+        g.text(F::Bold, 44.0, &tf, 40.0, 130.0, 0xffffffff, Align::Left);
+        let sub = match &f.msg {
+            Some((m, t)) if t.elapsed() < Duration::from_secs(3) => m.clone(),
+            _ if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) => "Press X again to delete".into(),
+            _ => f.dir.as_ref().map(|_| format!("{} items", f.list.len())).unwrap_or_default(),
+        };
+        g.text(F::Med, 20.0, &sub, w - 40.0, 130.0, if f.confirm.is_some() { RED } else { GREY_TXT }, Align::Right);
+        let (x0, y0, cw, rh) = (40.0, 160.0, w - 80.0, 76.0);
+        if f.dir.is_none() {
+            g.text(F::Semi, 17.0, "LOCATIONS", x0 + 8.0, y0 + 6.0, GREY_TXT, Align::Left);
+            g.pill(x0, y0 + 20.0, cw, rh * 2.0, 22.0, 0xff1c1c1e);
+            for (i, (name, path)) in LOCATIONS.iter().enumerate() {
+                let y = y0 + 20.0 + i as f32 * rh;
+                if i == f.sel {
+                    g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+                }
+                g.pill(x0 + 22.0, y + 16.0, 44.0, 44.0, 11.0, BLUE);
+                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 38.0, 26.0, 0xffffffff);
+                g.text(F::Semi, 25.0, name, x0 + 84.0, y + 46.0, 0xffffffff, Align::Left);
+                // free space, as a thin bar
+                let st = unsafe {
+                    let c = std::ffi::CString::new(*path).unwrap();
+                    let mut s: libc::statvfs = std::mem::zeroed();
+                    (libc::statvfs(c.as_ptr(), &mut s) == 0).then(|| (s.f_blocks as f64 * s.f_frsize as f64, s.f_bavail as f64 * s.f_frsize as f64))
+                };
+                if let Some((tot, free)) = st.filter(|s| s.0 > 0.0) {
+                    let txt = format!("{:.1} GB free of {:.0} GB", free / 1e9, tot / 1e9);
+                    g.text(F::Med, 19.0, &txt, x0 + cw - 70.0, y + 36.0, GREY_TXT, Align::Right);
+                    let (bx, bw) = (x0 + cw - 330.0, 260.0);
+                    g.pill(bx, y + 48.0, bw, 6.0, 3.0, 0xff3a3a3c);
+                    g.pill(bx, y + 48.0, bw * ((tot - free) / tot) as f32, 6.0, 3.0, BLUE);
+                }
+                g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
+            }
+            return;
+        }
+        let fit = ((h - 76.0 - y0) / rh) as usize;
+        let first = f.sel.saturating_sub(fit.saturating_sub(1));
+        let shown = f.list.len().saturating_sub(first).min(fit);
+        if shown > 0 {
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+        } else {
+            g.text(F::Med, 22.0, "Empty folder", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+        }
+        for (i, (name, folder, size, mt)) in f.list.iter().enumerate().skip(first).take(fit) {
+            let y = y0 + (i - first) as f32 * rh;
+            if i == f.sel {
+                let col = if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { 0x66ff453a } else { 0xff3a3a3c };
+                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, col);
+            }
+            if *folder {
+                g.pill(x0 + 22.0, y + 22.0, 44.0, 34.0, 7.0, 0xff4aa3ff);
+                g.pill(x0 + 22.0, y + 17.0, 20.0, 10.0, 4.0, 0xff4aa3ff);
+            } else {
+                let (lab, col) = file_kind(name);
+                g.pill(x0 + 26.0, y + 14.0, 36.0, 48.0, 7.0, col);
+                g.text(F::Bold, 12.0, lab, x0 + 44.0, y + 46.0, 0xffffffff, Align::Center);
+            }
+            let nf = g.fit(F::Semi, 23.0, name, cw - 360.0);
+            g.text(F::Semi, 23.0, &nf, x0 + 84.0, y + 34.0, 0xffffffff, Align::Left);
+            let meta = format!("{}{}", note_date(*mt), if *folder { String::new() } else { format!(" · {}", human(*size)) });
+            g.text(F::Med, 17.0, &meta, x0 + 84.0, y + 60.0, GREY_TXT, Align::Left);
+            if *folder {
+                g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
+            }
+            if i + 1 < first + shown && i != f.sel && i + 1 != f.sel {
+                g.rect(x0 + 84.0, y + rh - 1.0, cw - 108.0, 1.0, HAIR);
+            }
+        }
+    }
 }
