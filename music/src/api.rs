@@ -198,7 +198,7 @@ impl Server {
         b.url.clone()
     }
 
-    /// "Home · Madduris", "Internet", or "" when there is only one address.
+    /// "Home · MyWiFi", "Internet", or "" when there is only one address.
     pub fn route(&self) -> String {
         self.base.lock().unwrap().route.clone()
     }
