@@ -108,9 +108,12 @@ fn install(e: &Entry, tx: &Sender<Msg>) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&new);
     let _ = std::fs::remove_dir_all(&old);
     // 1. download, hashing as it comes
-    let r = agent().get(&e.url).call().map_err(|err| match err {
-        ureq::Error::Status(c, _) => format!("Server error {c}"),
-        _ => "Can't reach the Store".into(),
+    let r = agent().get(&e.url).call().map_err(|err| {
+        eprintln!("store: {}: {err}", e.url); // the boot log keeps the real reason
+        match err {
+            ureq::Error::Status(c, _) => format!("Server error {c}"),
+            _ => "Can't reach the Store".into(),
+        }
     })?;
     let total = r.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(e.size).max(1);
     let mut body = r.into_reader();
