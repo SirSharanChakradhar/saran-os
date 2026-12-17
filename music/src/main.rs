@@ -29,6 +29,10 @@ const B_R1: u8 = 5;
 const B_SELECT: u8 = 6;
 const B_START: u8 = 7;
 const B_MENU: u8 = 8;
+const B_LED1: u8 = 9; // the two light buttons
+const B_LED2: u8 = 10;
+/// Both light buttons within this long count as pressed together (as on Home).
+const LED_CHORD_MS: u64 = 400;
 
 #[derive(Clone)]
 enum Row {
@@ -90,6 +94,7 @@ struct App {
     toast: Option<(String, Instant)>,
     state: State,
     quit: bool,
+    led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting for the other
     np_style: usize,
     npui: saranpod_ui::nowplaying::NpUi,
 }
@@ -198,6 +203,29 @@ impl App {
                     self.play(songs, idx);
                 }
             },
+        }
+    }
+
+    /// A light button's own job (Settings › System: led=<left>,<right> in theme.cfg, the
+    /// indexes of Home's LED_ACTIONS). Play/pause and Now Playing happen here; the others
+    /// close Music and Home opens on that screen (its "led" resume line).
+    fn led(&mut self, b: u8) {
+        let cfg = std::fs::read_to_string("/usr/saranpod/data/theme.cfg").unwrap_or_default();
+        let acts: Vec<usize> = cfg.lines().find_map(|l| l.strip_prefix("led=")).unwrap_or("0,1").split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        let act = acts.get((b - B_LED1) as usize).copied().unwrap_or((b - B_LED1) as usize);
+        match act {
+            1 if self.state.song.is_some() => self.now = true,
+            1 => {}
+            3 => {
+                ipc::send("toggle");
+            }
+            5 => {}
+            _ => {
+                let mut r = std::fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
+                r.push_str(&format!("led={act}\n"));
+                let _ = std::fs::write("/tmp/saranpod_resume", r);
+                self.quit = true;
+            }
         }
     }
 
@@ -371,6 +399,7 @@ fn main() {
         toast: None,
         state: State::default(),
         quit: false,
+        led_pending: None,
         np_style: saranpod_ui::nowplaying::load().0,
         npui: saranpod_ui::nowplaying::NpUi::new(),
     };
@@ -402,6 +431,25 @@ fn main() {
                 }
                 Event::JoyButtonDown { button_idx, .. } if screen_on && claude.as_mut().map(|w| w.button(button_idx)).unwrap_or(false) => {}
                 Event::JoyHatMotion { .. } if screen_on && claude.as_ref().and_then(|w| w.alert()).is_some() => {}
+                // the light buttons: both together on Now Playing switch its style; one alone
+                // does what Settings › System gives it (on Now Playing after a short wait)
+                Event::JoyButtonDown { button_idx, .. } if screen_on && (button_idx == B_LED1 || button_idx == B_LED2) => {
+                    if !app.now {
+                        app.led(button_idx);
+                    } else {
+                        match app.led_pending {
+                            Some((o, t)) if o != button_idx && t.elapsed() < Duration::from_millis(LED_CHORD_MS) => {
+                                app.led_pending = None;
+                                let (np, w) = saranpod_ui::nowplaying::load();
+                                app.np_style = (np + 1) % saranpod_ui::nowplaying::STYLES.len();
+                                saranpod_ui::nowplaying::save(app.np_style, w);
+                                let name = saranpod_ui::nowplaying::STYLES[app.np_style];
+                                app.toast(&format!("Style: {name}"));
+                            }
+                            _ => app.led_pending = Some((button_idx, Instant::now())),
+                        }
+                    }
+                }
                 Event::JoyButtonDown { button_idx, .. } if screen_on && app.now => {
                     use saranpod_ui::nowplaying::Out;
                     let st = app.state.clone();
@@ -559,6 +607,13 @@ fn main() {
                     }
                     Err(e) => app.toast(&e),
                 },
+            }
+        }
+        // a light button on Now Playing whose partner never came: it does its own job
+        if app.led_pending.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(LED_CHORD_MS)) {
+            if let Some((b, _)) = app.led_pending.take() {
+                app.led(b);
+                dirty = true;
             }
         }
         if app.quit {
