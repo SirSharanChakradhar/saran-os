@@ -6,6 +6,7 @@ mod adb;
 mod apps;
 mod logs;
 mod settings;
+mod stock;
 mod tasks;
 mod wallpick;
 
@@ -65,9 +66,15 @@ struct Cfg {
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
     autolock: usize,    // AUTOLOCK index: the screen turns off after this long without a press
     world: String,      // the World Clock widget's time zone ("Asia/Kolkata")
+    standby_off: usize, // STANDBY_OFF index: StandBy's screen turns off after this long
 }
 
 /// Display › Auto-Lock: (shown as, seconds; 0 = never).
+/// How long StandBy stays lit while charging (then the screen sleeps; Power wakes it).
+pub const STANDBY_OFF: [(&str, u64); 5] = [("Never", 0), ("After 10 minutes", 600), ("After 30 minutes", 1800), ("After 1 hour", 3600), ("After 3 hours", 10800)];
+/// Clearing screen ghosting: a slow full-screen colour cycle for this long (any button stops it).
+pub const REFRESH_SECS: u64 = 600;
+
 pub const AUTOLOCK: [(&str, u64); 6] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600), ("Never", 0)];
 
 impl Cfg {
@@ -82,13 +89,13 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()) }
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(0) }
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(DATA);
         let _ = std::fs::write(
             format!("{DATA}/theme.cfg"),
-            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world),
+            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off),
         );
     }
 }
@@ -490,6 +497,8 @@ fn library() -> Vec<(String, Vec<AppEntry>)> {
         }
     }
     out.push(("Other".into(), other));
+    // Saran's own apps first
+    out.insert(0, ("Saran".into(), stock::STOCK.iter().map(|s| (s.1.to_string(), format!("app:{}", s.0))).collect()));
     out.retain(|c| !c.1.is_empty());
     out
 }
@@ -787,6 +796,8 @@ struct App {
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
     standby: bool,        // the StandBy bedside screen is showing
+    standby_since: Instant, // when StandBy came on (its screen-off timer)
+    pub refresh: Option<Instant>, // clearing screen ghosting: a colour cycle runs since then
     led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting to see if the other joins it
     last_input: Instant,  // last button press, for StandBy
     now: bool,          // the theme's own Now Playing screen
@@ -1071,6 +1082,13 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
 }
 
 fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
+    if kind == "stock" {
+        let icon = stock::STOCK.iter().find(|q| q.0 == name).map(|q| q.2).unwrap_or("app_launcher");
+        if let Some(img) = app.theme.file(&format!("res/cuscon/{icon}.png"), 144) {
+            g.image(&img, x, y, s, s, 0.0, 1.0);
+            return;
+        }
+    }
     if kind == "ui" && name == "music" {
         g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92);
         return;
@@ -1665,9 +1683,10 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 let step = tw - 2.0 * pad - isz;
                 let big = if list.len() > 4 { 3 } else { list.len() };
                 let slot = |k: usize| (x + pad + (k % 2) as f32 * step, y + pad + (k / 2) as f32 * step);
-                let draw_one = |g: &mut Gfx, app: &mut App, e: &AppEntry, ix: f32, iy: f32, sz: f32| match e.1.strip_prefix("sys:") {
-                    Some(f) => draw_app_icon(g, app, "sys", f, ix, iy, sz),
-                    None => draw_app_icon(g, app, "app", &pak_name(&e.1), ix, iy, sz),
+                let draw_one = |g: &mut Gfx, app: &mut App, e: &AppEntry, ix: f32, iy: f32, sz: f32| match (e.1.strip_prefix("sys:"), e.1.strip_prefix("app:")) {
+                    (Some(f), _) => draw_app_icon(g, app, "sys", f, ix, iy, sz),
+                    (_, Some(k)) => draw_app_icon(g, app, "stock", k, ix, iy, sz),
+                    _ => draw_app_icon(g, app, "app", &pak_name(&e.1), ix, iy, sz),
                 };
                 for k in 0..big {
                     let (ix, iy) = slot(k);
@@ -1701,15 +1720,16 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 if i == ai {
                     g.pill(cx - cw / 2.0 + 8.0, y - 10.0, cw - 16.0, rowh - 6.0, 30.0, 0x33ffffff);
                 }
-                match cmd.strip_prefix("sys:") {
-                    Some(f) => draw_app_icon(g, app, "sys", f, cx - isz / 2.0, y, isz),
-                    None => draw_app_icon(g, app, "app", &pak_name(cmd), cx - isz / 2.0, y, isz),
+                match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
+                    (Some(f), _) => draw_app_icon(g, app, "sys", f, cx - isz / 2.0, y, isz),
+                    (_, Some(k)) => draw_app_icon(g, app, "stock", k, cx - isz / 2.0, y, isz),
+                    _ => draw_app_icon(g, app, "app", &pak_name(cmd), cx - isz / 2.0, y, isz),
                 }
                 let l = g.fit(F::Semi, 22.0, an, cw - 20.0);
                 g.text(F::Semi, 22.0, &l, cx, y + isz + 34.0, 0xffffffff, Align::Center);
             }
             // Y pins the highlighted app to the dock; X opens its menu (consoles have neither)
-            match list.get(ai).filter(|(_, c)| !c.starts_with("sys:")) {
+            match list.get(ai).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:")) {
                 Some((an, c)) => {
                     let pinned = app.cfg.pins.contains(c);
                     let y = if pinned { "Unpin" } else { "Pin to dock" };
@@ -2068,6 +2088,21 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
             g.text(F::Med, 18.0, &format!("Up {hh}h {mm}m"), bx, y + h - 16.0, 0x80ffffff, Align::Left);
         }
     }
+}
+
+/// Clearing screen ghosting: the whole screen eases through white, red, green, blue and
+/// black (slowly: no flashing), exercising every pixel, at full brightness.
+fn draw_refresh(g: &mut Gfx, since: Instant) {
+    const COLS: [[f32; 3]; 5] = [[1.0, 1.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]];
+    let t = since.elapsed().as_secs_f32() / 4.0; // 4 s per colour
+    let (i, f) = (t as usize % 5, t.fract());
+    let (a, b) = (COLS[i], COLS[(i + 1) % 5]);
+    let c: Vec<u32> = (0..3).map(|k| ((a[k] + (b[k] - a[k]) * f) * 255.0) as u32).collect();
+    g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000 | c[0] << 16 | c[1] << 8 | c[2]);
+    let left = REFRESH_SECS.saturating_sub(since.elapsed().as_secs());
+    let lum = c[0] * 3 + c[1] * 6 + c[2];
+    let ink = if lum > 1100 { 0x99000000 } else { 0x99ffffff };
+    g.text(F::Semi, 20.0, &format!("Clearing ghosting · {} min left · any button stops", left / 60 + 1), W as f32 / 2.0, H as f32 - 30.0, ink, Align::Center);
 }
 
 /// Noir clock: a black card with minute ticks around its edge, like a watch bezel, and a
@@ -2525,6 +2560,8 @@ fn main() {
         power_confirm: None,
         sleep_req: false,
         standby: false,
+        standby_since: Instant::now(),
+        refresh: None,
         led_pending: None,
         last_input: Instant::now(),
         wscroll: 0,
@@ -2621,6 +2658,11 @@ fn main() {
                         if which != TEST_PAD {
                             app.apps.watcher.as_mut().map(|w| w.button(button_idx));
                         }
+                        continue;
+                    }
+                    // any button ends the ghosting cleaner (and does nothing else)
+                    if app.refresh.take().is_some() {
+                        app.sys.backlight(true);
                         continue;
                     }
                     // any other button leaves StandBy (and does nothing else)
@@ -2808,7 +2850,7 @@ fn main() {
                             continue;
                         }
                         if button_idx == B_X {
-                            let ok = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a)).is_some_and(|(_, c)| !c.starts_with("sys:"));
+                            let ok = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a)).is_some_and(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:"));
                             if ok {
                                 lib.menu = Some((0, false));
                             }
@@ -2829,7 +2871,10 @@ fn main() {
                                                 let folder = format!("{SD}/Roms/{f}");
                                                 app.push(&name, "‹ Games", items, Some(folder), false);
                                             }
-                                            None => app.launch_pak(&cmd),
+                                            None => match cmd.strip_prefix("app:") {
+                                                Some(k) => app.apps.open(k),
+                                                None => app.launch_pak(&cmd),
+                                            },
                                         }
                                     }
                                 }
@@ -2843,7 +2888,7 @@ fn main() {
                             }
                             B_Y => {
                                 // pin or unpin the highlighted app in the dock
-                                let cmd = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a).cloned()).filter(|(_, c)| !c.starts_with("sys:"));
+                                let cmd = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a).cloned()).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:"));
                                 if let Some((name, cmd)) = cmd {
                                     if let Some(k) = app.cfg.pins.iter().position(|p| *p == cmd) {
                                         app.cfg.pins.remove(k);
@@ -3086,7 +3131,7 @@ fn main() {
         // Auto-Lock (Settings › Display): no press for a while turns the screen off, like a
         // phone; Power turns it back on. Not in StandBy (charging), not while Claude asks.
         let lock_after = AUTOLOCK[app.cfg.autolock.min(AUTOLOCK.len() - 1)].1;
-        if screen_on && lock_after > 0 && !app.standby && app.last_input.elapsed() > Duration::from_secs(lock_after) {
+        if screen_on && lock_after > 0 && !app.standby && app.refresh.is_none() && app.last_input.elapsed() > Duration::from_secs(lock_after) {
             let charging_standby = app.cfg.standby && app.sys.battery().1;
             let asking = app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some();
             if !charging_standby && !asking {
@@ -3156,6 +3201,18 @@ fn main() {
             let want = app.cfg.standby && charging && home && app.last_input.elapsed() > Duration::from_secs(60);
             if want != app.standby && (want || !charging) {
                 app.standby = want;
+                app.standby_since = Instant::now();
+                dirty = true;
+            }
+            // StandBy's screen sleeps after the time set in Settings › Home Screen
+            let off = STANDBY_OFF[app.cfg.standby_off].1;
+            if app.standby && screen_on && off > 0 && app.standby_since.elapsed() > Duration::from_secs(off) && app.last_input.elapsed() > Duration::from_secs(off) {
+                screen_on = false;
+                app.sys.backlight(false);
+            }
+            if app.refresh.is_some_and(|t| t.elapsed() > Duration::from_secs(REFRESH_SECS)) {
+                app.refresh = None;
+                app.toast("Screen refresh done");
                 dirty = true;
             }
         }
@@ -3170,19 +3227,19 @@ fn main() {
             app.toast = None;
         }
         let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass")));
-        let period = if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
+        let period = if app.refresh.is_some() { 100 } else if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
         if Gfx::shot_pending() || settings::busy(&app) {
             dirty = true;
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
-        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some();
+        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.refresh.is_some();
         if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
             continue;
         }
         // only time passed (no button, nothing moving, same minute): just the music card
         let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
-        let plain_home = !app.standby && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
+        let plain_home = !app.standby && app.refresh.is_none() && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
         app.home_partial = !dirty && !animating && !marquee && !island_live && plain_home && minute == home_minute;
         if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && !app.home_partial && plain_home {
             log(&format!("full draw: dirty={dirty} anim={animating} marquee={marquee} island={island_live} minute={}", minute != home_minute));
@@ -3194,8 +3251,15 @@ fn main() {
         dirty = false;
         last_draw = Instant::now();
         let t_draw = Instant::now();
-        if app.standby {
+        if let Some(t) = app.refresh {
+            draw_refresh(&mut g, t);
+        } else if app.standby {
             draw_standby(&mut g, &mut app);
+            // a few pixels' walk, a new spot each minute, so the clock never sits still
+            let m = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) / 60) as i32;
+            const WALK: [(i32, i32); 8] = [(0, 0), (4, 2), (6, -3), (2, -6), (-3, -4), (-6, 1), (-4, 5), (1, 4)];
+            let (dx, dy) = WALK[(m % 8) as usize];
+            g.shift(dx, dy);
         } else if app.now {
             let st = app.music.clone();
             let badge = match &st.song {

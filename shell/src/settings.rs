@@ -74,7 +74,7 @@ fn cfg_get(file: &str, key: &str) -> String {
 }
 
 /// Set one key, keeping every other line (and its order) as it was.
-fn cfg_set(file: &str, key: &str, val: &str) {
+pub fn cfg_set(file: &str, key: &str, val: &str) {
     if file == ND_CFG {
         nd_seed();
     }
@@ -199,7 +199,7 @@ pub fn zone_short(zone: &str) -> String {
 }
 
 /// The zone in use ("Australia/Brisbane").
-fn zone_now() -> String {
+pub fn zone_now() -> String {
     std::fs::read_link("/tmp/localtime").ok().and_then(|p| p.to_str().and_then(|s| s.split("zoneinfo/").nth(1)).map(String::from)).unwrap_or_else(|| "UTC".into())
 }
 
@@ -435,6 +435,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 title: "Screen · Power turns it back on",
                 rows: vec![row("autolock", "Auto-Lock", Ctl::Popup(app.cfg.autolock, crate::AUTOLOCK.iter().map(|a| a.0).collect(), vec![]))],
             },
+            Group { title: "Screen care · fades a still image left behind", rows: vec![row("refresh", "Clear ghosting", Ctl::Button("Start · 10 min".into()))] },
             Group { title: "Text", rows: vec![row("textsize", "Text size", Ctl::Popup(gfx::text_size(), gfx::TEXT_SIZES.iter().map(|t| t.0).collect(), vec![]))] },
             Group {
                 title: "Colour",
@@ -506,6 +507,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("datefmt", "Date format", Ctl::Popup(app.cfg.datefmt, DATE_FORMATS.to_vec(), vec![])),
                     row("clocks", "Clock widgets", Ctl::Toggle(app.cfg.clocks)),
                     row("standby", "StandBy while charging", Ctl::Toggle(app.cfg.standby)),
+                    row("standby_off", "StandBy screen off", Ctl::Popup(app.cfg.standby_off, crate::STANDBY_OFF.iter().map(|a| a.0).collect(), vec![])),
                     row("world", "World Clock city", Ctl::Popup(ZONES.iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), ZONES.iter().map(|z| z.1).collect(), vec![])),
                 ],
             },
@@ -824,6 +826,9 @@ fn press(app: &mut App, key: &str) {
         nd_test(app.stats.ssid.clone());
     } else if key == "cl-test" {
         claude_test();
+    } else if key == "refresh" {
+        app.refresh = Some(std::time::Instant::now());
+        app.sys.backlight(true);
     } else if key == "bt-scan" {
         bt::scan();
         app.toast("Put your device in pairing mode");
@@ -909,6 +914,10 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 app.cfg.save();
                 app.toast(&format!("World Clock: {}", z.1));
             }
+        }
+        "standby_off" => {
+            app.cfg.standby_off = i.min(crate::STANDBY_OFF.len() - 1);
+            app.cfg.save();
         }
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);

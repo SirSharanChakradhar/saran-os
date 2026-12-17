@@ -22,7 +22,7 @@ fn green() -> u32 {
 pub const CFG: &str = "/usr/saranpod/data/apps.cfg";
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 5] = ["claude", "speed", "lan", "memos", "tv"];
+pub const APPS: [&str; 8] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)
@@ -121,12 +121,14 @@ pub struct Apps {
     flash: Option<(&'static str, Instant)>, // remote button just pressed
     /// Claude Code questions and usage (shared with SaranPod Music)
     pub watcher: Option<saranpod_ui::claude::Watcher>,
+    /// Clock, Calculator, Weather
+    pub stock: crate::stock::Stock,
 }
 
 impl Apps {
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start() };
+        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new() };
         a.fetch_memos(); // so the widget has something to show
         a
     }
@@ -198,6 +200,11 @@ impl Apps {
         if let Some(w) = self.watcher.as_mut() {
             changed |= w.poll();
         }
+        let (redraw, want) = self.stock.poll(self.open);
+        changed |= redraw;
+        if let Some(k) = want {
+            self.open = Some(k); // the timer went off: show it on any screen
+        }
         while let Ok(m) = self.rx.try_recv() {
             changed = true;
             match m {
@@ -216,6 +223,7 @@ impl Apps {
         self.cfg = load_cfg();
         self.open = Some(k);
         self.sel = 0;
+        self.stock.open(k, &self.cfg);
         if k == "lan" && self.lan.devices.is_empty() && !self.lan.scanning {
             self.start_lan();
         }
@@ -276,6 +284,12 @@ impl Apps {
     /// A button while a pop-up is open. Returns false if the pop-up was closed.
     pub fn button(&mut self, b: u8) {
         let Some(k) = self.open else { return };
+        if crate::stock::is_stock(k) {
+            if self.stock.button(k, b, &self.cfg) {
+                self.open = None;
+            }
+            return;
+        }
         if k == "tv" {
             // the Brick becomes the TV remote; MENU closes it
             match b {
@@ -327,6 +341,10 @@ impl Apps {
     }
 
     pub fn hat(&mut self, dx: i32, dy: i32) {
+        if let Some(k) = self.open.filter(|k| crate::stock::is_stock(k)) {
+            self.stock.hat(k, dx, dy);
+            return;
+        }
         if self.open == Some("tv") {
             match (dx, dy) {
                 (0, -1) => self.tv_key(19, "up"),
@@ -371,6 +389,12 @@ impl Apps {
         let (x, y, w, h) = (56.0f32, 64.0f32, W as f32 - 112.0, H as f32 - 128.0);
         g.shadow(x, y, w, h, 44.0, 2.0);
         g.glass(x, y, w, h, 44.0);
+        if crate::stock::is_stock(k) {
+            self.stock.draw(g, k, x, y, w, h, accent);
+            let (l, r) = self.stock.hints(k);
+            wd::hints(g, &l, &r);
+            return;
+        }
         match k {
             "speed" => self.draw_speed(g, x, y, w, h, accent),
             "lan" => self.draw_lan(g, x, y, w, h),
