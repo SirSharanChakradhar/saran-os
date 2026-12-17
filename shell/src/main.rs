@@ -64,6 +64,7 @@ struct Cfg {
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
     autolock: usize,    // AUTOLOCK index: the screen turns off after this long without a press
+    world: String,      // the World Clock widget's time zone ("Asia/Kolkata")
 }
 
 /// Display › Auto-Lock: (shown as, seconds; 0 = never).
@@ -81,13 +82,13 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2) }
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()) }
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(DATA);
         let _ = std::fs::write(
             format!("{DATA}/theme.cfg"),
-            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\nautolock={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock),
+            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world),
         );
     }
 }
@@ -1770,6 +1771,29 @@ fn time_at(off: Option<i64>) -> (i32, i32, i32, i64) {
 }
 
 /// City code of the device's time zone (Australia/Brisbane → BRI).
+/// A time zone's offset from UTC in seconds right now (daylight saving included), asked of
+/// the system's zone database once a minute per zone.
+fn zone_offset(zone: &str) -> Option<i64> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<(String, u64, Option<i64>)>> = Mutex::new(None);
+    let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
+    let mut c = CACHE.lock().unwrap();
+    if let Some((z, m, off)) = c.as_ref() {
+        if z == zone && *m == minute {
+            return *off;
+        }
+    }
+    let out = std::process::Command::new("date").arg("+%z").env("TZ", zone).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    // "+0530" -> 19800
+    let off = (out.len() == 5).then(|| {
+        let sign = if out.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (out[1..3].parse().unwrap_or(0), out[3..5].parse().unwrap_or(0));
+        sign * (h * 3600 + m * 60)
+    });
+    *c = Some((zone.to_string(), minute, off));
+    off
+}
+
 fn local_city() -> String {
     std::fs::read_link("/tmp/localtime")
         .or_else(|_| std::fs::read_link("/etc/localtime"))
@@ -1913,7 +1937,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
         return;
     }
     if kind == "clock" || kind == "world" {
-        let (city, off) = if kind == "clock" { (local_city(), None) } else { ("CHE".to_string(), Some(5 * 3600 + 1800)) };
+        let (city, off) = if kind == "clock" { (local_city(), None) } else { (settings::zone_short(&app.cfg.world), zone_offset(&app.cfg.world)) };
         clock_face(g, x, y, w, h, &city, off, app.cfg.clock12);
         return;
     }

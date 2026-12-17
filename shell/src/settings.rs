@@ -181,7 +181,7 @@ fn claude_test() {
 }
 
 /// Time zones offered in General › Date & Time: (zone, shown as).
-const ZONES: [(&str, &str); 36] = [
+pub const ZONES: [(&str, &str); 36] = [
     ("Pacific/Honolulu", "Honolulu"), ("America/Los_Angeles", "Los Angeles"), ("America/Vancouver", "Vancouver"), ("America/Denver", "Denver"),
     ("America/Chicago", "Chicago"), ("America/Mexico_City", "Mexico City"), ("America/New_York", "New York"), ("America/Toronto", "Toronto"),
     ("America/Sao_Paulo", "São Paulo"), ("UTC", "UTC"), ("Europe/London", "London"), ("Europe/Lisbon", "Lisbon"), ("Europe/Paris", "Paris"),
@@ -191,6 +191,12 @@ const ZONES: [(&str, &str); 36] = [
     ("Australia/Perth", "Perth"), ("Asia/Tokyo", "Tokyo"), ("Asia/Seoul", "Seoul"), ("Australia/Darwin", "Darwin"), ("Australia/Adelaide", "Adelaide"),
     ("Australia/Brisbane", "Brisbane"), ("Australia/Sydney", "Sydney · Melbourne"), ("Australia/Hobart", "Hobart"), ("Pacific/Auckland", "Auckland"),
 ];
+
+/// A short city name for a clock face: "SYD", "IND", "UTC".
+pub fn zone_short(zone: &str) -> String {
+    let label = ZONES.iter().find(|z| z.0 == zone).map(|z| z.1.to_string()).unwrap_or_else(|| zone.rsplit('/').next().unwrap_or(zone).replace('_', " "));
+    label.chars().filter(|c| c.is_alphabetic()).take(3).collect::<String>().to_uppercase()
+}
 
 /// The zone in use ("Australia/Brisbane").
 fn zone_now() -> String {
@@ -219,6 +225,20 @@ fn bat(f: &str) -> Option<i64> {
 
 fn read_trim(p: &str) -> String {
     std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// Charge cycles counted by Saran (sysd), with since when: "0.4 · counted since 17 Dec".
+fn cycles() -> String {
+    let t = std::fs::read_to_string("/usr/saranpod/data/battery-cycles").unwrap_or_default();
+    let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).and_then(|v| v.trim().parse::<i64>().ok());
+    let (Some(since), Some(pct)) = (get("since"), get("percent")) else { return "Counting starts soon".into() };
+    let day = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        let t = since as libc::time_t;
+        libc::localtime_r(&t, &mut tm);
+        format!("{} {}", tm.tm_mday, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][tm.tm_mon as usize % 12])
+    };
+    format!("{:.1} · counted since {day}", pct as f32 / 100.0)
 }
 
 /// "2 h 15 min" from seconds.
@@ -265,6 +285,19 @@ pub struct SetUi {
     viewer: Option<crate::logs::Viewer>,  // a log open full screen
     wpick: Option<crate::wallpick::Picker>, // the wallpaper picker, full screen
     confirm: Option<(String, std::time::Instant)>, // a task waiting for a second A
+    more: usize, // rows scrolled past the last control (info below it: credits, storage…)
+}
+
+/// How far a page's content reaches (the same layout `draw` uses), and the room it has.
+fn content_height(groups: &[Group]) -> (f32, f32) {
+    let mut y = 52.0;
+    for gr in groups {
+        if !gr.title.is_empty() {
+            y += 32.0;
+        }
+        y += gr.rows.len() as f32 * 64.0 + 22.0;
+    }
+    (y, H as f32 - 76.0 - 72.0)
 }
 
 /// A row key for a log: "log:<path>", made once per path.
@@ -473,6 +506,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("datefmt", "Date format", Ctl::Popup(app.cfg.datefmt, DATE_FORMATS.to_vec(), vec![])),
                     row("clocks", "Clock widgets", Ctl::Toggle(app.cfg.clocks)),
                     row("standby", "StandBy while charging", Ctl::Toggle(app.cfg.standby)),
+                    row("world", "World Clock city", Ctl::Popup(ZONES.iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), ZONES.iter().map(|z| z.1).collect(), vec![])),
                 ],
             },
             ];
@@ -519,12 +553,14 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     title: "Health",
                     rows: vec![
                         info("Condition", if health.is_empty() { "Unknown".to_string() } else { health }),
+                        info("Maximum capacity", "Not reported by the battery"),
+                        info("Charge cycles", cycles()),
                         info("Capacity", bat("energy_full_design").or(bat("charge_full")).map(|c| format!("{c} mAh")).unwrap_or_else(|| "—".into())),
                         info("Temperature", bat("temp").map(|t| format!("{:.1} °C", t as f32 / 10.0)).unwrap_or_else(|| "—".into())),
                         info("Voltage", bat("voltage_now").map(|v| format!("{:.2} V", v as f32 / 1e6)).unwrap_or_else(|| "—".into())),
                     ],
                 },
-                Group { title: "", rows: vec![info("Low battery", "Saran saves your work and turns off at 3%")] },
+                Group { title: "", rows: vec![info("Turns off at", "3% · work is saved")] },
             ]
         }
         "Music" => {
@@ -532,7 +568,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let ssid = app.stats.ssid.clone();
             vec![
                 Group { title: "", rows: vec![info("Using now", nd_route(&ssid)), row("nd-test", "Test connection", Ctl::Button(test_text("nd-test", "Test")))] },
-                Group { title: "Navidrome server · home address on your Wi-Fi, internet address elsewhere", rows: vec![field_row("nd-local"), field_row("nd-wifi"), field_row("nd-public")] },
+                Group { title: "Navidrome server", rows: vec![field_row("nd-local"), field_row("nd-wifi"), field_row("nd-public")] },
                 Group { title: "Account", rows: vec![field_row("nd-user"), field_row("nd-pass")] },
                 Group {
                     title: "Playback",
@@ -541,7 +577,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                         row("musicapp", "Music app", Ctl::Popup(music_app_index(), music_apps(), vec![])),
                     ],
                 },
-                Group { title: "", rows: vec![info("Offline", "Songs in /Music on the SD card play anywhere")] },
+                Group { title: "", rows: vec![info("SD card songs", "Play without internet")] },
             ]
         }
         "Accounts" => {
@@ -558,7 +594,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 },
                 Group { title: "Memos · notes widget", rows: vec![field_row("memos-url"), field_row("memos-token")] },
                 Group { title: "TV remote · Android TV with ADB over Wi-Fi", rows: vec![field_row("tv")] },
-                Group { title: "", rows: vec![info("Privacy", "Keys stay on this Brick, never on the SD card")] },
+                Group { title: "", rows: vec![info("Keys", "Kept on this Brick only")] },
             ]
         }
         "General" => {
@@ -867,6 +903,13 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 }
             }
         }
+        "world" => {
+            if let Some(z) = ZONES.get(i) {
+                app.cfg.world = z.0.to_string();
+                app.cfg.save();
+                app.toast(&format!("World Clock: {}", z.1));
+            }
+        }
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);
             app.cfg.save();
@@ -1123,15 +1166,38 @@ pub fn hat(app: &mut App, dx: i32, dy: i32) {
         if dy != 0 {
             ui.cat = (ui.cat as i32 + dy).clamp(0, CATS.len() as i32 - 1) as usize;
         }
-        if dx > 0 && !ctl.is_empty() {
+        if dy != 0 {
+            ui.more = 0;
+        }
+        // into the page (a page with nothing to change can still be scrolled)
+        let (ch, vh) = content_height(&groups);
+        if dx > 0 && (!ctl.is_empty() || ch > vh) {
             ui.right = true;
             ui.row = 0;
+            ui.more = 0;
         }
         if dx < 0 {
             return; // ← off the sidebar: back to Home
         }
     } else {
-        if dy != 0 {
+        // past the last control, down keeps scrolling the page (up comes back first)
+        let last = ui.row + 1 >= ctl.len();
+        let (ch, vh) = content_height(&groups);
+        // how far the page sits scrolled for the focused row (as `draw` places it), and the rest
+        let fy = ctl.get(ui.row).map(|&(gi, ri)| {
+            let mut y = 52.0;
+            for gr in &groups[..gi] {
+                y += if gr.title.is_empty() { 0.0 } else { 32.0 } + gr.rows.len() as f32 * 64.0 + 22.0;
+            }
+            y + if groups[gi].title.is_empty() { 0.0 } else { 32.0 } + ri as f32 * 64.0
+        });
+        let base = fy.map(|y| (y - vh * 0.45).max(0.0)).unwrap_or(0.0);
+        let max_more = ((ch - vh - base).max(0.0) / 64.0).ceil() as usize;
+        if dy > 0 && last {
+            ui.more = (ui.more + 1).min(max_more);
+        } else if dy < 0 && ui.more > 0 {
+            ui.more -= 1;
+        } else if dy != 0 && !ctl.is_empty() {
             ui.row = (ui.row as i32 + dy).clamp(0, ctl.len() as i32 - 1) as usize;
         }
         if dx != 0 {
@@ -1340,12 +1406,13 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     }
     let content_h = y;
     let view_h = pbot - ptop;
+    let more = app.set.as_ref().map(|u| u.more).unwrap_or(0) as f32 * rh;
     let scroll = match focus {
         Some((gi, ri)) => {
             let fy = pos[gi].0 + ri as f32 * rh;
-            (fy - view_h * 0.45).clamp(0.0, (content_h - view_h).max(0.0))
+            ((fy - view_h * 0.45).max(0.0) + more).clamp(0.0, (content_h - view_h).max(0.0))
         }
-        None => 0.0,
+        None => more.clamp(0.0, (content_h - view_h).max(0.0)),
     };
     let oy = ptop - scroll;
     // scrolled up: what has left the top is not drawn (it would cover the status bar)
@@ -1422,7 +1489,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                     g.text(F::Med, 23.0, &t, rx, cy + 8.0, 0x99ffffff, Align::Right);
                 }
                 Ctl::Button(v) => {
-                    let col = if v == "Connected" { GREEN } else if on { accent } else { 0x99ffffff };
+                    // a good result is green; a failed test is shown in the accent colour even unfocused
+                    let failed = (r.key == "nd-test" || r.key == "cl-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…";
+                    let col = if v.starts_with("Connected") { GREEN } else if on || failed { accent } else { 0x99ffffff };
                     let v = g.fit(F::Semi, 23.0, v, pw * 0.5);
                     g.text(F::Semi, 23.0, &v, rx - 26.0, cy + 8.0, col, Align::Right);
                     g.chevron(rx - 6.0, cy, 0x66ffffff);

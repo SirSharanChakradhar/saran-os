@@ -33,6 +33,25 @@ fn note(m: &str) {
     }
 }
 
+/// Charge cycles, counted by Saran (the battery chip doesn't report them): every rise in the
+/// battery level adds up, and each 100% of charge added is one cycle, as phones count.
+/// Kept in /usr/saranpod/data/battery-cycles as "since=<unix time>\npercent=<total added>\nlast=<level>".
+fn count_cycles(level: i32) {
+    const F: &str = "/usr/saranpod/data/battery-cycles";
+    let t = fs::read_to_string(F).unwrap_or_default();
+    let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).and_then(|v| v.trim().parse::<i64>().ok());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let since = get("since").unwrap_or(now);
+    let mut total = get("percent").unwrap_or(0);
+    let last = get("last").unwrap_or(level as i64);
+    if level as i64 > last {
+        total += level as i64 - last;
+    }
+    if get("last") != Some(level as i64) || get("since").is_none() {
+        put(F, &format!("since={since}\npercent={total}\nlast={level}\n"));
+    }
+}
+
 /// The program that ran this command (its parent), for the log.
 fn caller() -> String {
     let pp = std::os::unix::process::parent_id();
@@ -525,6 +544,9 @@ fn daemon() {
             }
             let pct = fs::read_to_string("/sys/class/power_supply/axp2202-battery/capacity").ok().and_then(|t| t.trim().parse::<i32>().ok());
             let chg = get("/sys/class/power_supply/axp2202-usb/online") == "1";
+            if let Some(p) = pct {
+                count_cycles(p);
+            }
             match pct {
                 Some(p) if p <= 3 && !chg => {
                     low_reads += 1;
