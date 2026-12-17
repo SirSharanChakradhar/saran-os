@@ -8,6 +8,7 @@ mod logs;
 mod settings;
 mod panchang;
 mod stock;
+mod store;
 mod tasks;
 mod wallpick;
 
@@ -387,7 +388,10 @@ const HIDDEN: [&str; 17] = [
 ];
 
 /// Paks whose name is the same as a Saran app: shown under their own name instead.
-fn display_name_of(pak: &str) -> String {
+pub fn display_name_of(pak: &str) -> String {
+    if let Some(id) = pak.strip_prefix('@') {
+        return store_manifest(id).and_then(|m| m["name"].as_str().map(String::from)).unwrap_or_else(|| id.to_string());
+    }
     match pak {
         "Files" => "NextCommander".into(),
         "Music Player" => "NextUI Music Player".into(),
@@ -399,6 +403,17 @@ fn display_name_of(pak: &str) -> String {
 const APPS_DIR: &str = "/mnt/UDISK/Apps";
 /// Apps the user adds (copied there, or from the Pak Store): on the SD card.
 const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
+
+/// Apps from the Saran Store: <id>.app folders, each with app.json, launch.sh and icon.png.
+pub const STORE_APPS: &str = "/mnt/SDCARD/Saran/Apps";
+
+/// A Store app's app.json.
+pub fn store_manifest(id: &str) -> Option<serde_json::Value> {
+    if id.is_empty() || id.contains('/') || id.contains("..") {
+        return None;
+    }
+    std::fs::read_to_string(format!("{STORE_APPS}/{id}.app/app.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
+}
 
 /// An app's launch.sh wherever the app is now: internal memory (Saran's own) or the card
 /// (apps you add). Saved pins and recents may name the other place: apps moved in 2026-12.
@@ -424,6 +439,19 @@ fn apps() -> Vec<(String, String)> {
                 continue;
             }
             v.push((display_name_of(&name), e.path().join("launch.sh").to_string_lossy().into_owned()));
+        }
+    }
+    // apps from the Saran Store
+    if let Ok(rd) = std::fs::read_dir(STORE_APPS) {
+        for e in rd.flatten() {
+            let f = e.file_name().to_string_lossy().into_owned();
+            let Some(id) = f.strip_suffix(".app") else { continue };
+            if !e.path().join("launch.sh").exists() {
+                continue;
+            }
+            if let Some(m) = store_manifest(id) {
+                v.push((m["name"].as_str().unwrap_or(id).to_string(), e.path().join("launch.sh").to_string_lossy().into_owned()));
+            }
         }
     }
     v.sort_by_key(|a| a.0.to_lowercase());
@@ -477,9 +505,14 @@ pub fn set_hidden_apps(v: &[String]) {
 
 /// Delete an app for good: its folder on the SD card, and its copy on internal storage
 /// when the SD folder is a bind mount of it (apps moved to /mnt/UDISK/Apps).
-fn delete_app(launch: &str) -> bool {
+pub fn delete_app(launch: &str) -> bool {
     let Some(dir) = std::path::Path::new(launch).parent() else { return false };
     let Some(pak) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
+    // a Store app: just its folder
+    if pak.ends_with(".app") && dir.parent() == Some(std::path::Path::new(STORE_APPS)) {
+        let _ = std::fs::remove_dir_all(dir);
+        return !dir.exists();
+    }
     if !pak.ends_with(".pak") || !(dir.starts_with(APPS_DIR) || dir.starts_with(CARD_APPS)) {
         return false; // only app folders, never anything else
     }
@@ -503,7 +536,10 @@ fn library() -> Vec<(String, Vec<AppEntry>)> {
     out[0].1.extend(systems().into_iter().map(|(f, _)| (console_name(&f), format!("sys:{f}"))));
     let mut other = vec![];
     for a in all {
-        match CATS.iter().position(|(_, names)| names.contains(&a.0.as_str())) {
+        // a Store app says its own category
+        let store_cat = pak_name(&a.1).strip_prefix('@').and_then(store_manifest).and_then(|m| m["category"].as_str().map(String::from));
+        let by_cat = store_cat.and_then(|c| CATS.iter().position(|(n, _)| *n == c));
+        match by_cat.or_else(|| CATS.iter().position(|(_, names)| names.contains(&a.0.as_str()))) {
             Some(i) => out[i].1.push(a),
             None => other.push(a),
         }
@@ -762,14 +798,21 @@ pub fn pak_launch(name: &str) -> Option<String> {
 }
 
 /// The pak folder name ("Files") from its launch.sh path, for icons: the shown name can differ.
-fn pak_name(launch: &str) -> String {
+pub fn pak_name(launch: &str) -> String {
     let dir = std::path::Path::new(launch).parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    // a Store app: "@<id>"
+    if let Some(id) = dir.strip_suffix(".app") {
+        return format!("@{id}");
+    }
     dir.strip_suffix(".pak").map(String::from).unwrap_or(dir)
 }
 
 /// App icon: res/icons/app/<name>.png, then res/app-icons.txt, then an exact Cuscon name,
 /// then the pak's own icon, then a Cuscon word match.
 fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
+    if let Some(id) = name.strip_prefix('@') {
+        return app.theme.file(&format!("{STORE_APPS}/{id}.app/icon.png"), 144).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
+    }
     let pack = |app: &mut App, fuzzy: bool| cuscon_match(name, fuzzy).and_then(|n| app.theme.file(&format!("res/cuscon/{n}.png"), 144));
     cus(app, "app", name)
         .or_else(|| listed_icon(name).and_then(|f| app.theme.file(&f, 144)))
@@ -850,7 +893,8 @@ impl App {
         self.cfg.save();
         // through saranpod-paks: the pak's menus and messages are drawn in Saran's style
         let sh = format!("'{}'", launch_sh.replace('\'', "'\\''"));
-        let run = if std::path::Path::new(PAKS).exists() { format!("{PAKS} run ") } else { String::new() };
+        let store_app = launch_sh.starts_with(STORE_APPS);
+        let run = if std::path::Path::new(PAKS).exists() && !store_app { format!("{PAKS} run ") } else { String::new() };
         // a music or video app: first stop music apps left playing in the background
         // (Boombrick, UIPod…), or two songs play at once
         let media = CATS[1].1.contains(&display_name_of(&pak_name(launch_sh)).as_str());
@@ -1290,7 +1334,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         if let Some(&(x, y, _, _)) = icons.get(app.dock_sel) {
             let label = match app.dock.get(app.dock_sel) {
                 Some(&i) => DOCK[i].0.to_string(),
-                None => pins.get(app.dock_sel - app.dock.len()).map(|p| pak_name(p)).unwrap_or_default(),
+                None => pins.get(app.dock_sel - app.dock.len()).map(|p| display_name_of(&pak_name(p))).unwrap_or_default(),
             };
             let label = label.as_str();
             let cx = x + isz / 2.0;
@@ -2724,6 +2768,14 @@ fn main() {
                         if app.apps.want_settings {
                             app.apps.want_settings = false;
                             app.set = Some(settings::SetUi::at("Apps"));
+                        }
+                        // the Store installed or removed an app, or opens one
+                        if std::mem::take(&mut app.apps.stock.store.changed) {
+                            app.theme.forget();
+                        }
+                        if let Some(l) = app.apps.stock.store.launch.take() {
+                            app.apps.open = None;
+                            app.launch_pak(&l);
                         }
                         continue;
                     }

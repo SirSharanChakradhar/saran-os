@@ -668,7 +668,7 @@ dependencies = [
  "ed25519",
  "rand_core 0.10.1",
  "serde",
- "sha2",
+ "sha2 0.11.3",
  "signature 3.0.0",
  "subtle",
  "zeroize",
@@ -1550,7 +1550,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1564,7 +1564,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1578,7 +1578,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1594,7 +1594,7 @@ dependencies = [
  "futures",
  "log",
  "rand 0.10.5",
- "sha2",
+ "sha2 0.11.3",
  "thiserror",
  "tokio",
  "windows",
@@ -1972,7 +1972,7 @@ dependencies = [
  "pkcs1 0.8.0",
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
- "sha2",
+ "sha2 0.11.3",
  "signature 3.0.0",
  "spki 0.8.1",
  "zeroize",
@@ -2020,7 +2020,7 @@ dependencies = [
  "russh-util",
  "sec1",
  "sha1 0.11.0",
- "sha2",
+ "sha2 0.11.3",
  "signature 3.0.0",
  "spki 0.8.1",
  "ssh-encoding",
@@ -2140,6 +2140,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "saran-apps"
+version = "0.1.0"
+dependencies = [
+ "saranpod-ui",
+ "serde_json",
+ "tiny-skia",
+ "ureq",
+]
+
+[[package]]
 name = "saranpod-hw"
 version = "0.1.0"
 dependencies = [
@@ -2193,6 +2203,7 @@ dependencies = [
  "sdl2",
  "serde_json",
  "sha1 0.10.7",
+ "sha2 0.10.9",
  "tiny-skia",
  "ureq",
 ]
@@ -2219,8 +2230,11 @@ dependencies = [
 name = "saranpod-tools"
 version = "0.1.0"
 dependencies = [
+ "fontdue",
  "image",
  "serde_json",
+ "sha2 0.10.9",
+ "tiny-skia",
  "tiny_http",
  "ureq",
 ]
@@ -2382,6 +2396,17 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -2559,7 +2584,7 @@ dependencies = [
  "rsa 0.10.0",
  "sec1",
  "sha1 0.11.0",
- "sha2",
+ "sha2 0.11.3",
  "signature 3.0.0",
  "ssh-cipher",
  "ssh-encoding",

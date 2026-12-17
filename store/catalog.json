@@ -1,0 +1,29 @@
+{
+  "apps": [
+    {
+      "category": "Developer",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/main/store/icons/github.png",
+      "id": "github",
+      "name": "GitHub",
+      "sha256": "22dcf07e4ba889a350ba1daa53668014e6443efdd0382bc90264510d5057b042",
+      "size": 1573599,
+      "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
+      "category": "Reading",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/main/store/icons/hn.png",
+      "id": "hn",
+      "name": "Hacker News",
+      "sha256": "8e2e7a109de690998713f5fc0b05e660c355eafa3eacf6044d0b4efc25b26a8d",
+      "size": 1528996,
+      "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.0.tar.gz",
+      "version": "1.0.0"
+    }
+  ],
+  "store": 1
+}

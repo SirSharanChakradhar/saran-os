@@ -13,8 +13,15 @@ path = "src/cuscon.rs"
 image = { workspace = true, features = ["png", "webp"] }
 serde_json = { workspace = true }
 tiny_http = "0.12"
+tiny-skia = { workspace = true }
+fontdue = { workspace = true }
+sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["json"] }
 
 [[bin]]
 name = "saranpod-bridge"
 path = "src/bridge.rs"
+
+[[bin]]
+name = "mkstore"
+path = "src/mkstore.rs"

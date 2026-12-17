@@ -22,7 +22,7 @@ fn green() -> u32 {
 pub const CFG: &str = "/usr/saranpod/data/apps.cfg";
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 14] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files"];
+pub const APPS: [&str; 15] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)

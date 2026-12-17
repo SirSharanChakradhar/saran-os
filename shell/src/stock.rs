@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 9] = [
+pub const STOCK: [(&str, &str, &str); 10] = [
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
     ("weather", "Weather", "weather_google"),
@@ -19,6 +19,7 @@ pub const STOCK: [(&str, &str, &str); 9] = [
     ("calapp", "Calendar", "calendar"),
     ("batteryapp", "Battery", "accubattery"),
     ("files", "Files", "files"),
+    ("storeapp", "Store", "galaxy_store"),
 ];
 
 pub fn is_stock(key: &str) -> bool {
@@ -68,6 +69,7 @@ pub struct Weather {
 }
 
 pub struct Stock {
+    pub store: crate::store::Store,
     cal: Cal,
     files: Files,
     pub notes: Notes,
@@ -89,6 +91,7 @@ impl Stock {
         let (tx, rx) = channel();
         let (ntx, nrx) = channel();
         Stock {
+            store: crate::store::Store::default(),
             cal: Cal::default(),
             files: Files::default(),
             notes: Notes::default(),
@@ -101,7 +104,7 @@ impl Stock {
     /// Called every pass: weather results, the timer going off, and a redraw while a clock runs.
     /// Returns (redraw, open this app).
     pub fn poll(&mut self, open: Option<&str>) -> (bool, Option<&'static str>) {
-        let mut redraw = false;
+        let mut redraw = self.store.poll() && open == Some("storeapp");
         while let Ok(w) = self.rx.try_recv() {
             self.weather = w;
             redraw = true;
@@ -180,6 +183,9 @@ impl Stock {
         if key == "calapp" {
             self.cal = Cal::default();
         }
+        if key == "storeapp" {
+            self.store.open();
+        }
         if key == "files" && self.files.dir.is_none() {
             self.files = Files::default();
         }
@@ -220,6 +226,7 @@ impl Stock {
             "panchang" | "batteryapp" => matches!(b, B_B | B_MENU),
             "calapp" => self.cal_button(b),
             "files" => self.files_button(b),
+            "storeapp" => self.store.button(b),
             "weather" => match b {
                 B_B | B_MENU => true,
                 B_A | B_X | B_Y => {
@@ -244,6 +251,7 @@ impl Stock {
                 c.pick = true;
             }
             "files" => self.files_hat(dy),
+            "storeapp" => self.store.hat(dy),
             "torch" => {
                 let t = &mut self.torch;
                 t.level = (t.level - dy).clamp(1, 10);
@@ -297,6 +305,7 @@ impl Stock {
                 (left, right)
             }
             "calc" => (vec![("X", "Clear"), ("Y", "=")], vec![("B", "Delete"), ("A", "Press")]),
+            "storeapp" => self.store.hints(),
             "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
             "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
             "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
@@ -323,6 +332,7 @@ impl Stock {
             "calapp" => self.draw_calendar(g),
             "batteryapp" => self.draw_battery(g),
             "files" => self.draw_files(g),
+            "storeapp" => self.store.draw(g),
             "torch" => {
                 self.draw_torch(g);
                 return; // a plain lit screen: no status bar

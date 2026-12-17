@@ -519,7 +519,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             },
             ];
             if !hidden.is_empty() {
-                let rows = hidden.iter().map(|h| row(log_key(&format!("hid:{h}")), crate::pak_name(h), Ctl::Button("Show".into()))).collect();
+                let rows = hidden.iter().map(|h| row(log_key(&format!("hid:{h}")), crate::display_name_of(&crate::pak_name(h)), Ctl::Button("Show".into()))).collect();
                 groups.push(Group { title: "Hidden apps · A shows it again", rows });
             }
             groups
@@ -1157,7 +1157,7 @@ pub fn button(app: &mut App, b: u8) {
                 let mut h = crate::hidden_apps();
                 h.retain(|x| x != launch);
                 crate::set_hidden_apps(&h);
-                app.toast(&format!("{} is back in the App Library", crate::pak_name(launch)));
+                app.toast(&format!("{} is back in the App Library", crate::display_name_of(&crate::pak_name(launch))));
                 if ui.row > 0 {
                     ui.row -= 1;
                 }

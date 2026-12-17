@@ -1,0 +1,10 @@
+{
+  "id": "hn",
+  "name": "Hacker News",
+  "version": "1.0.0",
+  "category": "Reading",
+  "developer": "Saran",
+  "exec": "saran-hn",
+  "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
+  "icon": { "from": "#ff8a3d", "to": "#e0420f", "text": "HN" }
+}
