@@ -382,6 +382,9 @@ fn main() {
     service::ensure_running();
     let sys = saranpod_ui::sys::Sys::new();
     let theme = saranpod_ui::theme::Theme::load(false);
+    // the clock follows Settings › Display › 12-hour time, like Home
+    let tcfg = std::fs::read_to_string("/usr/saranpod/data/theme.cfg").unwrap_or_default();
+    saranpod_ui::set_12h(tcfg.lines().any(|l| l.trim() == "clock12=1"));
 
     let sdl = sdl2::init().expect("sdl");
     let video = sdl.video().expect("video");

@@ -352,10 +352,20 @@ impl Stock {
     fn cities() -> Vec<String> {
         let t = std::fs::read_to_string(crate::apps::CFG).unwrap_or_default();
         let v = t.lines().find_map(|l| l.strip_prefix("clocks=")).unwrap_or("Asia/Kolkata,Europe/London,America/New_York");
-        v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+        // the zone the Brick is in is already the first row ("Today, here"): not twice
+        let here = crate::settings::zone_now();
+        v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && *s != here).collect()
     }
 
     fn save_cities(v: &[String]) {
+        // keep a saved city that is hidden only because the Brick is in its zone now
+        let t = std::fs::read_to_string(crate::apps::CFG).unwrap_or_default();
+        let here = crate::settings::zone_now();
+        let had_here = t.lines().find_map(|l| l.strip_prefix("clocks=")).is_some_and(|c| c.split(',').any(|z| z.trim() == here));
+        let mut v = v.to_vec();
+        if had_here && !v.contains(&here) {
+            v.push(here);
+        }
         crate::settings::cfg_set(crate::apps::CFG, "clocks", &v.join(","));
     }
 
