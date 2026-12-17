@@ -243,7 +243,7 @@ pub fn run<S: Source>(src: S) {
                 wd::header(&mut ui.g, src.name(), "", false, accent, None, None);
                 draw_tabs(&mut ui, &tabs, tab, accent);
                 wd::list(&mut ui.g, accent, &rows, &mut states[tab], wd::card_rect(), &empty);
-                if matches!(&lists[tab], Some(Err(_))) {
+                if matches!(&lists[tab], Some(Err(e)) if short_err(e) == "Can't reach the internet") {
                     wd::no_wifi(&mut ui.g, "No connection");
                 }
                 ui.hints(&[("B".into(), "Close".into()), ("L1 R1".into(), "Tabs".into())], &[("Y".into(), "Refresh".into()), ("A".into(), "Read".into())]);

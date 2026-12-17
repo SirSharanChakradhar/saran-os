@@ -1,0 +1,15 @@
+{
+  "id": "reddit",
+  "name": "Reddit",
+  "version": "1.0.0",
+  "category": "Reading",
+  "developer": "Saran",
+  "exec": "saran-reddit",
+  "summary": "Hot posts from r/linux, r/programming, r/rust, r/technology, r/SBCGaming and more, with each post's text and top comments. Needs a free Reddit app ID (see the Store page on GitHub).",
+  "icon": {
+    "from": "#ff6a2b",
+    "to": "#d93a00",
+    "text": "r/"
+  },
+  "draft": true
+}

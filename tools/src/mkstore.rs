@@ -112,6 +112,11 @@ fn main() {
     for id in ids {
         let man: Value = serde_json::from_str(&std::fs::read_to_string(format!("store/apps/{id}/app.json")).unwrap()).unwrap();
         assert_eq!(man["id"].as_str(), Some(id.as_str()), "app.json id must match its folder");
+        // a draft (not tested yet) stays out of the Store
+        if man["draft"].as_bool() == Some(true) {
+            println!("{id}: draft, left out");
+            continue;
+        }
         let ver = man["version"].as_str().unwrap();
         let exec = man["exec"].as_str().unwrap();
         let png = icon(&man["icon"], &font);
@@ -123,13 +128,14 @@ fn main() {
         std::fs::create_dir_all(&dir).unwrap();
         let mut m = man.clone();
         m.as_object_mut().unwrap().remove("icon");
+        m.as_object_mut().unwrap().remove("draft");
         std::fs::write(dir.join("app.json"), serde_json::to_string_pretty(&m).unwrap()).unwrap();
         std::fs::write(dir.join("launch.sh"), format!("#!/bin/sh\n# {} for Saran\ncd \"$(dirname \"$0\")\"\nexec ./{exec} \"$@\"\n", man["name"].as_str().unwrap())).unwrap();
         save(&png, &dir.join("icon.png").to_string_lossy());
         std::fs::copy(format!("{rel}/{exec}"), dir.join(exec)).expect("program not built");
         let arc = out.join(format!("{id}-{ver}.tar.gz"));
         let st = std::process::Command::new("tar")
-            .args(["--owner=0", "--group=0", "--numeric-owner", "--mode=u+rwX,go+rX", "--sort=name", "-czf"])
+            .args(["--owner=0", "--group=0", "--numeric-owner", "--mode=u+rwX,go+rX", "--sort=name", "--mtime=@0", "-czf"])
             .arg(&arc)
             .arg("-C")
             .arg(&stage)
