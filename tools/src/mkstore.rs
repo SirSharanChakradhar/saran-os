@@ -119,6 +119,24 @@ fn main() {
         }
         let ver = man["version"].as_str().unwrap();
         let exec = man["exec"].as_str().unwrap();
+        // the rules every app follows (see apps/README.md)
+        const CATS: [&str; 7] = ["Games", "Music & Media", "Reading", "Create", "Utilities", "Connect", "Developer"];
+        let problems: Vec<String> = [
+            (!id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')).then(|| "id: lowercase letters, digits and - only".to_string()),
+            (ver.split('.').count() != 3 || !ver.split('.').all(|p| p.parse::<u32>().is_ok())).then(|| format!("version {ver}: use 1.2.3")),
+            (!CATS.contains(&man["category"].as_str().unwrap_or(""))).then(|| format!("category: one of {}", CATS.join(", "))),
+            man["name"].as_str().filter(|n| !n.is_empty() && n.chars().count() <= 20).is_none().then(|| "name: 1 to 20 characters".to_string()),
+            man["summary"].as_str().filter(|s| s.len() >= 20 && s.len() <= 240).is_none().then(|| "summary: 20 to 240 characters".to_string()),
+            man["icon"]["text"].as_str().is_none().then(|| "icon: needs from, to and text".to_string()),
+            (!Path::new(&format!("{rel}/{exec}")).exists()).then(|| format!("{rel}/{exec} isn't built")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !problems.is_empty() {
+            eprintln!("store/apps/{id}/app.json:\n  {}", problems.join("\n  "));
+            std::process::exit(1);
+        }
         let png = icon(&man["icon"], &font);
         save(&png, &format!("store/icons/{id}.png"));
         // the app folder

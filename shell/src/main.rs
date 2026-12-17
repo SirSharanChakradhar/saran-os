@@ -2526,11 +2526,16 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
 /// Test hook: button presses written to /tmp/saranpod_cmd (one per line: a b x y l1 r1
 /// start select menu up down left right) are fed in as if pressed. /tmp is RAM only.
 const TEST_PAD: u32 = 0x7e57;
+static TEST_OPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn test_input() -> Vec<Event> {
     use sdl2::joystick::HatState;
     let Ok(t) = std::fs::read_to_string("/tmp/saranpod_cmd") else { return vec![] };
     let _ = std::fs::remove_file("/tmp/saranpod_cmd");
+    // "open:<app>" opens one of Saran's apps directly (tests)
+    if let Some(k) = t.split_whitespace().find_map(|w| w.strip_prefix("open:")) {
+        *TEST_OPEN.lock().unwrap() = Some(k.to_string());
+    }
     // which = TEST_PAD marks these as test presses: they can never answer Claude's questions
     let btn = |b: u8| Event::JoyButtonDown { timestamp: 0, which: TEST_PAD, button_idx: b };
     let hat = |h: HatState| Event::JoyHatMotion { timestamp: 0, which: 0, hat_idx: 0, state: h };
@@ -2702,6 +2707,11 @@ fn main() {
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
+        if let Some(k) = TEST_OPEN.lock().unwrap().take() {
+            app.apps.open(&k);
+            app.last_input = Instant::now();
+            dirty = true;
+        }
         for e in evs {
             if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
                 log(&format!("event: {:?}", e).chars().take(120).collect::<String>());

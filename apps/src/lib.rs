@@ -30,11 +30,41 @@ pub enum Para {
     Head(String),
 }
 
+/// What a list-and-pages app supplies. Each call runs on a worker thread, so it may fetch
+/// from the network or read files; the screen never waits for it.
 pub trait Source: Send + Sync + 'static {
+    /// The app's name, the big title.
     fn name(&self) -> &str;
+    /// The tabs (L1/R1). One tab is fine.
     fn tabs(&self) -> Vec<String>;
+    /// The items of a tab. An Err is shown in the list ("Can't reach the internet"…).
     fn list(&self, tab: usize) -> Result<Vec<Item>, String>;
+    /// The page for one item (A).
     fn page(&self, item: &Item) -> Result<Vec<Para>, String>;
+    /// The word on the A hint in the list: "Read", "Details", "Open"…
+    fn open_label(&self) -> &str {
+        "Read"
+    }
+}
+
+/// Where an app keeps its settings and saved data: /mnt/SDCARD/Saran/Data/<file>.
+/// (Not the app's own folder: an update replaces that.)
+pub fn data_path(file: &str) -> String {
+    let _ = std::fs::create_dir_all(DATA_DIR);
+    format!("{DATA_DIR}/{file}")
+}
+
+pub const DATA_DIR: &str = "/mnt/SDCARD/Saran/Data";
+
+/// A `key=value` setting from /mnt/SDCARD/Saran/Data/<file> (lines starting with # are notes).
+pub fn setting(file: &str, key: &str) -> Option<String> {
+    std::fs::read_to_string(format!("{DATA_DIR}/{file}"))
+        .ok()?
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 enum Job {
@@ -248,7 +278,7 @@ pub fn run<S: Source>(src: S) {
                 if matches!(&lists[tab], Some(Err(e)) if short_err(e) == "Can't reach the internet") {
                     wd::no_wifi(&mut ui.g, "No connection");
                 }
-                ui.hints(&[("B".into(), "Close".into()), ("L1 R1".into(), "Tabs".into())], &[("Y".into(), "Refresh".into()), ("A".into(), "Read".into())]);
+                ui.hints(&[("B".into(), "Close".into()), ("L1 R1".into(), "Tabs".into())], &[("Y".into(), "Refresh".into()), ("A".into(), src.open_label().into())]);
             }
         }
         ui.present();

@@ -1,0 +1,98 @@
+# Making a Saran app
+
+Saran apps are small Rust programs that share Saran's look: glass cards, the status bar,
+button hints and the same buttons everywhere. You write what is new; the kit draws the rest.
+An app goes from idea to the Store in four steps.
+
+## 1. Pick a starting point
+
+| Your app is… | Copy | You write |
+|---|---|---|
+| A list of things you can open (news, repos, networks, results) | `examples/template_list.rs` | four functions: name, tabs, list, page |
+| Its own screen (a game, a tool, a dashboard) | `examples/template_screen.rs` | the drawing and the buttons |
+
+Copy it to `src/bin/saran-<id>.rs`. The `id` is short, lowercase, and the same everywhere
+(`saran-news.rs`, `store/apps/news/`, `news.app`).
+
+Real apps to read: `saran-hn.rs` (about 100 lines), `saran-lobsters.rs`, `saran-news.rs`,
+`saran-wifi.rs`, and `saran-browser.rs` (its own screen).
+
+## 2. Follow Saran's style
+
+**Buttons mean the same thing in every app:**
+
+| Button | Does |
+|---|---|
+| A | open, choose, the main action |
+| B | back; on the first screen, close the app |
+| X | a second action (remove, reset, links) |
+| Y | refresh, or bookmark |
+| L1 / R1 | tabs, or a page up / down |
+| START | settings, or typing (an address, a search) |
+| MENU | close the app from anywhere |
+
+**Looks:** use the kit, not your own colours. `ui.backdrop` draws the wallpaper and status
+bar, `ui.title` the big title, `ui.g.glass` a card, `wd::list` a list, `ui.hints` the
+button pills, and `ui.accent` is the colour the user chose. Text is white (`wd::FG`) or grey
+(`wd::DIM`). The fonts have no symbol glyphs such as ★ or ↑: write words.
+
+**Behaviour:**
+- Never make the screen wait. Network and file work go on a thread (the list kit does this
+  for you).
+- Draw only when something changed: it saves battery.
+- Settings and saved data go in `/mnt/SDCARD/Saran/Data/<id>.cfg` (`saran_apps::setting`
+  reads it). Never inside the app's own folder: an update replaces it.
+- Say what went wrong in plain words ("Can't reach the internet", "Wi-Fi is off"), and say
+  how to fix it when you can.
+- Ask services for data the way they allow. Use an open API, or the user's own key. Don't
+  disguise the app as a desktop browser to get round a block.
+- Read-only by default. Nothing that attacks other people's networks or devices.
+
+## 3. Try it on the Brick
+
+```sh
+export PATH=$HOME/.local/share/uv/tools/cargo-zigbuild/bin:$PATH
+RUSTFLAGS="-L $PWD/build/linklib" cargo zigbuild --release \
+    --target aarch64-unknown-linux-gnu.2.28 -p saran-apps --bin saran-<id>
+```
+
+Copy `target/aarch64-unknown-linux-gnu/release/saran-<id>` into
+`/mnt/SDCARD/Saran/Apps/<id>.app/` on the Brick, with a `launch.sh` and an `app.json`
+(the next step makes both). It shows up in the App Library at once.
+
+## 4. Put it in the Store
+
+1. Add `store/apps/<id>/app.json`:
+
+   ```json
+   {
+     "id": "news",
+     "name": "News",
+     "version": "1.0.0",
+     "category": "Reading",
+     "developer": "Your name",
+     "exec": "saran-news",
+     "summary": "One or two sentences: what it does and anything it needs.",
+     "icon": { "from": "#5b6b80", "to": "#1f2833", "text": "N" }
+   }
+   ```
+
+   `category` is one of Games, Music & Media, Reading, Create, Utilities, Connect,
+   Developer. The icon is drawn for you: a gradient from `from` to `to`, with `text`
+   (one to three characters) in the middle. Add `"draft": true` to keep an app out of the
+   Store while it isn't tested yet.
+
+2. Run `cargo run -p saranpod-tools --bin mkstore`. It checks the manifest, draws the icon,
+   packs `target/store/<id>-<version>.tar.gz` and rewrites `store/catalog.json`.
+
+3. Upload the archive to the `store` release and commit `store/`:
+
+   ```sh
+   gh release upload store target/store/<id>-<version>.tar.gz --clobber
+   ```
+
+## Updating an app
+
+Raise `version` in its app.json (1.0.0 → 1.0.1 for a fix, 1.1.0 for something new), then
+run steps 2 and 3. The Store shows **Update** to everyone who has the old version. Settings
+in `Saran/Data` are kept.

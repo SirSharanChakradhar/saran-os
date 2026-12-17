@@ -342,7 +342,7 @@ fn main() {
                                 }
                             }
                             let mut st = ListState::new();
-                            st.sel = first;
+                            st.sel = if v.scroll < 40.0 { 0 } else { first };
                             screen = Screen::Links(st);
                         }
                         K::Y => {

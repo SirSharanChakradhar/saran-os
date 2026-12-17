@@ -1,0 +1,10 @@
+{
+  "id": "lobsters",
+  "name": "Lobsters",
+  "version": "1.0.0",
+  "category": "Reading",
+  "developer": "Saran",
+  "exec": "saran-lobsters",
+  "summary": "Lobsters, the computing community: hottest and newest stories, and Rust, Linux, programming and security tags, with each story's comments. No account needed.",
+  "icon": { "from": "#c2443b", "to": "#7d1f18", "text": "L" }
+}

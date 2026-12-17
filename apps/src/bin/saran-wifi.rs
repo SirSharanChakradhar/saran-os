@@ -122,6 +122,9 @@ impl Source for Scanner {
     fn name(&self) -> &str {
         "Wi-Fi Scanner"
     }
+    fn open_label(&self) -> &str {
+        "Details"
+    }
     fn tabs(&self) -> Vec<String> {
         vec!["Networks".into(), "2.4 GHz".into(), "5 GHz".into()]
     }

@@ -1,13 +1,25 @@
 {
   "apps": [
     {
+      "category": "Reading",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/browser.png",
+      "id": "browser",
+      "name": "Browser",
+      "sha256": "a594611401a2e3e5827c764a4050c86e348a0c59e8af5508e5b8a6603cb78963",
+      "size": 1563817,
+      "summary": "A reading browser: search, open any web address and follow links. Pages are shown as clean text, without scripts or ads. Bookmark pages with Y.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/browser-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
       "category": "Developer",
       "developer": "Saran",
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/github.png",
       "id": "github",
       "name": "GitHub",
-      "sha256": "22dcf07e4ba889a350ba1daa53668014e6443efdd0382bc90264510d5057b042",
-      "size": 1573599,
+      "sha256": "0375c4328b4e64cdd5f31a12afc34290bbe94ab654b4b95cc3e837ed6994175b",
+      "size": 1573402,
       "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
       "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.0.tar.gz",
       "version": "1.0.0"
@@ -18,10 +30,46 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/hn.png",
       "id": "hn",
       "name": "Hacker News",
-      "sha256": "8e2e7a109de690998713f5fc0b05e660c355eafa3eacf6044d0b4efc25b26a8d",
-      "size": 1528996,
+      "sha256": "273409fd14a2bb98a9935db418748b9d4670a03717abe3070ced92505214f958",
+      "size": 1529079,
       "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
       "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
+      "category": "Reading",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/lobsters.png",
+      "id": "lobsters",
+      "name": "Lobsters",
+      "sha256": "03dc62c0d9c381ce2967c4a28ef4098cca79d0d85b0df253d2fd7eac2ee992e3",
+      "size": 1525696,
+      "summary": "Lobsters, the computing community: hottest and newest stories, and Rust, Linux, programming and security tags, with each story's comments. No account needed.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
+      "category": "Reading",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/news.png",
+      "id": "news",
+      "name": "News",
+      "sha256": "660687b2efb1adbf847add398936f1e7909fd86911d18c0f15920664f1fb302a",
+      "size": 1527031,
+      "summary": "Headlines from the world, India, tech, science and space, and the full article as clean text. Change the feeds in Saran/Data/news.cfg.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
+      "category": "Utilities",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/wifi.png",
+      "id": "wifi",
+      "name": "Wi-Fi Scanner",
+      "sha256": "7e6438576aacbae3ed54c00ac2a5f7dbf0df184e18c3ae8a4a0172da5a0a9b25",
+      "size": 795785,
+      "summary": "See the Wi-Fi networks around you: signal strength, channel, band and security, and which channels are crowded, to pick the best one for your router. Read-only.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/wifi-1.0.0.tar.gz",
       "version": "1.0.0"
     }
   ],
