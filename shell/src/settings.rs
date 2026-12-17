@@ -180,6 +180,38 @@ fn claude_test() {
     });
 }
 
+/// Time zones offered in General › Date & Time: (zone, shown as).
+const ZONES: [(&str, &str); 36] = [
+    ("Pacific/Honolulu", "Honolulu"), ("America/Los_Angeles", "Los Angeles"), ("America/Vancouver", "Vancouver"), ("America/Denver", "Denver"),
+    ("America/Chicago", "Chicago"), ("America/Mexico_City", "Mexico City"), ("America/New_York", "New York"), ("America/Toronto", "Toronto"),
+    ("America/Sao_Paulo", "São Paulo"), ("UTC", "UTC"), ("Europe/London", "London"), ("Europe/Lisbon", "Lisbon"), ("Europe/Paris", "Paris"),
+    ("Europe/Berlin", "Berlin"), ("Africa/Johannesburg", "Johannesburg"), ("Africa/Cairo", "Cairo"), ("Europe/Istanbul", "Istanbul"),
+    ("Africa/Nairobi", "Nairobi"), ("Europe/Moscow", "Moscow"), ("Asia/Dubai", "Dubai"), ("Asia/Karachi", "Karachi"), ("Asia/Kolkata", "India"),
+    ("Asia/Dhaka", "Dhaka"), ("Asia/Bangkok", "Bangkok"), ("Asia/Jakarta", "Jakarta"), ("Asia/Singapore", "Singapore"), ("Asia/Shanghai", "China"),
+    ("Australia/Perth", "Perth"), ("Asia/Tokyo", "Tokyo"), ("Asia/Seoul", "Seoul"), ("Australia/Darwin", "Darwin"), ("Australia/Adelaide", "Adelaide"),
+    ("Australia/Brisbane", "Brisbane"), ("Australia/Sydney", "Sydney · Melbourne"), ("Australia/Hobart", "Hobart"), ("Pacific/Auckland", "Auckland"),
+];
+
+/// The zone in use ("Australia/Brisbane").
+fn zone_now() -> String {
+    std::fs::read_link("/tmp/localtime").ok().and_then(|p| p.to_str().and_then(|s| s.split("zoneinfo/").nth(1)).map(String::from)).unwrap_or_else(|| "UTC".into())
+}
+
+/// The list for the pop-up: the zones above, plus the current one if it isn't among them.
+fn zone_list() -> Vec<(String, &'static str)> {
+    let mut v: Vec<(String, &'static str)> = ZONES.iter().map(|z| (z.0.to_string(), z.1)).collect();
+    let cur = zone_now();
+    if !v.iter().any(|z| z.0 == cur) {
+        let label: &'static str = Box::leak(cur.replace('_', " ").into_boxed_str());
+        v.insert(0, (cur, label));
+    }
+    v
+}
+
+unsafe extern "C" {
+    fn tzset();
+}
+
 /// A line from a battery file in sysfs.
 fn bat(f: &str) -> Option<i64> {
     std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).ok()?.trim().parse().ok()
@@ -530,7 +562,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             ]
         }
         "General" => {
-            let tz = std::fs::read_link("/tmp/localtime").ok().and_then(|p| p.to_str().and_then(|s| s.split("zoneinfo/").nth(1)).map(|z| z.replace('_', " "))).unwrap_or_else(|| "UTC".into());
+            let (tz, zones) = (zone_now(), zone_list());
             let now = format!("{} {}", saranpod_ui::clock(), saranpod_ui::ampm()).trim().to_string();
             let gb = |f: f64, t: f64| format!("{f:.1} GB free of {t:.0} GB");
             vec![
@@ -538,7 +570,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     title: "Date & Time",
                     rows: vec![
                         info("Time", now),
-                        info("Time zone", tz),
+                        row("tz", "Time zone", Ctl::Popup(zones.iter().position(|z| z.0 == tz).unwrap_or(0), zones.iter().map(|z| z.1).collect(), vec![])),
                         row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
                         info("Set automatically", if app.stats.ip.is_empty() { "When on Wi-Fi" } else { "On · internet time" }),
                     ],
@@ -818,6 +850,22 @@ fn choose(app: &mut App, key: &str, i: usize) {
         "datefmt" => {
             app.cfg.datefmt = i;
             app.cfg.save();
+        }
+        "tz" => {
+            if let Some((zone, label)) = zone_list().get(i).cloned() {
+                let ok = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").args(["tz", &zone]).status().is_ok_and(|s| s.success());
+                if ok {
+                    // this process: read the new zone now (others pick it up when they start)
+                    // (one thread changes it, while nothing else reads the environment)
+                    unsafe {
+                        std::env::set_var("TZ", format!(":{zone}"));
+                        tzset();
+                    }
+                    app.toast(&format!("Time zone: {label}"));
+                } else {
+                    app.toast("Couldn't change the time zone");
+                }
+            }
         }
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);

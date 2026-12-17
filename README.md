@@ -72,17 +72,23 @@ To change an icon, edit that list.
 
 ## Navidrome
 
-Create `/mnt/SDCARD/.userdata/tg5040/SaranPod/navidrome.cfg`:
+Set it up on the Brick in **Settings › Music**:
 
-```
-url=https://your.navidrome.server
-username=you
-password=your-password
-quality=original
-```
+| Setting | What it is |
+|---|---|
+| Home address | The server on your home network, e.g. `http://192.168.1.10:4533` |
+| Home Wi-Fi | The Wi-Fi name the home address is used on |
+| Internet address | The same server from outside, e.g. `https://music.example.com` |
+| Username, Password | Your Navidrome login |
+| Streaming quality | Original (lossless), MP3 320 or MP3 192 kbps |
 
-The password stays on the SD card. Requests use Subsonic's salted token auth, so the password
-itself is never sent.
+Saran Music uses the home address while the Brick is on your home Wi-Fi and the internet
+address everywhere else, and switches by itself when the Wi-Fi changes. With only one address
+set, it always uses that one. **Test connection** shows whether the server answers.
+
+The settings are kept in internal storage (`/usr/saranpod/data/navidrome.cfg`), never on the
+SD card. Requests use Subsonic's salted token auth, so the password itself is never sent.
+Songs in `/Music` on the SD card play without any server.
 
 ## Pop-up apps
 
@@ -96,16 +102,10 @@ Some widgets are small apps: press A on the tile to open them over the current s
 | Memos | Shows recent notes from a [Memos](https://usememos.com) server. X posts what's playing. |
 | TV Remote | Controls an Android TV over ADB (network debugging on). The Brick's buttons become the remote. |
 
-They read `/mnt/SDCARD/.userdata/tg5040/SaranPod/apps.cfg` (keep it private):
-
-```
-memos_url=https://memos.example.com
-memos_token=your-memos-access-token
-tv=192.168.1.50:5555
-bridge=http://your-pc.lan:8787
-bridge_key=output-of-saranpod-bridge-key
-speed_lan=http://your-server:3010/downloading   # optional
-```
+Set them up in **Settings › Accounts**: the Claude bridge address and key (with a Test
+button), the Memos address and access token, and the TV's address (`192.168.1.50:5555`).
+They are kept in internal storage (`/usr/saranpod/data/apps.cfg`). An optional home-network
+speed test address can be added there by hand: `speed_lan=http://your-server:3010/downloading`.
 
 ### Claude bridge (on your PC)
 

@@ -6,6 +6,7 @@
 //!   saranpod-sysd status
 //!   saranpod-sysd vol <0-20|+|->       saranpod-sysd bright <0-10|+|->
 //!   saranpod-sysd cpu <auto|performance|powersave>
+//!   saranpod-sysd tz <Area/City>        time zone (saved, applied at once)
 //!   saranpod-sysd wifi <on|off>        saranpod-sysd bt <on|off>
 //!   saranpod-sysd poweroff|reboot
 
@@ -785,6 +786,23 @@ fn main() {
         }
         Some("led") => led_in_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(0)), // test a light button
         Some("cpu") => cpu(a.get(1).map(|s| s.as_str()).unwrap_or("auto")),
+        // time zone, kept in the system settings (survives restarts) and applied now
+        Some("tz") => {
+            let zone = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            let file = format!("/usr/share/zoneinfo/{zone}");
+            if zone.is_empty() || zone.contains("..") || !std::path::Path::new(&file).is_file() {
+                eprintln!("unknown time zone: {zone}");
+                std::process::exit(1);
+            }
+            run("uci", &["set", &format!("system.@system[0].zonename={zone}")]);
+            run("uci", &["commit", "system"]);
+            let _ = fs::remove_file("/tmp/localtime");
+            let _ = std::os::unix::fs::symlink(&file, "/tmp/localtime");
+            let _ = fs::remove_file("/tmp/TZ");
+            run("date", &["-k"]);
+            note(&format!("time zone {zone} (asked by {})", caller()));
+            println!("time zone {zone}");
+        }
         Some("wifi") => {
             note(&format!("Wi-Fi {} (asked by {})", if on(1) { "on" } else { "off" }, caller()));
             hw::update(|s| s.wifi = on(1));
