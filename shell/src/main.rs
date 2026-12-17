@@ -103,7 +103,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-const WIDGETS: [(&str, &str); 15] = [
+const WIDGETS: [(&str, &str); 18] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -119,11 +119,17 @@ const WIDGETS: [(&str, &str); 15] = [
     ("memos", "Memos"),
     ("tv", "TV Remote"),
     ("claude", "Claude"),
+    ("weather", "Weather"),
+    ("clockapp", "Timer & Stopwatch"),
+    ("calc", "Calculator"),
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 4;
-const WLAYOUT: [(&str, usize); 15] = [
+const WLAYOUT: [(&str, usize); 18] = [
+    ("weather", 2),
+    ("clockapp", 1),
+    ("calc", 1),
     ("calendar", 2),
     ("status", 2),
     ("battery", 1),
@@ -798,6 +804,7 @@ struct App {
     standby: bool,        // the StandBy bedside screen is showing
     standby_since: Instant, // when StandBy came on (its screen-off timer)
     pub refresh: Option<Instant>, // clearing screen ghosting: a colour cycle runs since then
+    set_close: bool,      // Settings asked to close (it opened an app)
     led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting to see if the other joins it
     last_input: Instant,  // last button press, for StandBy
     now: bool,          // the theme's own Now Playing screen
@@ -2562,6 +2569,7 @@ fn main() {
         standby: false,
         standby_since: Instant::now(),
         refresh: None,
+        set_close: false,
         led_pending: None,
         last_input: Instant::now(),
         wscroll: 0,
@@ -2698,6 +2706,10 @@ fn main() {
                         if !(which == TEST_PAD && answering) {
                             app.apps.button(button_idx);
                         }
+                        if app.apps.want_settings {
+                            app.apps.want_settings = false;
+                            app.set = Some(settings::SetUi::at("Apps"));
+                        }
                         continue;
                     }
                     // Control Centre overlay
@@ -2765,6 +2777,10 @@ fn main() {
                     }
                     if app.set.is_some() {
                         settings::button(&mut app, button_idx);
+                        if app.set_close {
+                            app.set_close = false;
+                            app.set = None; // a row that opens an app
+                        }
                         continue;
                     }
                     // Widgets page
@@ -2936,6 +2952,8 @@ fn main() {
                                         if let Some(key) = app.cfg.home.get(app.pin_sel).cloned() {
                                             if apps::is_app(&key) {
                                                 app.apps.open(&key);
+                                            } else if CLOCKS.contains(&key.as_str()) {
+                                                app.apps.open("clockapp"); // a clock opens Clock
                                             } else if let Some(i) = WIDGETS.iter().position(|w| w.0 == key) {
                                                 app.widgets = Some(i); // show it on the Widgets page
                                             }
@@ -3291,7 +3309,7 @@ fn main() {
         }
         if app.apps.open.is_some() {
             let accent = app.theme.accent;
-            app.apps.draw(&mut g, accent);
+            app.apps.draw(&mut g, accent, &app.sys);
         }
         if let Some(w) = app.apps.watcher.as_ref() {
             w.draw_alert(&mut g);

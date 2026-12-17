@@ -9,7 +9,7 @@ use saranpod_ui::widgets as wd;
 use tiny_skia::Pixmap;
 
 /// (name, glyph, icon colour) — iOS Settings colours.
-const CATS: [(&str, &str, u32); 13] = [
+const CATS: [(&str, &str, u32); 14] = [
     ("Wi-Fi", "wifi", 0xff0a84ff),
     ("Bluetooth", "bluetooth", 0xff0a84ff),
     ("Sound", "speaker", 0xffff375f),
@@ -18,6 +18,7 @@ const CATS: [(&str, &str, u32); 13] = [
     ("Home Screen", "apps", 0xffff9f0a),
     ("Music", "playlist", 0xffff2d55),
     ("Battery", "bolt", 0xff30d158),
+    ("Apps", "apps", 0xffff9f0a),
     ("Accounts", "artist", 0xff5856d6),
     ("Sharing", "laptop", 0xff0a84ff),
     ("General", "gear", 0xff8e8e93),
@@ -31,7 +32,7 @@ const ND_CFG: &str = "/usr/saranpod/data/navidrome.cfg";
 const APPS_CFG: &str = "/usr/saranpod/data/apps.cfg";
 
 /// Text settings kept in config files: (row key, file, config key, shown as, secret, max length).
-const FIELDS: [(&str, &str, &str, &str, bool, usize); 10] = [
+const FIELDS: [(&str, &str, &str, &str, bool, usize); 11] = [
     ("nd-local", ND_CFG, "url_local", "Home address", false, 120),
     ("nd-wifi", ND_CFG, "home_wifi", "Home Wi-Fi", false, 32),
     ("nd-public", ND_CFG, "url_public", "Internet address", false, 120),
@@ -42,7 +43,12 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 10] = [
     ("memos-url", APPS_CFG, "memos_url", "Address", false, 120),
     ("memos-token", APPS_CFG, "memos_token", "Access token", true, 256),
     ("tv", APPS_CFG, "tv", "TV address", false, 64),
+    ("wx-place", APPS_CFG, "weather_place", "Place", false, 60),
 ];
+
+/// Weather units and Calculator decimals: (config value, shown as).
+const WX_UNITS: [(&str, &str); 2] = [("c", "Celsius (°C)"), ("f", "Fahrenheit (°F)")];
+const CALC_DEC: [(&str, &str); 4] = [("", "As needed"), ("0", "None"), ("2", "2 places"), ("4", "4 places")];
 
 /// Music streaming quality: (config value, shown as).
 const QUALITY: [(&str, &str); 3] = [("original", "Original (lossless)"), ("mp3_320", "MP3 320 kbps"), ("mp3_192", "MP3 192 kbps")];
@@ -582,6 +588,35 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 Group { title: "", rows: vec![info("SD card songs", "Play without internet")] },
             ]
         }
+        "Apps" => {
+            let cities = crate::stock::app_cfg("clocks").map(|c| c.split(',').filter(|s| !s.is_empty()).count()).unwrap_or(3);
+            let units = WX_UNITS.iter().position(|u| Some(u.0.to_string()) == crate::stock::app_cfg("weather_units")).unwrap_or(0);
+            let dec = CALC_DEC.iter().position(|u| Some(u.0.to_string()) == crate::stock::app_cfg("calc_decimals")).unwrap_or(0);
+            vec![
+                Group {
+                    title: "Clock",
+                    rows: vec![
+                        row("open-clockapp", "Open Clock", Ctl::Button(String::new())),
+                        info("World cities", format!("{cities} · add in Clock › World")),
+                        row("world", "World Clock widget city", Ctl::Popup(ZONES.iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), ZONES.iter().map(|z| z.1).collect(), vec![])),
+                        row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
+                    ],
+                },
+                Group {
+                    title: "Weather",
+                    rows: vec![
+                        row("open-weather", "Open Weather", Ctl::Button(String::new())),
+                        field_row("wx-place"),
+                        row("wx-units", "Units", Ctl::Popup(units, WX_UNITS.iter().map(|u| u.1).collect(), vec![])),
+                    ],
+                },
+                Group {
+                    title: "Calculator",
+                    rows: vec![row("open-calc", "Open Calculator", Ctl::Button(String::new())), row("calc-dec", "Decimals", Ctl::Popup(dec, CALC_DEC.iter().map(|u| u.1).collect(), vec![]))],
+                },
+                Group { title: "", rows: vec![info("Widgets", "Add them on Home › Widgets")] },
+            ]
+        }
         "Accounts" => {
             let cl = app.apps.watcher.as_ref().map(|w| w.status.clone());
             let state = match &cl {
@@ -806,6 +841,10 @@ fn typed(app: &mut App, key: &str, text: String) {
         }
         let v = if k.starts_with("url") || k == "bridge" || k == "memos_url" { text.trim().trim_end_matches('/').to_string() } else { text };
         cfg_set(file, k, &v);
+        if key == "wx-place" {
+            app.apps.stock.weather.when = None;
+            app.apps.stock.weather.now = None;
+        }
         if key.starts_with("cl-") {
             // the Claude widgets and alerts pick up the new address or key now
             app.apps.watcher = saranpod_ui::claude::Watcher::start();
@@ -826,6 +865,10 @@ fn press(app: &mut App, key: &str) {
         nd_test(app.stats.ssid.clone());
     } else if key == "cl-test" {
         claude_test();
+    } else if let Some(k) = key.strip_prefix("open-") {
+        // leave Settings for the app
+        app.set_close = true;
+        app.apps.open(k);
     } else if key == "refresh" {
         app.refresh = Some(std::time::Instant::now());
         app.sys.backlight(true);
@@ -913,6 +956,18 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 app.cfg.world = z.0.to_string();
                 app.cfg.save();
                 app.toast(&format!("World Clock: {}", z.1));
+            }
+        }
+        "wx-units" => {
+            if let Some(u) = WX_UNITS.get(i) {
+                cfg_set(APPS_CFG, "weather_units", u.0);
+                app.apps.stock.weather.when = None;
+                app.apps.stock.weather.now = None;
+            }
+        }
+        "calc-dec" => {
+            if let Some(u) = CALC_DEC.get(i) {
+                cfg_set(APPS_CFG, "calc_decimals", u.0);
             }
         }
         "standby_off" => {

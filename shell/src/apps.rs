@@ -123,12 +123,14 @@ pub struct Apps {
     pub watcher: Option<saranpod_ui::claude::Watcher>,
     /// Clock, Calculator, Weather
     pub stock: crate::stock::Stock,
+    /// START in a stock app: open its settings (Settings › Apps)
+    pub want_settings: bool,
 }
 
 impl Apps {
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new() };
+        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false };
         a.fetch_memos(); // so the widget has something to show
         a
     }
@@ -285,6 +287,11 @@ impl Apps {
     pub fn button(&mut self, b: u8) {
         let Some(k) = self.open else { return };
         if crate::stock::is_stock(k) {
+            if b == B_START && self.stock.clock.ringing.is_none() {
+                self.open = None;
+                self.want_settings = true;
+                return;
+            }
             if self.stock.button(k, b, &self.cfg) {
                 self.open = None;
             }
@@ -381,20 +388,21 @@ impl Apps {
     // ------------------------------------------------------------ drawing
 
     /// The pop-up sheet over whatever is on screen.
-    pub fn draw(&mut self, g: &mut Gfx, accent: u32) {
+    pub fn draw(&mut self, g: &mut Gfx, accent: u32, sys: &saranpod_ui::sys::Sys) {
         let Some(k) = self.open else { return };
+        // Saran's own apps take the whole screen, like an iPhone's
+        if crate::stock::is_stock(k) {
+            self.stock.draw(g, k, sys);
+            let (l, r) = self.stock.hints(k);
+            wd::hints(g, &l, &r);
+            return;
+        }
         let behind = gfx::backdrop(&g.px);
         g.blit(&behind);
         g.rect(0.0, 0.0, W as f32, H as f32, 0x59000000);
         let (x, y, w, h) = (56.0f32, 64.0f32, W as f32 - 112.0, H as f32 - 128.0);
         g.shadow(x, y, w, h, 44.0, 2.0);
         g.glass(x, y, w, h, 44.0);
-        if crate::stock::is_stock(k) {
-            self.stock.draw(g, k, x, y, w, h, accent);
-            let (l, r) = self.stock.hints(k);
-            wd::hints(g, &l, &r);
-            return;
-        }
         match k {
             "speed" => self.draw_speed(g, x, y, w, h, accent),
             "lan" => self.draw_lan(g, x, y, w, h),
@@ -739,6 +747,10 @@ impl Apps {
 
     /// The widget tile for an app (Widgets page and Home).
     pub fn tile(&self, g: &mut Gfx, key: &str, x: f32, y: f32, _w: f32, h: f32) {
+        if crate::stock::is_stock(key) {
+            self.stock.tile(g, key, x, y, _w, h);
+            return;
+        }
         let pad = 22.0;
         match key {
             "speed" => {
