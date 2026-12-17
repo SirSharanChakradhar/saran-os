@@ -1,0 +1,11 @@
+{
+  "id": "browser",
+  "name": "Browser",
+  "version": "1.0.0",
+  "category": "Reading",
+  "developer": "Saran",
+  "exec": "saran-browser",
+  "summary": "A reading browser: search, open any web address and follow links. Pages are shown as clean text, without scripts or ads. Bookmark pages with Y.",
+  "icon": { "from": "#4aa8ff", "to": "#1e5bd8", "text": "www" },
+  "draft": true
+}

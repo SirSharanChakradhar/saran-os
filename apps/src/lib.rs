@@ -1,6 +1,8 @@
 //! A reader for Saran Store apps: tabs of items (L1/R1), a glass list, and a page for one item
 //! (A) that scrolls. An app supplies a `Source`; network work runs on a thread so the screen
 //! never waits.
+pub mod html;
+
 use saranpod_ui::app::{K, Ui, signalled};
 use saranpod_ui::gfx::{Align, F, H, W};
 use saranpod_ui::widgets::{self as wd, Icon, ListState, Row};
