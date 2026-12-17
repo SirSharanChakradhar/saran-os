@@ -33,6 +33,10 @@ const B_MENU: u8 = 8;
 // the two buttons with lights (kernel codes 317 and 318)
 const B_LED1: u8 = 9;
 const B_LED2: u8 = 10;
+/// Saran's version, shown in Settings (About, General).
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("SARAN_GIT"));
+/// Both light buttons within this long count as pressed together.
+const LED_CHORD_MS: u64 = 400;
 
 /// What a light button can do (Settings > System > Buttons).
 pub const LED_ACTIONS: [&str; 6] = ["Recent apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing"];
@@ -59,7 +63,11 @@ struct Cfg {
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
+    autolock: usize,    // AUTOLOCK index: the screen turns off after this long without a press
 }
+
+/// Display › Auto-Lock: (shown as, seconds; 0 = never).
+pub const AUTOLOCK: [(&str, u64); 6] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600), ("Never", 0)];
 
 impl Cfg {
     fn load() -> Cfg {
@@ -73,13 +81,13 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: raw("recents").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home }
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2) }
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(DATA);
         let _ = std::fs::write(
             format!("{DATA}/theme.cfg"),
-            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp),
+            format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nrecents={}\nled={},{}\nhome={}\nwp={}\nautolock={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.recents.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock),
         );
     }
 }
@@ -643,7 +651,9 @@ fn sysd(args: &[&str]) {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn();
+        .spawn()
+        // collected on a thread when it ends, so no zombie is left behind
+        .map(|mut c| std::thread::spawn(move || c.wait()));
 }
 
 /// Cuscon icon bundled in the pak (res/icons/<kind>/<name>.png), if present.
@@ -776,6 +786,7 @@ struct App {
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
     standby: bool,        // the StandBy bedside screen is showing
+    led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting to see if the other joins it
     last_input: Instant,  // last button press, for StandBy
     now: bool,          // the theme's own Now Playing screen
     np_style: usize,    // Now Playing style (shared with SaranPod Music)
@@ -2490,6 +2501,7 @@ fn main() {
         power_confirm: None,
         sleep_req: false,
         standby: false,
+        led_pending: None,
         last_input: Instant::now(),
         wscroll: 0,
         now: false,
@@ -2513,6 +2525,8 @@ fn main() {
             Some(("page", "widgets")) => app.widgets = Some(wslots(app.cfg.clocks)[0].0),
             Some(("wsel", v)) => app.widgets = v.parse().ok(),
             Some(("cc", "1")) => app.cc = Some(0),
+            // open Settings on a section (testing and screen tours: "settings=Sound")
+            Some(("settings", v)) => app.set = Some(settings::SetUi::at(v)),
             // a light button pressed in an app (sysd closed it): open what it asks for
             Some(("led", v)) => match v.parse::<usize>().unwrap_or(9) {
                 0 => app.set = Some(settings::SetUi::at("System")),
@@ -2551,13 +2565,17 @@ fn main() {
     let mut prof_check = Instant::now();
     let mut fast = true; // something was animating last time round
     let mut home_minute = 0u64; // the minute of the last full Home draw
+    let mut pass_start = std::time::Instant::now(); // when the last pass began handling
     'run: loop {
+        let busy = pass_start.elapsed(); // that pass's handling and drawing, no waiting
         let mut moves: Vec<i32> = vec![];
         // 60 wake-ups a second only while something moves; otherwise a button press
         // wakes us at once and timed redraws (clock, progress) can wait up to 100 ms
         let first = events.wait_event_timeout(if !screen_on { 250 } else if fast { 16 } else { 100 });
         let mut evs: Vec<Event> = first.into_iter().collect();
         evs.extend(events.poll_iter());
+        let mut evs = saranpod_ui::fresh_input(evs, busy);
+        pass_start = std::time::Instant::now();
         evs.extend(test_input());
         for e in evs {
             if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
@@ -2588,6 +2606,21 @@ fn main() {
                     }
                     // the light buttons work on every screen of Saran
                     if button_idx == B_LED1 || button_idx == B_LED2 {
+                        // on Now Playing, both together switch to the next style: a press waits a
+                        // moment for the other one before doing its own job
+                        if app.now {
+                            match app.led_pending {
+                                Some((o, t)) if o != button_idx && t.elapsed() < Duration::from_millis(LED_CHORD_MS) => {
+                                    app.led_pending = None;
+                                    app.np_style = (app.np_style + 1) % saranpod_ui::nowplaying::STYLES.len();
+                                    saranpod_ui::nowplaying::save(app.np_style, app.widget_style);
+                                    let name = saranpod_ui::nowplaying::STYLES[app.np_style];
+                                    app.toast(name);
+                                }
+                                _ => app.led_pending = Some((button_idx, Instant::now())),
+                            }
+                            continue;
+                        }
                         let act = app.cfg.led[(button_idx - B_LED1) as usize];
                         app.led_button(act);
                         continue;
@@ -2873,6 +2906,7 @@ fn main() {
                 }
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
+                    app.last_input = Instant::now();
                     let dy = match state {
                         Up => -1,
                         Down => 1,
@@ -3025,6 +3059,25 @@ fn main() {
             app.font_reload = false;
             g.fonts = gfx::Fonts::load(&font_dir);
         }
+        // Auto-Lock (Settings › Display): no press for a while turns the screen off, like a
+        // phone; Power turns it back on. Not in StandBy (charging), not while Claude asks.
+        let lock_after = AUTOLOCK[app.cfg.autolock.min(AUTOLOCK.len() - 1)].1;
+        if screen_on && lock_after > 0 && !app.standby && app.last_input.elapsed() > Duration::from_secs(lock_after) {
+            let charging_standby = app.cfg.standby && app.sys.battery().1;
+            let asking = app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some();
+            if !charging_standby && !asking {
+                log(&format!("auto-lock after {lock_after} s"));
+                app.sleep_req = true;
+            }
+        }
+        // both light buttons on Now Playing: the second one never came, so the first does its job
+        if app.led_pending.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(LED_CHORD_MS)) {
+            if let Some((b, _)) = app.led_pending.take() {
+                let act = app.cfg.led[(b - B_LED1) as usize];
+                app.led_button(act);
+                dirty = true;
+            }
+        }
         if app.sleep_req {
             app.sleep_req = false;
             app.cc = None;
@@ -3036,7 +3089,7 @@ fn main() {
         if last_poll.elapsed() > Duration::from_millis(400) {
             last_poll = Instant::now();
             // the system's now playing: Saran Music or any other player (media service)
-            let now = media::now();
+            let now = media::now_cached();
             app.music_app = now.app;
             app.music_saran = now.saran;
             let ns = now.state;

@@ -24,10 +24,7 @@ pub struct Entry {
 
 #[derive(Clone)]
 pub struct Server {
-    pub url: String,
-    user: String,
-    pass: String,
-    pub quality: String,
+    base: std::sync::Arc<std::sync::Mutex<Base>>, // shared by every clone (player, app, threads)
     agent: ureq::Agent,
 }
 
@@ -73,41 +70,150 @@ fn arr(v: &Value) -> Vec<Value> {
     }
 }
 
-impl Server {
-    /// Reads SaranPod's own config, else the one UIPod uses (same INI keys).
-    pub fn load() -> Option<Server> {
-        let paths = [
-            std::env::var("SARANPOD_CFG").unwrap_or_default(),
-            "/usr/saranpod/data/navidrome.cfg".into(),
-            "/mnt/UDISK/Apps/UIPod.pak/uipod/navidrome.cfg".into(),
-            "/mnt/SDCARD/Tools/tg5040/UIPod.pak/uipod/navidrome.cfg".into(),
-        ];
-        let txt = paths.iter().filter(|p| !p.is_empty()).find_map(|p| std::fs::read_to_string(p).ok())?;
-        let (mut url, mut user, mut pass, mut quality) = (String::new(), String::new(), String::new(), String::from("original"));
+/// Saran's own Navidrome settings (Settings › Music). The first time, UIPod's are copied.
+pub const CFG: &str = "/usr/saranpod/data/navidrome.cfg";
+
+/// Which address the server is reached on. A home address (LAN) is used on the home Wi-Fi,
+/// the internet address everywhere else; it is picked again whenever the Wi-Fi changes.
+#[derive(Default)]
+struct Base {
+    file: String,                          // where these came from (re-read when it changes)
+    stamp: Option<std::time::SystemTime>,  // its modified time when read
+    user: String,
+    pass: String,
+    quality: String,
+    local: String,
+    public: String,
+    home_wifi: String,
+    url: String,
+    route: String, // "Home · <Wi-Fi>", "Internet", or "" for the single address
+    ssid: String,
+    checked: Option<std::time::Instant>,
+}
+
+/// The Wi-Fi network the Brick is on ("" if none).
+pub fn ssid() -> String {
+    let out = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    out.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(|v| v.to_string())).unwrap_or_default()
+}
+
+/// The server answers on this address (TCP connect within `ms`), for a home address with no
+/// home Wi-Fi named.
+fn reachable(url: &str, ms: u64) -> bool {
+    use std::net::ToSocketAddrs;
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or("");
+    let hp = if host.contains(':') { host.to_string() } else if url.starts_with("https") { format!("{host}:443") } else { format!("{host}:80") };
+    hp.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(ms)).is_ok())
+}
+
+impl Base {
+    /// (Re-)read the settings file, then pick the address.
+    fn read(&mut self) {
+        let txt = std::fs::read_to_string(&self.file).unwrap_or_default();
+        self.stamp = std::fs::metadata(&self.file).and_then(|m| m.modified()).ok();
+        let (mut url, mut local, mut public) = (String::new(), String::new(), String::new());
+        (self.user, self.pass, self.quality, self.home_wifi) = (String::new(), String::new(), "original".into(), String::new());
         for line in txt.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.trim().to_string();
+            let u = || v.trim_end_matches('/').to_string();
             match k.trim() {
-                "url" => url = v.trim_end_matches('/').to_string(),
-                "username" => user = v,
-                "password" => pass = v,
-                "quality" => quality = v,
+                "url" => url = u(),
+                "url_local" => local = u(),
+                "url_public" => public = u(),
+                "home_wifi" => self.home_wifi = v.clone(),
+                "username" => self.user = v,
+                "password" => self.pass = v,
+                "quality" if !v.is_empty() => self.quality = v,
                 _ => {}
             }
         }
-        if url.is_empty() {
+        // an older config has one address: it stands in for both
+        if local.is_empty() && public.is_empty() {
+            local = url;
+        }
+        (self.local, self.public) = (local, public);
+        self.pick();
+    }
+
+    fn pick(&mut self) {
+        self.ssid = ssid();
+        let home = !self.home_wifi.is_empty() && self.ssid == self.home_wifi;
+        let (url, route) = match (self.local.is_empty(), self.public.is_empty()) {
+            (false, true) => (self.local.clone(), String::new()),
+            (true, false) => (self.public.clone(), String::new()),
+            (false, false) if home => (self.local.clone(), format!("Home · {}", self.ssid)),
+            (false, false) if self.home_wifi.is_empty() && reachable(&self.local, 800) => (self.local.clone(), "Home".into()),
+            (false, false) => (self.public.clone(), "Internet".into()),
+            (true, true) => (String::new(), String::new()),
+        };
+        if url != self.url && !self.url.is_empty() {
+            saranpod_ui::log(&format!("music server: now {}", if route.is_empty() { "the only address".to_string() } else { route.clone() }));
+            *OFFLINE.lock().unwrap() = None; // a new route deserves a fresh try
+        }
+        self.url = url;
+        self.route = route;
+        self.checked = Some(std::time::Instant::now());
+    }
+}
+
+impl Server {
+    /// Reads Saran's config, else the one UIPod uses (same INI keys, plus url_local,
+    /// url_public and home_wifi for the two addresses).
+    pub fn load() -> Option<Server> {
+        let paths = [
+            std::env::var("SARANPOD_CFG").unwrap_or_default(),
+            CFG.into(),
+            "/mnt/UDISK/Apps/UIPod.pak/uipod/navidrome.cfg".into(),
+            "/mnt/SDCARD/Tools/tg5040/UIPod.pak/uipod/navidrome.cfg".into(),
+        ];
+        let file = paths.into_iter().filter(|p| !p.is_empty()).find(|p| std::path::Path::new(p).exists())?;
+        let mut base = Base { file, ..Base::default() };
+        base.read();
+        if base.url.is_empty() {
             return None;
         }
         let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(30)).build();
-        Some(Server { url, user, pass, quality, agent })
+        Some(Server { base: std::sync::Arc::new(std::sync::Mutex::new(base)), agent })
+    }
+
+    pub fn quality(&self) -> String {
+        self.base.lock().unwrap().quality.clone()
+    }
+
+    /// The address in use, checked against the Wi-Fi every few seconds.
+    pub fn base_url(&self) -> String {
+        let mut b = self.base.lock().unwrap();
+        if b.checked.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
+            let was = b.ssid.clone();
+            b.checked = Some(std::time::Instant::now());
+            let stamp = std::fs::metadata(&b.file).and_then(|m| m.modified()).ok();
+            if stamp != b.stamp {
+                b.read(); // edited in Settings › Music
+            } else if ssid() != was {
+                b.pick();
+            }
+        }
+        b.url.clone()
+    }
+
+    /// "Home · Madduris", "Internet", or "" when there is only one address.
+    pub fn route(&self) -> String {
+        self.base.lock().unwrap().route.clone()
     }
 
     /// Signed request URL (salted md5 token, the password itself is never sent).
     pub fn url(&self, method: &str, q: &str) -> String {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let salt = format!("{:x}", n ^ (std::process::id() as u128) << 40);
-        let token = format!("{:x}", md5::compute(format!("{}{}", self.pass, salt)));
-        format!("{}/rest/{}?u={}&t={}&s={}&v=1.16.1&c=SaranPod&f=json{}", self.url, method, enc(&self.user), token, salt, q)
+        let base = self.base_url();
+        let (user, pass) = {
+            let b = self.base.lock().unwrap();
+            (b.user.clone(), b.pass.clone())
+        };
+        let token = format!("{:x}", md5::compute(format!("{pass}{salt}")));
+        format!("{base}/rest/{method}?u={}&t={token}&s={salt}&v=1.16.1&c=SaranPod&f=json{q}", enc(&user))
     }
 
     pub fn call(&self, method: &str, q: &str) -> Result<Value, String> {
@@ -319,7 +425,8 @@ impl Server {
             return sg.id.clone(); // a song on the SD card
         }
         let native = matches!(sg.suffix.as_str(), "mp3" | "flac" | "m4a" | "aac" | "alac" | "ogg" | "oga" | "wav" | "mp4");
-        let q = match (self.quality.as_str(), native) {
+        let quality = self.quality();
+        let q = match (quality.as_str(), native) {
             ("mp3_320", _) | (_, false) => "&format=mp3&maxBitRate=320".to_string(),
             ("mp3_192", _) => "&format=mp3&maxBitRate=192".to_string(),
             _ => "&format=raw".to_string(),

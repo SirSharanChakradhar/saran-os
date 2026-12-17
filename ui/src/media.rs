@@ -45,7 +45,30 @@ pub fn now() -> Now {
     }
 }
 
+/// The latest `now()`, kept fresh by a background thread (started on first use), so a
+/// screen never waits on the service: a slow answer (a player stuck on a dead network)
+/// used to freeze Home, and the button presses queued behind it ran all at once later.
+pub fn now_cached() -> Now {
+    use std::sync::{LazyLock, Mutex};
+    static LATEST: LazyLock<Mutex<Now>> = LazyLock::new(|| {
+        std::thread::Builder::new()
+            .name("media-now".into())
+            .spawn(|| loop {
+                let n = now();
+                *LATEST.lock().unwrap() = n;
+                std::thread::sleep(Duration::from_millis(300));
+            })
+            .ok();
+        Mutex::new(now())
+    });
+    LATEST.lock().unwrap().clone()
+}
+
 /// play/pause/next/prev/toggle for whatever is playing.
-pub fn send(cmd: &str) -> bool {
-    request(&json!({"cmd": cmd})).is_some_and(|v| v["ok"].as_bool() == Some(true)) || ipc::send(cmd)
+/// Sent from a thread: a screen never waits for the player to answer.
+pub fn send(cmd: &str) {
+    let cmd = cmd.to_string();
+    std::thread::spawn(move || {
+        let _ = request(&json!({"cmd": cmd})).is_some_and(|v| v["ok"].as_bool() == Some(true)) || ipc::send(&cmd);
+    });
 }

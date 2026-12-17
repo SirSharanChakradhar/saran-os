@@ -382,7 +382,24 @@ fn share(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
 pub fn draw(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) -> Vec<Target> {
     TARGETS.with(|t| t.borrow_mut().clear());
     draw_style(g, sys, style, np);
+    offline_banner(g, sys, np);
     TARGETS.with(|t| std::mem::take(&mut *t.borrow_mut()))
+}
+
+/// Every style: with Wi-Fi down, a banner says so (streams stop when their buffer runs out).
+/// Not for songs played from this Brick's own storage, which need no network.
+fn offline_banner(g: &mut Gfx, sys: &Sys, np: &Np) {
+    let Some(sg) = np.st.song.as_ref() else { return };
+    if sg.id.starts_with("file:") || sys.wifi() {
+        return;
+    }
+    let msg = "No Wi-Fi · streaming needs a connection";
+    let w = g.fonts.width(F::Semi, 20.0, msg) + 64.0;
+    let (x, y) = ((W as f32 - w) / 2.0, 62.0);
+    g.shadow(x, y, w, 40.0, 20.0, 0.35);
+    g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
+    g.wifi(x + 30.0, y + 24.0, false, 0xffff453a);
+    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, 0xffffffff, Align::Left);
 }
 
 fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {

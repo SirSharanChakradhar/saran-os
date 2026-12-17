@@ -297,7 +297,7 @@ fn draw_now(g: &mut Gfx, app: &mut App) {
     let badge = match &st.song {
         _ if st.error.is_some() => g.fit(F::Semi, 16.0, st.error.as_deref().unwrap_or_default(), 300.0),
         _ if st.buffering => "Buffering…".into(),
-        Some(sg) if !app.srv.quality.starts_with("mp3") && matches!(sg.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".into(),
+        Some(sg) if !app.srv.quality().starts_with("mp3") && matches!(sg.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".into(),
         Some(sg) => sg.suffix.to_uppercase(),
         None => String::new(),
     };
@@ -383,11 +383,15 @@ fn main() {
     let mut dirty = true;
     // Claude Code questions pop up here too
     let mut claude = saranpod_ui::claude::Watcher::start();
+    let mut pass_start = std::time::Instant::now(); // when the last pass began handling
     'run: loop {
+        let busy = pass_start.elapsed(); // that pass's handling and drawing, no waiting
         let mut moves: Vec<i32> = vec![];
         let first = events.wait_event_timeout(if screen_on { 16 } else { 250 });
         let mut evs: Vec<Event> = first.into_iter().collect();
         evs.extend(events.poll_iter());
+        let evs = saranpod_ui::fresh_input(evs, busy);
+        pass_start = std::time::Instant::now();
         for e in evs {
             dirty = true;
             match e {

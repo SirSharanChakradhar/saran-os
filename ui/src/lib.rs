@@ -98,3 +98,28 @@ pub fn shuffle<T>(v: &mut [T]) {
         v.swap(i, (x % (i as u64 + 1)) as usize);
     }
 }
+
+/// Button presses that piled up while the screen was stalled are dropped: replaying them
+/// later fires a burst of actions the user never meant. `busy` is how long the previous
+/// pass of the loop (handling and drawing, not waiting) took. SDL stamps events when they
+/// are collected, not pressed, so their own timestamps can't tell. Releases, d-pad
+/// centring and test presses (timestamp 0) always pass.
+pub fn fresh_input(evs: Vec<sdl2::event::Event>, busy: std::time::Duration) -> Vec<sdl2::event::Event> {
+    use sdl2::event::Event;
+    if busy < std::time::Duration::from_millis(700) {
+        return evs;
+    }
+    let n = evs.len();
+    let out: Vec<Event> = evs
+        .into_iter()
+        .filter(|e| match e {
+            Event::JoyButtonDown { timestamp, .. } | Event::ControllerButtonDown { timestamp, .. } | Event::KeyDown { timestamp, .. } => *timestamp == 0,
+            Event::JoyHatMotion { timestamp, state, .. } => *state == sdl2::joystick::HatState::Centered || *timestamp == 0,
+            _ => true,
+        })
+        .collect();
+    if out.len() < n {
+        log(&format!("dropped {} button press(es) made while the screen was stalled ({} ms)", n - out.len(), busy.as_millis()));
+    }
+    out
+}

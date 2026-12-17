@@ -2185,6 +2185,7 @@ name = "saranpod-shell"
 version = "0.2.0"
 dependencies = [
  "libc",
+ "md5",
  "rand 0.8.8",
  "rsa 0.9.10",
  "saranpod-hw",

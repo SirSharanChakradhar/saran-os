@@ -22,6 +22,23 @@ fn log(m: &str) {
     eprintln!("sysd: {m}");
 }
 
+/// Written to the sysd log file even from a one-off command (whose own output is usually
+/// thrown away), with the time: for changes worth tracing later, like Wi-Fi going off.
+fn note(m: &str) {
+    use std::io::Write;
+    let t = std::process::Command::new("date").arg("+%d %b %H:%M:%S").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    if let Ok(mut f) = fs::OpenOptions::new().append(true).create(true).open("/mnt/UDISK/userdata/tg5040/logs/saranpod-sysd.txt") {
+        let _ = writeln!(f, "sysd: {t} {m}");
+    }
+}
+
+/// The program that ran this command (its parent), for the log.
+fn caller() -> String {
+    let pp = std::os::unix::process::parent_id();
+    let cmd = fs::read(format!("/proc/{pp}/cmdline")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
+    if cmd.is_empty() { format!("pid {pp}") } else { cmd.chars().take(80).collect() }
+}
+
 fn put(path: &str, v: &str) {
     let _ = fs::write(path, v);
 }
@@ -769,10 +786,16 @@ fn main() {
         Some("led") => led_in_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(0)), // test a light button
         Some("cpu") => cpu(a.get(1).map(|s| s.as_str()).unwrap_or("auto")),
         Some("wifi") => {
+            note(&format!("Wi-Fi {} (asked by {})", if on(1) { "on" } else { "off" }, caller()));
             hw::update(|s| s.wifi = on(1));
             wifi(on(1));
         }
-        Some("wifi-scan") | Some("wifi-saved") | Some("wifi-join") | Some("wifi-use") | Some("wifi-forget") => wifi::cmd(&a),
+        Some("wifi-scan") | Some("wifi-saved") => wifi::cmd(&a),
+        Some("wifi-join") | Some("wifi-use") | Some("wifi-forget") => {
+            // these leave the current network: worth a line in the log
+            note(&format!("{} {} (asked by {})", a[0], a.get(1).map(|s| s.as_str()).unwrap_or(""), caller()));
+            wifi::cmd(&a)
+        }
         // Bluetooth devices, for Settings: one line each, "MAC|name|paired|connected|icon"
         Some("bt-devices") => {
             for line in run("bluetoothctl", &["devices"]).lines() {
@@ -814,6 +837,7 @@ fn main() {
             println!("{}", if info.contains("Connected: yes") { "connected" } else if info.contains("Paired: yes") { "paired" } else { "not paired" });
         }
         Some("bt") => {
+            note(&format!("Bluetooth {} (asked by {})", a.get(1).map(|s| s.as_str()).unwrap_or(""), caller()));
             hw::update(|s| s.bluetooth = on(1));
             bluetooth(on(1));
         }

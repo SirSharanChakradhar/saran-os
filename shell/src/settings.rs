@@ -9,18 +9,191 @@ use saranpod_ui::widgets as wd;
 use tiny_skia::Pixmap;
 
 /// (name, glyph, icon colour) — iOS Settings colours.
-const CATS: [(&str, &str, u32); 10] = [
+const CATS: [(&str, &str, u32); 13] = [
     ("Wi-Fi", "wifi", 0xff0a84ff),
     ("Bluetooth", "bluetooth", 0xff0a84ff),
     ("Sound", "speaker", 0xffff375f),
     ("Display", "sun", 0xff5e5ce6),
     ("Appearance", "palette", 0xff48484a),
     ("Home Screen", "apps", 0xffff9f0a),
+    ("Music", "playlist", 0xffff2d55),
     ("Battery", "bolt", 0xff30d158),
+    ("Accounts", "artist", 0xff5856d6),
     ("Sharing", "laptop", 0xff0a84ff),
+    ("General", "gear", 0xff8e8e93),
     ("System", "sliders", 0xff636366),
     ("About", "info", 0xff8e8e93),
 ];
+
+// ---------------------------------------------------------------- text settings in config files
+
+const ND_CFG: &str = "/usr/saranpod/data/navidrome.cfg";
+const APPS_CFG: &str = "/usr/saranpod/data/apps.cfg";
+
+/// Text settings kept in config files: (row key, file, config key, shown as, secret, max length).
+const FIELDS: [(&str, &str, &str, &str, bool, usize); 10] = [
+    ("nd-local", ND_CFG, "url_local", "Home address", false, 120),
+    ("nd-wifi", ND_CFG, "home_wifi", "Home Wi-Fi", false, 32),
+    ("nd-public", ND_CFG, "url_public", "Internet address", false, 120),
+    ("nd-user", ND_CFG, "username", "Username", false, 64),
+    ("nd-pass", ND_CFG, "password", "Password", true, 64),
+    ("cl-url", APPS_CFG, "bridge", "Bridge address", false, 120),
+    ("cl-key", APPS_CFG, "bridge_key", "Key", true, 128),
+    ("memos-url", APPS_CFG, "memos_url", "Address", false, 120),
+    ("memos-token", APPS_CFG, "memos_token", "Access token", true, 256),
+    ("tv", APPS_CFG, "tv", "TV address", false, 64),
+];
+
+/// Music streaming quality: (config value, shown as).
+const QUALITY: [(&str, &str); 3] = [("original", "Original (lossless)"), ("mp3_320", "MP3 320 kbps"), ("mp3_192", "MP3 192 kbps")];
+
+/// Saran's own Navidrome settings; the first time, UIPod's are copied (never written back).
+fn nd_seed() {
+    if std::path::Path::new(ND_CFG).exists() {
+        return;
+    }
+    for p in ["/mnt/UDISK/Apps/UIPod.pak/uipod/navidrome.cfg", "/mnt/SDCARD/Tools/tg5040/UIPod.pak/uipod/navidrome.cfg"] {
+        if let Ok(t) = std::fs::read_to_string(p) {
+            let _ = std::fs::write(ND_CFG, t);
+            return;
+        }
+    }
+}
+
+fn cfg_get(file: &str, key: &str) -> String {
+    if file == ND_CFG {
+        nd_seed();
+    }
+    let t = std::fs::read_to_string(file).unwrap_or_default();
+    let v = t.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().to_string())).unwrap_or_default();
+    // an older Navidrome config has one address ("url"): it is the home address
+    if v.is_empty() && file == ND_CFG && key == "url_local" && cfg_get(file, "url_public").is_empty() {
+        return t.lines().find_map(|l| l.strip_prefix("url=")).map(|v| v.trim().to_string()).unwrap_or_default();
+    }
+    v
+}
+
+/// Set one key, keeping every other line (and its order) as it was.
+fn cfg_set(file: &str, key: &str, val: &str) {
+    if file == ND_CFG {
+        nd_seed();
+    }
+    let t = std::fs::read_to_string(file).unwrap_or_default();
+    let mut done = false;
+    let mut out: Vec<String> = t
+        .lines()
+        .map(|l| match l.split_once('=') {
+            Some((k, _)) if k.trim() == key => {
+                done = true;
+                format!("{key}={val}")
+            }
+            _ => l.to_string(),
+        })
+        .collect();
+    if !done {
+        out.push(format!("{key}={val}"));
+    }
+    let tmp = format!("{file}.new");
+    if std::fs::write(&tmp, out.join("\n") + "\n").is_ok() {
+        let _ = std::fs::rename(&tmp, file);
+    }
+}
+
+fn field(key: &str) -> Option<(&'static str, &'static str, &'static str, &'static str, bool, usize)> {
+    FIELDS.iter().find(|f| f.0 == key).copied()
+}
+
+/// A text setting's row: its value, dots for a secret, or "Not set".
+fn field_row(key: &'static str) -> SRow {
+    let (_, file, k, label, secret, _) = field(key).unwrap();
+    let v = cfg_get(file, k);
+    let shown = if v.is_empty() {
+        "Not set".to_string()
+    } else if secret {
+        "••••••••".to_string()
+    } else {
+        v
+    };
+    row(key, label, Ctl::Button(shown))
+}
+
+/// The result of the last Test button (Music or Claude), shown on its row.
+static TEST: std::sync::Mutex<Option<(&'static str, String)>> = std::sync::Mutex::new(None);
+
+fn test_text(key: &str, idle: &str) -> String {
+    TEST.lock().unwrap().as_ref().filter(|t| t.0 == key).map(|t| t.1.clone()).unwrap_or_else(|| idle.to_string())
+}
+
+/// Which Navidrome address Saran Music uses on this network (the same rule as the player).
+fn nd_route(ssid: &str) -> String {
+    let (local, public, home) = (cfg_get(ND_CFG, "url_local"), cfg_get(ND_CFG, "url_public"), cfg_get(ND_CFG, "home_wifi"));
+    match (local.is_empty(), public.is_empty()) {
+        (true, true) => "Not set up".into(),
+        (false, true) => "Home address (the only one)".into(),
+        (true, false) => "Internet address (the only one)".into(),
+        _ if !home.is_empty() && ssid == home => format!("Home address · on {home}"),
+        _ if home.is_empty() => "Home address if it answers".into(),
+        _ => "Internet address".into(),
+    }
+}
+
+/// Ask the Navidrome server (the address in use) for a ping, in the background.
+fn nd_test(ssid: String) {
+    *TEST.lock().unwrap() = Some(("nd-test", "Testing…".into()));
+    std::thread::spawn(move || {
+        let (local, public, home) = (cfg_get(ND_CFG, "url_local"), cfg_get(ND_CFG, "url_public"), cfg_get(ND_CFG, "home_wifi"));
+        let url = if !local.is_empty() && (public.is_empty() || (!home.is_empty() && ssid == home) || home.is_empty()) { local } else { public };
+        let url = url.trim_end_matches('/').to_string();
+        let (user, pass) = (cfg_get(ND_CFG, "username"), cfg_get(ND_CFG, "password"));
+        let salt = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7));
+        let token = format!("{:x}", md5::compute(format!("{pass}{salt}")));
+        let q = format!("{url}/rest/ping?u={}&t={token}&s={salt}&v=1.16.1&c=SaranPod&f=json", user.replace(' ', "%20"));
+        let t0 = std::time::Instant::now();
+        let msg = match ureq::get(&q).timeout(std::time::Duration::from_secs(6)).call().map(|r| r.into_json::<serde_json::Value>()) {
+            Ok(Ok(v)) if v["subsonic-response"]["status"] == "ok" => format!("Connected · {} ms", t0.elapsed().as_millis()),
+            Ok(Ok(v)) => v["subsonic-response"]["error"]["message"].as_str().map(|m| format!("Server says: {m}")).unwrap_or_else(|| "Unexpected answer".into()),
+            Ok(Err(_)) => "Not a Navidrome server".into(),
+            Err(ureq::Error::Status(c, _)) => format!("Server error {c}"),
+            Err(_) if url.is_empty() => "No address set".into(),
+            Err(_) => "Can't reach it".into(),
+        };
+        *TEST.lock().unwrap() = Some(("nd-test", msg));
+    });
+}
+
+/// Is Claude's bridge answering (the same address and key the widgets use)?
+fn claude_test() {
+    *TEST.lock().unwrap() = Some(("cl-test", "Testing…".into()));
+    std::thread::spawn(move || {
+        let (url, key) = (cfg_get(APPS_CFG, "bridge"), cfg_get(APPS_CFG, "bridge_key"));
+        let msg = if url.is_empty() || key.is_empty() {
+            "Address and key needed".to_string()
+        } else {
+            match ureq::get(&format!("{}/status", url.trim_end_matches('/'))).set("X-Key", &key).timeout(std::time::Duration::from_secs(5)).call() {
+                Ok(_) => "Connected".into(),
+                Err(ureq::Error::Status(401 | 403, _)) => "Wrong key".into(),
+                Err(ureq::Error::Status(c, _)) => format!("Bridge error {c}"),
+                Err(_) => "Can't reach the computer".into(),
+            }
+        };
+        *TEST.lock().unwrap() = Some(("cl-test", msg));
+    });
+}
+
+/// A line from a battery file in sysfs.
+fn bat(f: &str) -> Option<i64> {
+    std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).ok()?.trim().parse().ok()
+}
+
+fn read_trim(p: &str) -> String {
+    std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// "2 h 15 min" from seconds.
+fn hm(secs: i64) -> String {
+    let m = secs / 60;
+    if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+}
 
 enum Ctl {
     Toggle(bool),
@@ -193,6 +366,10 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
         ],
         "Display" => vec![
             Group { title: "Brightness", rows: vec![row("brightness", "Brightness", Ctl::Slider(st.brightness, 0, saranpod_hw::BRIGHTNESS_MAX))] },
+            Group {
+                title: "Screen · Power turns it back on",
+                rows: vec![row("autolock", "Auto-Lock", Ctl::Popup(app.cfg.autolock, crate::AUTOLOCK.iter().map(|a| a.0).collect(), vec![]))],
+            },
             Group { title: "Text", rows: vec![row("textsize", "Text size", Ctl::Popup(gfx::text_size(), gfx::TEXT_SIZES.iter().map(|t| t.0).collect(), vec![]))] },
             Group {
                 title: "Colour",
@@ -296,13 +473,107 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
         }
         "Battery" => {
             let (b, chg) = app.sys.battery();
-            vec![Group { title: "", rows: vec![info("Battery level", format!("{b}%")), info("Power", if chg { "Charging" } else { "On battery" })] }]
+            let mut now = vec![info("Battery level", format!("{b}%")), info("Power", if chg { "Charging" } else { "On battery" })];
+            // the fuel gauge's own estimates (seconds; 0 or missing when it doesn't know)
+            match (chg, bat(if chg { "time_to_full_now" } else { "time_to_empty_now" })) {
+                (true, Some(t)) if t > 0 && b < 100 => now.push(info("Full in", format!("about {}", hm(t)))),
+                (false, Some(t)) if t > 0 => now.push(info("Lasts", format!("about {}", hm(t)))),
+                _ => {}
+            }
+            let health = read_trim("/sys/class/power_supply/axp2202-battery/health");
+            vec![
+                Group { title: "", rows: now },
+                Group {
+                    title: "Health",
+                    rows: vec![
+                        info("Condition", if health.is_empty() { "Unknown".to_string() } else { health }),
+                        info("Capacity", bat("energy_full_design").or(bat("charge_full")).map(|c| format!("{c} mAh")).unwrap_or_else(|| "—".into())),
+                        info("Temperature", bat("temp").map(|t| format!("{:.1} °C", t as f32 / 10.0)).unwrap_or_else(|| "—".into())),
+                        info("Voltage", bat("voltage_now").map(|v| format!("{:.2} V", v as f32 / 1e6)).unwrap_or_else(|| "—".into())),
+                    ],
+                },
+                Group { title: "", rows: vec![info("Low battery", "Saran saves your work and turns off at 3%")] },
+            ]
         }
-        _ => {
+        "Music" => {
+            let qi = QUALITY.iter().position(|q| q.0 == cfg_get(ND_CFG, "quality")).unwrap_or(0);
+            let ssid = app.stats.ssid.clone();
+            vec![
+                Group { title: "", rows: vec![info("Using now", nd_route(&ssid)), row("nd-test", "Test connection", Ctl::Button(test_text("nd-test", "Test")))] },
+                Group { title: "Navidrome server · home address on your Wi-Fi, internet address elsewhere", rows: vec![field_row("nd-local"), field_row("nd-wifi"), field_row("nd-public")] },
+                Group { title: "Account", rows: vec![field_row("nd-user"), field_row("nd-pass")] },
+                Group {
+                    title: "Playback",
+                    rows: vec![
+                        row("ndq", "Streaming quality", Ctl::Popup(qi, QUALITY.iter().map(|q| q.1).collect(), vec![])),
+                        row("musicapp", "Music app", Ctl::Popup(music_app_index(), music_apps(), vec![])),
+                    ],
+                },
+                Group { title: "", rows: vec![info("Offline", "Songs in /Music on the SD card play anywhere")] },
+            ]
+        }
+        "Accounts" => {
+            let cl = app.apps.watcher.as_ref().map(|w| w.status.clone());
+            let state = match &cl {
+                None => "Not set up".to_string(),
+                Some(s) if s.reachable => format!("Connected{}", if s.host.is_empty() { String::new() } else { format!(" · {}", s.host) }),
+                Some(_) => "Computer not answering".to_string(),
+            };
+            vec![
+                Group {
+                    title: "Claude Code · questions and usage from your computer",
+                    rows: vec![info("Status", state), field_row("cl-url"), field_row("cl-key"), row("cl-test", "Test connection", Ctl::Button(test_text("cl-test", "Test")))],
+                },
+                Group { title: "Memos · notes widget", rows: vec![field_row("memos-url"), field_row("memos-token")] },
+                Group { title: "TV remote · Android TV with ADB over Wi-Fi", rows: vec![field_row("tv")] },
+                Group { title: "", rows: vec![info("Privacy", "Keys stay on this Brick, never on the SD card")] },
+            ]
+        }
+        "General" => {
+            let tz = std::fs::read_link("/tmp/localtime").ok().and_then(|p| p.to_str().and_then(|s| s.split("zoneinfo/").nth(1)).map(|z| z.replace('_', " "))).unwrap_or_else(|| "UTC".into());
+            let now = format!("{} {}", saranpod_ui::clock(), saranpod_ui::ampm()).trim().to_string();
             let gb = |f: f64, t: f64| format!("{f:.1} GB free of {t:.0} GB");
             vec![
-                Group { title: "", rows: vec![info("Name", "SaranPod"), info("Device", "TrimUI Brick"), info("Software", "Saran")] },
-                Group { title: "Storage", rows: vec![info("Internal", gb(app.stats.int_free, app.stats.int_total)), info("SD card", gb(app.stats.sd_free, app.stats.sd_total))] },
+                Group {
+                    title: "Date & Time",
+                    rows: vec![
+                        info("Time", now),
+                        info("Time zone", tz),
+                        row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
+                        info("Set automatically", if app.stats.ip.is_empty() { "When on Wi-Fi" } else { "On · internet time" }),
+                    ],
+                },
+                Group { title: "Storage", rows: vec![info("Internal", gb(app.stats.int_free, app.stats.int_total)), info("SD card", if app.stats.sd_total > 0.0 { gb(app.stats.sd_free, app.stats.sd_total) } else { "No card".into() })] },
+                Group { title: "Software", rows: vec![info("Saran", crate::VERSION), info("Firmware", read_trim("/etc/version"))] },
+            ]
+        }
+        _ => {
+            let up = app.stats.uptime;
+            let serial = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default().lines().find_map(|l| l.strip_prefix("hwserial").map(|v| v.trim_start_matches([' ', '\t', ':']).to_string())).unwrap_or_default();
+            let bt_mac = read_trim("/sys/class/bluetooth/hci0/address");
+            vec![
+                Group { title: "", rows: vec![row("hometitle", "Name", Ctl::Button(app.cfg.title.clone())), info("Device", "TrimUI Brick"), info("Software", format!("Saran {}", crate::VERSION))] },
+                Group {
+                    title: "This Brick",
+                    rows: vec![
+                        info("Serial number", if serial.is_empty() { "—".into() } else { serial }),
+                        info("Wi-Fi address", read_trim("/sys/class/net/wlan0/address").to_uppercase()),
+                        info("Bluetooth address", if bt_mac.is_empty() { "Bluetooth is off".into() } else { bt_mac.to_uppercase() }),
+                        info("Firmware", read_trim("/etc/version")),
+                        info("Up for", if up >= 86400 { format!("{} d {}", up / 86400, hm((up % 86400) as i64)) } else { hm(up as i64) }),
+                    ],
+                },
+                Group {
+                    title: "Credits & licences",
+                    rows: vec![
+                        info("µCity (stock game)", "Antonio Niño Díaz · GPL 3"),
+                        info("Noto fonts", "Google · SIL Open Font"),
+                        info("SDL2", "zlib"),
+                        info("Symphonia (audio)", "MPL 2.0"),
+                        info("tiny-skia (drawing)", "BSD 3"),
+                        info("Emulators", "libretro cores · their own licences"),
+                    ],
+                },
             ]
         }
     }
@@ -456,6 +727,23 @@ fn wifi_typed(app: &mut App, ui: &mut SetUi, key: &str, text: String) {
 
 /// Text typed on the keyboard, for the setting `key`.
 fn typed(app: &mut App, key: &str, text: String) {
+    if let Some((_, file, k, label, _, _)) = field(key) {
+        if file == ND_CFG {
+            // an older config's single address becomes the home address before anything changes
+            let home = cfg_get(ND_CFG, "url_local");
+            cfg_set(ND_CFG, "url_local", &home);
+            *TEST.lock().unwrap() = None;
+        }
+        let v = if k.starts_with("url") || k == "bridge" || k == "memos_url" { text.trim().trim_end_matches('/').to_string() } else { text };
+        cfg_set(file, k, &v);
+        if key.starts_with("cl-") {
+            // the Claude widgets and alerts pick up the new address or key now
+            app.apps.watcher = saranpod_ui::claude::Watcher::start();
+            *TEST.lock().unwrap() = None;
+        }
+        app.toast(&format!("{label} saved"));
+        return;
+    }
     if key == "hometitle" {
         app.cfg.title = if text.is_empty() { "SaranPod".into() } else { text };
         app.cfg.save();
@@ -464,7 +752,11 @@ fn typed(app: &mut App, key: &str, text: String) {
 
 /// A on a button row.
 fn press(app: &mut App, key: &str) {
-    if key == "bt-scan" {
+    if key == "nd-test" {
+        nd_test(app.stats.ssid.clone());
+    } else if key == "cl-test" {
+        claude_test();
+    } else if key == "bt-scan" {
         bt::scan();
         app.toast("Put your device in pairing mode");
     } else if let Some(mac) = bt::mac_of(key) {
@@ -526,6 +818,16 @@ fn choose(app: &mut App, key: &str, i: usize) {
         "datefmt" => {
             app.cfg.datefmt = i;
             app.cfg.save();
+        }
+        "autolock" => {
+            app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);
+            app.cfg.save();
+        }
+        "ndq" => {
+            if let Some(q) = QUALITY.get(i) {
+                cfg_set(ND_CFG, "quality", q.0);
+                app.toast(&format!("Streaming: {}", q.1));
+            }
         }
         "menustyle" => {
             app.cfg.tiles = i == 1;
@@ -692,7 +994,23 @@ pub fn button(app: &mut App, b: u8) {
                     ui.viewer = Some(crate::logs::Viewer::open(&l));
                 }
             }
-            Some(("hometitle", false, None)) => ui.kb = Some(("hometitle", Keyboard::new("Home title", &app.cfg.title, 24))),
+            Some(("hometitle", false, None)) => ui.kb = Some(("hometitle", Keyboard::new("Name", &app.cfg.title, 24))),
+            Some((k, false, None)) if field(k).is_some() => {
+                let (key, file, ck, label, secret, max) = field(k).unwrap();
+                let mut cur = cfg_get(file, ck);
+                if key == "nd-wifi" && cur.is_empty() {
+                    cur = app.stats.ssid.clone(); // most likely you're at home setting this up
+                }
+                let hint = match key {
+                    "nd-local" => "Home address (e.g. http://192.168.1.10:4533)",
+                    "nd-public" => "Internet address (e.g. https://music.example.com)",
+                    "nd-wifi" => "Home Wi-Fi name (the home address is used on it)",
+                    "cl-url" => "Bridge address (e.g. http://my-pc.lan:8787)",
+                    _ => label,
+                };
+                let kb = Keyboard::new(hint, &cur, max).plain();
+                ui.kb = Some((key, if secret { kb.password() } else { kb }));
+            }
             Some(("wallpick", false, None)) => ui.wpick = Some(crate::wallpick::Picker::open(&app.cfg.wp)),
             Some((k, false, None)) if k.starts_with("wf") || k.starts_with("wifi-") => wifi_press(app, &mut ui, k),
             Some((k, false, None)) => press(app, k),
@@ -860,8 +1178,11 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
     g.glass(sx, sy, sw, sh, 30.0);
     g.text(F::Bold, 34.0, "Settings", sx + 24.0, sy + 50.0, 0xffffffff, Align::Left);
     let rh = 54.0;
-    for (i, (name, glyph, colour)) in CATS.iter().enumerate() {
-        let y = sy + 74.0 + i as f32 * rh;
+    // more sections than fit: the list scrolls to keep the chosen one in view
+    let fit = ((sh - 82.0) / rh) as usize;
+    let first = cat.saturating_sub(fit / 2).min(CATS.len().saturating_sub(fit));
+    for (i, (name, glyph, colour)) in CATS.iter().enumerate().skip(first).take(fit) {
+        let y = sy + 74.0 + (i - first) as f32 * rh;
         if i == cat {
             let sel = if right { 0x26ffffff } else if gfx::noir() { 0xffffffff } else { accent };
             g.pill(sx + 10.0, y + 3.0, sw - 20.0, rh - 6.0, 14.0, sel);
@@ -870,7 +1191,13 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
         let fg = if i == cat && !right { if gfx::noir() { 0xff000000 } else { on_accent(accent) } } else { 0xffffffff };
         g.text(F::Semi, 25.0, name, sx + 76.0, y + rh / 2.0 + 9.0, fg, Align::Left);
     }
-
+    // more sections above or below
+    if first > 0 {
+        g.polygon(&[(sx + sw - 38.0, sy + 44.0), (sx + sw - 22.0, sy + 44.0), (sx + sw - 30.0, sy + 34.0)], 0x80ffffff);
+    }
+    if first + fit < CATS.len() {
+        g.polygon(&[(sx + sw - 38.0, sy + sh - 20.0), (sx + sw - 22.0, sy + sh - 20.0), (sx + sw - 30.0, sy + sh - 10.0)], 0x80ffffff);
+    }
 }
 
 /// A live preview of the shape and glass settings: glass cards over a bright scene.
@@ -988,13 +1315,16 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         // cover the status bar); the card starts at the first row still in view
         let first = (0..gr.rows.len()).find(|&ri| gy + ri as f32 * rh >= ptop - 2.0);
         let Some(first) = first else { continue };
+        // and the same at the bottom: rows that reach the footer (B Back · A Open) wait
+        // until they scroll into view
+        let Some(last) = (first..gr.rows.len()).rev().find(|&ri| gy + (ri + 1) as f32 * rh <= pbot + 2.0) else { continue };
         if !gr.title.is_empty() && ty >= ptop - 2.0 {
             g.text(F::Semi, 20.0, gr.title, px + 18.0, ty + 22.0, 0x99ffffff, Align::Left);
         }
         let vy = gy + first as f32 * rh;
-        g.glass(px, vy, pw, gy + gh - vy, 22.0);
+        g.glass(px, vy, pw, gy + (last + 1) as f32 * rh - vy, 22.0);
         for (ri, r) in gr.rows.iter().enumerate() {
-            if ri < first {
+            if ri < first || ri > last {
                 continue;
             }
             let ry = gy + ri as f32 * rh;
