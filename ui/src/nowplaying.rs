@@ -7,7 +7,7 @@ use crate::sys::Sys;
 use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
-pub const STYLES: [&str; 15] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted"];
+pub const STYLES: [&str; 16] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Studio"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 const CFG: &str = "/usr/saranpod/data/style.cfg";
@@ -29,7 +29,52 @@ pub struct Np<'a> {
     pub art: Option<&'a Pixmap>,
     pub bg: Option<&'a Pixmap>, // blurred cover, full screen
     pub accent: u32,
-    pub badge: String, // "Lossless", "MP3", "Buffering…"
+    pub badge: String,  // "Hi-Res Lossless", "Lossless", "MP3", "Buffering…"
+    pub detail: String, // "24-bit · 96 kHz", "320 kbps"
+}
+
+/// The honest quality of a song: (label, detail), e.g. ("Hi-Res Lossless", "24-bit · 96 kHz").
+/// `transcoded` is the bit rate the server converts to ("320"), or None for the original file.
+/// Follows Apple's naming: Lossless up to 48 kHz, Hi-Res Lossless above.
+pub fn quality(sg: &crate::ipc::Song, transcoded: Option<&str>) -> (String, String) {
+    if let Some(k) = transcoded {
+        return ("MP3".into(), format!("{k} kbps"));
+    }
+    let khz = |r: u32| {
+        let k = r as f32 / 1000.0;
+        if k.fract() < 0.05 { format!("{k:.0} kHz") } else { format!("{k:.1} kHz") }
+    };
+    match sg.suffix.as_str() {
+        "flac" | "alac" | "wav" | "aiff" | "aif" | "ape" | "wv" => {
+            let label = if sg.rate > 48000 { "Hi-Res Lossless" } else { "Lossless" };
+            let detail = match (sg.bits, sg.rate) {
+                (0, 0) => String::new(),
+                (0, r) => khz(r),
+                (b, 0) => format!("{b}-bit"),
+                (b, r) => format!("{b}-bit · {}", khz(r)),
+            };
+            (label.into(), detail)
+        }
+        "" => (String::new(), String::new()),
+        s => (s.to_uppercase(), if sg.kbps > 0 { format!("{} kbps", sg.kbps) } else { String::new() }),
+    }
+}
+
+/// Saran's sound mark: four rounded bars of a still waveform, `h` tall, from x; returns its width.
+pub fn sound_mark(g: &mut Gfx, x: f32, cy: f32, h: f32, c: u32) -> f32 {
+    let (bw, gap) = (h * 0.17, h * 0.11);
+    for (i, k) in [0.42f32, 1.0, 0.66, 0.3].iter().enumerate() {
+        let bh = h * k;
+        g.pill(x + i as f32 * (bw + gap), cy - bh / 2.0, bw, bh, bw / 2.0, c);
+    }
+    4.0 * bw + 3.0 * gap
+}
+
+/// What is playing the sound, for a device row: the name, and over Bluetooth the codec the
+/// Brick sends (SBC), so nobody thinks a lossless file reaches the earbuds untouched.
+fn route_text(sys: &Sys) -> String {
+    let (rk, rn) = sys.audio_out();
+    if rk == "bluetooth" { format!("{rn} · SBC") } else { rn }
 }
 
 /// Something on the Now Playing screen that can be focused with the D-pad and pressed.
@@ -151,9 +196,14 @@ fn badge(g: &mut Gfx, np: &Np, cx: f32, cy: f32) {
         return;
     }
     let lc = if np.st.error.is_some() { np.accent } else { 0x99ffffff };
-    let lw = g.fonts.width(F::Semi, 16.0, &np.badge) + 20.0;
+    let mark = np.badge.contains("Lossless");
+    let lw = g.fonts.width(F::Semi, 16.0, &np.badge) + 20.0 + if mark { 22.0 } else { 0.0 };
     g.pill(cx - lw / 2.0, cy - 13.0, lw, 26.0, 13.0, 0x1fffffff);
-    g.text(F::Semi, 16.0, &np.badge, cx, cy + 6.0, lc, Align::Center);
+    let mut tx = cx - lw / 2.0 + 10.0;
+    if mark {
+        tx += sound_mark(g, tx, cy, 13.0, lc) + 9.0;
+    }
+    g.text(F::Semi, 16.0, &np.badge, tx, cy + 6.0, lc, Align::Left);
 }
 
 
@@ -278,9 +328,14 @@ fn badge_left(g: &mut Gfx, np: &Np, x: f32, cy: f32) {
         return;
     }
     let lc = if np.st.error.is_some() { np.accent } else { 0xe6ffffff };
-    let lw = g.fonts.width(F::Semi, 24.0, &np.badge) + 36.0;
+    let mark = np.badge.contains("Lossless");
+    let lw = g.fonts.width(F::Semi, 24.0, &np.badge) + 36.0 + if mark { 30.0 } else { 0.0 };
     g.pill(x, cy - 22.0, lw, 44.0, 22.0, 0x33ffffff);
-    g.text(F::Semi, 24.0, &np.badge, x + lw / 2.0, cy + 9.0, lc, Align::Center);
+    let mut tx = x + 18.0;
+    if mark {
+        tx += sound_mark(g, tx, cy, 19.0, lc) + 11.0;
+    }
+    g.text(F::Semi, 24.0, &np.badge, tx, cy + 9.0, lc, Align::Left);
 }
 
 /// Repeat state colour: dim when off.
@@ -557,6 +612,61 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.text(F::Med, 19.0, &rn, wf / 2.0 + 4.0, cy0 + ch + 49.0, 0x99ffffff, Align::Center);
         }
         // ---- Cover: the artwork fills the screen, details over a dark fade (iOS 27 hero)
+        // ---- Studio: the artwork fades into its own colours on the left, the song on the
+        //      right; below, the quality with Saran's sound mark, the time, and what plays it
+        15 => {
+            wd::backdrop(g, np.bg, np.accent, 0x8c000000);
+            let (ax, ay, asz) = (0.0f32, 70.0f32, 430.0f32);
+            match np.art {
+                Some(img) => g.faded_art(img, ax, ay, asz, 0.45, 0.4),
+                None => art(g, np, 48.0, 110.0, 320.0, 24.0),
+            }
+            g.vgradient(0.0, 0.0, wf, 110.0, 0x80000000, 0x00000000);
+            wd::status(g, sys, 48.0, wf - 48.0);
+            g.text(F::Med, 22.0, "Music", 168.0, 58.0, 0x80ffffff, Align::Left);
+            let (tx, tw) = (wf * 0.47, wf * 0.53 - 56.0);
+            g.marquee(F::Bold, 46.0, &sg.title, tx, 220.0, tw, 0xffffffff, Align::Left);
+            let a = g.fit(F::Med, 32.0, &sg.artist, tw);
+            g.text(F::Med, 32.0, &a, tx, 268.0, 0xb3ffffff, Align::Left);
+            let al = g.fit(F::Med, 32.0, &sg.album, tw);
+            g.text(F::Med, 32.0, &al, tx, 312.0, 0x73ffffff, Align::Left);
+            let x = 56.0;
+            let w = wf - 2.0 * x;
+            // quality: the mark and its name, the numbers after it
+            let qy = 528.0;
+            let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
+            let mut qx = x;
+            if np.badge.contains("Lossless") {
+                qx += sound_mark(g, qx, qy - 10.0, 30.0, lc) + 14.0;
+            }
+            if !np.badge.is_empty() {
+                let b = g.fit(F::Semi, 32.0, &np.badge, w - 330.0);
+                g.text(F::Semi, 32.0, &b, qx, qy, lc, Align::Left);
+                qx += g.fonts.width(F::Semi, 32.0, &b) + 16.0;
+            }
+            if !np.detail.is_empty() && st.error.is_none() {
+                g.text(F::Med, 22.0, &np.detail, qx, qy - 1.0, 0x80ffffff, Align::Left);
+            }
+            star(g, x + w - 92.0, qy - 10.0, 20.0, 0xe6ffffff, sg.starred);
+            hit_c(Act::Star, x + w - 92.0, qy - 10.0, 28.0);
+            more(g, x + w - 20.0, qy - 10.0, 20.0, 0xe6ffffff);
+            hit_c(Act::More, x + w - 20.0, qy - 10.0, 28.0);
+            let dur = st.duration.max(1.0);
+            g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x, 572.0, 0x99ffffff, Align::Left);
+            g.text(F::Med, 20.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, 572.0, 0x99ffffff, Align::Right);
+            bar(g, x, 592.0, w, 8.0, frac(st), 0x40ffffff, 0xe6ffffff, 0.0);
+            hit(Act::Seek, x - 8.0, 576.0, w + 16.0, 40.0);
+            // what plays it, and lyrics / Up Next
+            let ry = 676.0;
+            g.glyph(sys.audio_icon(), x + 14.0, ry, 26.0, 0xccffffff);
+            let rn = g.fit(F::Med, 24.0, &route_text(sys), w - 220.0);
+            g.text(F::Med, 24.0, &rn, x + 42.0, ry + 8.0, 0xccffffff, Align::Left);
+            hit(Act::Route, x - 8.0, ry - 24.0, g.fonts.width(F::Med, 24.0, &rn) + 64.0, 48.0);
+            lyrics(g, x + w - 92.0, ry, 32.0, 0xccffffff);
+            hit_c(Act::Lyrics, x + w - 92.0, ry, 28.0);
+            list(g, x + w - 20.0, ry, 32.0, 0xccffffff);
+            hit_c(Act::Queue, x + w - 20.0, ry, 28.0);
+        }
         1 => {
             match np.art {
                 Some(img) => g.image(img, 0.0, 0.0, wf, hf, 0.0, 1.0),

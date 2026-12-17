@@ -59,6 +59,9 @@ pub fn song(v: &Value) -> Song {
         suffix: s(v, "suffix").to_lowercase(),
         duration: v["duration"].as_u64().unwrap_or(0) as u32,
         starred: !v["starred"].is_null(),
+        bits: v["bitDepth"].as_u64().unwrap_or(0) as u32,
+        rate: v["samplingRate"].as_u64().unwrap_or(0) as u32,
+        kbps: v["bitRate"].as_u64().unwrap_or(0) as u32,
     }
 }
 
@@ -527,7 +530,7 @@ pub mod local {
             let (artist, title) = stem.split_once(" - ").map(|(a, t)| (a.trim().to_string(), t.trim().to_string())).unwrap_or_else(|| (String::new(), stem.to_string()));
             let id = format!("file:{}", p.display());
             let added = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-            let song = Song { id: id.clone(), title, artist, album: folder.to_string(), cover: id, suffix: ext, duration: 0, starred: folder == "Starred" };
+            let song = Song { id: id.clone(), title, artist, album: folder.to_string(), cover: id, suffix: ext, duration: 0, starred: folder == "Starred", ..Default::default() };
             out.push(Track { song, folder: folder.to_string(), added });
         }
     }

@@ -1670,7 +1670,8 @@ fn preview(g: &mut Gfx, app: &mut App, key: &str, style: usize) -> Pixmap {
     if key == "player" {
         let st = app.music.clone();
         let badge = if sample { "Sample".to_string() } else { String::new() };
-        let np = nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge };
+        let detail = String::new();
+        let np = nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge, detail };
         nowplaying::draw(g, &app.sys, style, &np);
     } else {
         let (old_style, old_set, old_zone) = (app.widget_style, app.set.take(), app.zone);

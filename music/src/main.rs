@@ -338,14 +338,29 @@ fn draw_mini(g: &mut Gfx, app: &mut App) {
 /// Now Playing, in the style chosen in SaranPod (Select cycles it).
 fn draw_now(g: &mut Gfx, app: &mut App) {
     let st = app.state.clone();
+    let q = app.srv.quality();
+    // what actually streams: the same rule as Server::stream_url
+    let (label, detail) = st
+        .song
+        .as_ref()
+        .map(|sg| {
+            let native = matches!(sg.suffix.as_str(), "mp3" | "flac" | "m4a" | "aac" | "alac" | "ogg" | "oga" | "wav" | "mp4");
+            let mp3 = match q.as_str() {
+                _ if sg.id.starts_with("file:") => None,
+                "mp3_192" => Some("192"),
+                "mp3_320" => Some("320"),
+                _ if !native => Some("320"),
+                _ => None,
+            };
+            saranpod_ui::nowplaying::quality(sg, mp3)
+        })
+        .unwrap_or_default();
     let badge = match &st.song {
         _ if st.error.is_some() => g.fit(F::Semi, 16.0, st.error.as_deref().unwrap_or_default(), 300.0),
         _ if st.buffering => "Buffering…".into(),
-        Some(sg) if !app.srv.quality().starts_with("mp3") && matches!(sg.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".into(),
-        Some(sg) => sg.suffix.to_uppercase(),
-        None => String::new(),
+        _ => label,
     };
-    let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.backdrop.as_ref(), accent: app.theme.accent, badge };
+    let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.backdrop.as_ref(), accent: app.theme.accent, badge, detail };
     app.npui.draw(g, &app.sys, app.np_style, &np);
 }
 

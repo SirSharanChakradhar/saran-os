@@ -9,14 +9,14 @@ fn main() {
     let bg = gfx::backdrop(&art);
     let sys = saranpod_ui::sys::Sys::new();
     let st = State {
-        song: Some(Song { id: "1".into(), title: "Good Days".into(), artist: "SZA".into(), album: "SOS".into(), cover: "c".into(), suffix: "flac".into(), duration: 241, starred: true }),
+        song: Some(Song { id: "1".into(), title: "Good Days".into(), artist: "SZA".into(), album: "SOS".into(), cover: "c".into(), suffix: "flac".into(), duration: 241, starred: true, bits: 24, rate: 96000, kbps: 2800 }),
         next: Some(Song { title: "Blue hour".into(), artist: "Lena Ortiz".into(), ..Default::default() }),
         index: 2, count: 12, playing: true, position: 83.0, duration: 241.0, loaded: 0.7, ..Default::default()
     };
     let words = ["Tholi velugula thalupulu theravaga", "Vidhinikamaarchaga varamulu kosaraga raa", "Idi kalakaadu nizamani okapari", "Gaganame dhigi bhuvikedhuraina", "Hrudayamu tholi parichayamuna", "Magidi magidi", "Nee kosame naa prathi kshanam"];
     saranpod_ui::nowplaying::preview_lyrics("1", words.iter().enumerate().map(|(i, w)| (i as i64 * 20000, w.to_string())).collect());
     for style in 0..saranpod_ui::nowplaying::STYLES.len() {
-        let np = saranpod_ui::nowplaying::Np { st: &st, art: Some(&art), bg: Some(&bg), accent: gfx::RED, badge: "Lossless".into() };
+        let np = saranpod_ui::nowplaying::Np { st: &st, art: Some(&art), bg: Some(&bg), accent: gfx::RED, badge: "Hi-Res Lossless".into(), detail: "24-bit · 96 kHz".into() };
         let _ = saranpod_ui::nowplaying::draw(&mut g, &sys, style, &np);
         save(&g, &format!("{out}/np{style}.png"));
     }

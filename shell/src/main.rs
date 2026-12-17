@@ -2175,12 +2175,8 @@ fn draw_refresh(g: &mut Gfx, since: Instant) {
 fn draw_standby(g: &mut Gfx, app: &mut App) {
     if app.music.song.is_some() && app.music.playing {
         let st = app.music.clone();
-        let badge = match &st.song {
-            Some(s) if matches!(s.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".to_string(),
-            Some(s) => s.suffix.to_uppercase(),
-            None => String::new(),
-        };
-        let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge };
+        let (badge, detail) = st.song.as_ref().map(|s| saranpod_ui::nowplaying::quality(s, None)).unwrap_or_default();
+        let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge, detail };
         let _ = saranpod_ui::nowplaying::draw(g, &app.sys, 13, &np);
         return;
     }
@@ -3368,13 +3364,9 @@ fn main() {
             g.shift(dx, dy);
         } else if app.now {
             let st = app.music.clone();
-            let badge = match &st.song {
-                _ if st.buffering => "Buffering…".to_string(),
-                Some(s) if matches!(s.suffix.as_str(), "flac" | "alac" | "wav") => "Lossless".to_string(),
-                Some(s) => s.suffix.to_uppercase(),
-                None => String::new(),
-            };
-            let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge };
+            let (badge, detail) = st.song.as_ref().map(|s| saranpod_ui::nowplaying::quality(s, None)).unwrap_or_default();
+            let badge = if st.buffering { "Buffering…".to_string() } else { badge };
+            let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.art_bg.as_ref(), accent: app.theme.accent, badge, detail };
             app.npui.draw(&mut g, &app.sys, app.np_style, &np);
             if st.song.is_none() {
                 app.now = false;
