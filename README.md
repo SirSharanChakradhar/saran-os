@@ -7,6 +7,8 @@ from internal memory, so it works with or without an SD card.
 
 ![Home](screenshots/home.jpg)
 
+![Home, then Now Playing in six of its styles](screenshots/tour.gif)
+
 | Widgets | Control Centre | App Library |
 |---|---|---|
 | ![Widgets](screenshots/widgets.jpg) | ![Control Centre](screenshots/control-centre.jpg) | ![App Library](screenshots/app-library.jpg) |
