@@ -492,6 +492,34 @@ pub enum Align {
 }
 
 impl Gfx {
+    /// Move the whole frame by (dx, dy) pixels, black where it left. StandBy moves a few
+    /// pixels every minute so nothing sits on the same pixels for hours (screen ghosting).
+    pub fn shift(&mut self, dx: i32, dy: i32) {
+        let (w, h) = (self.px.width() as i32, self.px.height() as i32);
+        if dx == 0 && dy == 0 || dx.abs() >= w || dy.abs() >= h {
+            return;
+        }
+        let src = self.px.data().to_vec();
+        let out = self.px.data_mut();
+        out.fill(0);
+        for i in out.chunks_exact_mut(4) {
+            i[3] = 255;
+        }
+        for y in 0..h {
+            let sy = y - dy;
+            if sy < 0 || sy >= h {
+                continue;
+            }
+            let (x0, x1) = (dx.max(0), (w + dx).min(w));
+            let d = ((y * w + x0) * 4) as usize;
+            let sidx = ((sy * w + x0 - dx) * 4) as usize;
+            let n = ((x1 - x0) * 4) as usize;
+            out[d..d + n].copy_from_slice(&src[sidx..sidx + n]);
+        }
+    }
+}
+
+impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
         Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new() }
     }
@@ -1012,7 +1040,7 @@ impl Gfx {
         }
     }
 
-    /// A card whose top `art_h` is the artwork edge to edge (cropped to fit), melting into
+    /// A card over the artwork blurred; the whole cover, uncropped, sits in the top `art_h`,
     /// `base` below it, all inside one rounded shape: the big Now Playing card.
     pub fn art_card(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, art_h: f32, base: u32) {
         let (cw, ch) = (w.max(1.0) as u32, h.max(1.0) as u32);
@@ -1028,30 +1056,34 @@ impl Gfx {
         }
         let Some(mut card) = Pixmap::new(cw, ch) else { return };
         card.fill(col(base));
-        if let Some(mut art) = Pixmap::new(cw, art_h.max(1.0) as u32) {
-            let k = (w / img.width() as f32).max(art_h / img.height() as f32);
-            let ox = (w - img.width() as f32 * k) / 2.0;
-            let oy = (art_h - img.height() as f32 * k) / 2.0;
-            let pp = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
-            art.draw_pixmap(0, 0, img.as_ref(), &pp, Transform::from_row(k, 0.0, 0.0, k, ox, oy), None);
-            // the lower part of the artwork fades out into the base
-            if let (Some(rc), Some(sh)) = (
-                Rect::from_xywh(0.0, 0.0, w, art_h),
-                LinearGradient::new(
-                    Point::from_xy(0.0, 0.0),
-                    Point::from_xy(0.0, art_h),
-                    vec![GradientStop::new(0.0, col(0xffffffff)), GradientStop::new(0.55, col(0xffffffff)), GradientStop::new(1.0, col(0x00ffffff))],
-                    SpreadMode::Pad,
-                    Transform::identity(),
-                ),
-            ) {
-                let mut p = Paint::default();
-                p.shader = sh;
-                p.blend_mode = tiny_skia::BlendMode::DestinationIn;
-                art.fill_rect(rc, &p, Transform::identity(), None);
+        let pp = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
+        // behind everything: the artwork itself, blurred (drawn tiny, then scaled up) and
+        // darkened, so the card takes the cover's colours without cropping it
+        let (sw, sh2) = ((cw / 24).max(2), (ch / 24).max(2));
+        if let Some(mut small) = Pixmap::new(sw, sh2) {
+            let k = (sw as f32 / img.width() as f32).max(sh2 as f32 / img.height() as f32);
+            let (ox, oy) = ((sw as f32 - img.width() as f32 * k) / 2.0, (sh2 as f32 - img.height() as f32 * k) / 2.0);
+            small.draw_pixmap(0, 0, img.as_ref(), &pp, Transform::from_row(k, 0.0, 0.0, k, ox, oy), None);
+            // two bilinear steps up (tiny → a quarter → full) so it is smooth, not blocky
+            let (mw, mh) = ((cw / 4).max(2), (ch / 4).max(2));
+            if let Some(mut mid) = Pixmap::new(mw, mh) {
+                mid.draw_pixmap(0, 0, small.as_ref(), &pp, Transform::from_scale(mw as f32 / sw as f32, mh as f32 / sh2 as f32), None);
+                card.draw_pixmap(0, 0, mid.as_ref(), &pp, Transform::from_scale(cw as f32 / mw as f32, ch as f32 / mh as f32), None);
             }
-            card.draw_pixmap(0, 0, art.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            if let Some(rc) = Rect::from_xywh(0.0, 0.0, w, h) {
+                card.fill_rect(rc, &paint((base & 0x00ffffff) | 0x8c000000), Transform::identity(), None);
+            }
         }
+        // the whole cover, uncropped: a rounded square in the top part
+        let side = (art_h - 40.0).min(w - 48.0).max(1.0);
+        let (ax, ay) = ((w - side) / 2.0, 28.0);
+        for k in 1..=4 {
+            let k = k as f32;
+            if let Some(path) = rrect(ax - k * 2.0, ay + k * 3.0, side + k * 4.0, side + k * 2.0, 22.0 + k * 2.0) {
+                card.fill_path(&path, &paint(0x14000000), FillRule::Winding, Transform::identity(), None);
+            }
+        }
+        Self::image_into(&mut card, img, ax, ay, side, side, 20.0, 1.0);
         let Some(mut out) = Pixmap::new(cw, ch) else { return };
         Self::image_into(&mut out, &card, 0.0, 0.0, cw as f32, ch as f32, r, 1.0);
         self.px.draw_pixmap(x.round() as i32, y.round() as i32, out.as_ref(), &PixmapPaint::default(), Transform::identity(), None);

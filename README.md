@@ -1,28 +1,79 @@
-# SaranPod for NextUI
+# Saran OS
 
-An iOS 27 / Liquid Glass style home screen and Navidrome music player for the
-**TrimUI Brick** running [NextUI](https://github.com/LoveRetro/NextUI). Written in Rust
-(SDL2 + tiny-skia), no web views, no Python on the device.
+A small operating system for the **TrimUI Brick**: a home screen, a music player, Control
+Centre, Settings and a set of everyday apps, all drawn in one design. Written in Rust (SDL2 +
+tiny-skia): no web views, no Python on the device. It runs straight on the Brick's stock firmware
+from internal memory, so it works with or without an SD card.
 
-| Home | Widgets | Now Playing |
+![Home](screenshots/home.jpg)
+
+| Widgets | Control Centre | App Library |
 |---|---|---|
-| ![Home](screenshots/home.jpg) | ![Widgets](screenshots/widgets.jpg) | ![Now Playing](screenshots/now-playing.jpg) |
+| ![Widgets](screenshots/widgets.jpg) | ![Control Centre](screenshots/control-centre.jpg) | ![App Library](screenshots/app-library.jpg) |
 
-Two paks that share one design kit:
+## What's in it
 
-- **SaranPod** (`SaranPod.pak`): the home screen. NextUI boots straight into it.
-  - Home: menu, a big music card, and a glass dock of apps.
-  - Widgets page (D-pad left): square and wide widgets such as calendar, battery, Wi-Fi,
-    storage and system. Clocks are optional. Pin up to two to Home.
-  - App Library (D-pad right): your paks in categories, with consoles under Games.
-  - Control Centre (D-pad up): Wi-Fi and Bluetooth, music, brightness and volume sliders,
-    the audio output, restart, power and sleep.
-  - Now Playing in four styles (Classic, Cover, Glass, Minimal). Press SELECT to switch.
-  - The D-pad moves freely: it jumps to the nearest item in the direction you press.
-- **SaranPod Music** (`SaranPod Music.pak`): a Navidrome / Subsonic player.
-  - Playlists, artists, albums, songs, recently added and favourites.
-  - Music keeps playing in a small background service after you leave the app.
-  - The home screen shows and controls whatever is playing.
+- **Home**: a menu, a big music card with the whole cover over its own blurred colours, and a
+  dock of your apps. Pin up to two widgets next to it.
+- **Widgets** (D-pad left): weather, panchang, clocks, calendar, battery, Wi-Fi, storage, notes,
+  flashlight and timer.
+- **Control Centre**: Wi-Fi, Bluetooth, the music that's playing, brightness and volume, the
+  audio output, restart, power off and screen off.
+- **App Library** (D-pad right): apps sorted into folders, Saran's own apps first.
+- **Settings**: Wi-Fi, Bluetooth, sound, display, appearance, Home Screen, music, battery, apps,
+  accounts and more, laid out like a phone's.
+- **Three looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
+  cards with a thin bright rim) and **Liquid** (clear glass that bends the wallpaper at its edges).
+
+## Music
+
+Saran Music plays your [Navidrome](https://www.navidrome.org) (Subsonic) library: playlists,
+artists, albums, songs, recently added and favourites, with synced lyrics. Music keeps playing
+in a small background service after you leave the app, and Home, Control Centre and the widgets
+all show and control it.
+
+| | | |
+|---|---|---|
+| ![Music](screenshots/music.jpg) | ![Cover](screenshots/np-cover.jpg) | ![Classic](screenshots/np-classic.jpg) |
+
+### Now Playing, fifteen ways
+
+Press SELECT on Now Playing (or both light buttons together) to change the style. Each one
+follows the chosen look.
+
+| | | |
+|---|---|---|
+| ![Glass](screenshots/np-glass.jpg) | ![Lyrics](screenshots/np-lyrics.jpg) | ![Noir](screenshots/np-noir.jpg) |
+| ![Island](screenshots/np-island.jpg) | ![Card](screenshots/np-card.jpg) | ![Classic v2](screenshots/np-classic-v2.jpg) |
+| ![Saran](screenshots/np-saran.jpg) | ![Tinted](screenshots/np-tinted.jpg) | ![Retro](screenshots/np-retro.jpg) |
+
+Classic, Cover, Glass, Minimal, Saran, Island, Card, Retro, Classic v2, Classic v3, Lyrics,
+Square, Noir, StandBy and Tinted.
+
+## Saran apps
+
+Built in, with a widget each and their settings in **Settings › Apps** (or START inside the app).
+
+| | | |
+|---|---|---|
+| ![Saran apps](screenshots/saran-apps.jpg) | ![Clock](screenshots/app-clock.jpg) | ![Weather](screenshots/app-weather.jpg) |
+| ![Panchang](screenshots/app-panchang.jpg) | ![Calendar](screenshots/app-calendar.jpg) | ![Battery](screenshots/app-battery.jpg) |
+| ![Calculator](screenshots/app-calculator.jpg) | ![Files](screenshots/app-files.jpg) | ![Settings](screenshots/settings.jpg) |
+
+| App | What it does |
+|---|---|
+| Clock | World clock, stopwatch with lap times, timer |
+| Calculator | A calculator with a history tape |
+| Weather | Now, the next hours and seven days ([Open-Meteo](https://open-meteo.com), no key needed) |
+| Notes | Your [Memos](https://usememos.com) notes: read them, and write new ones |
+| Panchang | Tithi, nakshatra, yoga, karana, sunrise and sunset, Rahu Kalam and the other times of the day, worked out on the Brick itself |
+| Calendar | A month with each day's tithi; Ekadashi, Purnima and Amavasya marked. The icon shows today's date |
+| Flashlight | The screen and all fourteen of the Brick's lights, in white, warm or night red |
+| Battery | Level, time left, today's charge as a curve, health, cycles and temperature |
+| Files | The SD card and the Brick's own storage: browse, sort, read text files, delete files |
+
+The place for weather and panchang comes from Settings › Apps, or else from the time zone
+(India: Tirupati).
 
 ## Build
 
@@ -90,7 +141,7 @@ The settings are kept in internal storage (`/usr/saranpod/data/navidrome.cfg`), 
 SD card. Requests use Subsonic's salted token auth, so the password itself is never sent.
 Songs in `/Music` on the SD card play without any server.
 
-## Pop-up apps
+## More apps
 
 Some widgets are small apps: press A on the tile to open them over the current screen.
 
@@ -124,9 +175,7 @@ how the plan usage reaches it). On the Brick, open Claude and press Y ("Answer h
 The hook never allows anything by itself. If the bridge isn't running, the Brick isn't
 answering, or nobody answers in 90 seconds, Claude Code shows its normal prompt.
 
-## Saran — the OS (Brick, internal memory)
-
-Saran is the operating system; SaranPod is the device and its home screen.
+## How it runs (Brick, internal memory)
 
 The Brick can run SaranPod as its whole system: **kernel -> stock firmware services -> SaranPod**.
 No NextUI and no stock menu run, and every program on top of the stock firmware is this repo's Rust:
@@ -142,12 +191,14 @@ No NextUI and no stock menu run, and every program on top of the stock firmware 
 `saranpod-sysd status | vol <0-20> | bright <0-10> | cpu <mode> | wifi on/off | bt on/off | poweroff | reboot`
 also work from a shell. Settings live in `/usr/saranpod/data/hw.cfg`.
 
+Saran itself and its apps live in internal memory; apps you add live on the SD card
+(`Tools/tg5040`), where they are listed alongside Saran's own.
+
 Install: put the binaries in `/usr/saranpod/bin/`, the two paks and `data/` in `/usr/saranpod/`,
 fonts and the icon pack in `/mnt/UDISK/saranpod/{fonts,cuscon}` (linked from each pak's `res/`),
 `internal/boot.sh` and `internal/home.sh` in `/usr/saranpod/`, and `internal/runtrimui.sh` as
 `/usr/trimui/bin/runtrimui.sh` (keep the old one). `boot.sh` bind-mounts the internal folders over
-their SD card paths, so the programs' paths don't change. Apps can live on internal memory too:
-a pak in `/mnt/UDISK/Apps/<name>.pak` is bind-mounted at `Tools/tg5040/<name>.pak` at boot.
+their SD card paths, so the programs' paths don't change.
 
 Safety: a file named `saranpod-off` on the SD card makes the Brick start the old way; if
 `saranpod-sshd` isn't listening within 3 s, dropbear from the SD card is started instead; ADB (stock)

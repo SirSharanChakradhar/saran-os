@@ -1091,6 +1091,16 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
 }
 
 fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
+    if kind == "stock" && name == "calapp" {
+        // Calendar shows today, like iOS: the weekday in red over the day's number
+        let (wd, d, _) = saranpod_ui::date();
+        let day = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][wd.clamp(0, 6) as usize];
+        let r = s * 0.225;
+        g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, 0xffffffff);
+        g.text(F::Bold, s * 0.17, day, x + s / 2.0, y + s * 0.30, 0xffff3b30, Align::Center);
+        g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, 0xff1c1c1e, Align::Center);
+        return;
+    }
     if kind == "stock" {
         let icon = stock::STOCK.iter().find(|q| q.0 == name).map(|q| q.2).unwrap_or("app_launcher");
         if let Some(img) = app.theme.file(&format!("res/cuscon/{icon}.png"), 144) {

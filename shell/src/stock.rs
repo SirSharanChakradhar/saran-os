@@ -593,6 +593,8 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
             // a place by name (Settings › Apps), or the time zone's city ("Australia/Brisbane")
             let city = match other {
                 Some(v) if !v.is_empty() && !v[0].is_empty() => v.join(", "),
+                // India's one time zone is named after Kolkata: Saran's home default is Tirupati
+                _ if matches!(zone, "Asia/Kolkata" | "Asia/Calcutta") => "Tirupati".to_string(),
                 _ => zone.rsplit('/').next().unwrap_or("London").replace('_', " "),
             };
             let city = city.split(',').next().unwrap_or(&city).trim().to_string();
