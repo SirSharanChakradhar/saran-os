@@ -622,8 +622,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             wd::backdrop(g, np.bg, np.accent, 0x66000000);
             wd::status(g, sys, 48.0, wf - 48.0);
             let (cx0, cy0, cw, ch) = (36.0f32, 104.0f32, wf - 72.0, 600.0f32);
-            g.shadow(cx0, cy0, cw, ch, 60.0, 2.5);
-            g.pill(cx0, cy0, cw, ch, 60.0, 0xf0121214);
+            g.glass(cx0, cy0, cw, ch, 60.0); // follows the look: glass, Noir or liquid
             let asz = ch - 72.0;
             art(g, np, cx0 + 36.0, cy0 + 36.0, asz, 24.0);
             let x = cx0 + 36.0 + asz + 40.0;
@@ -721,8 +720,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             wd::backdrop(g, np.bg, np.accent, 0x99000000);
             wd::status(g, sys, 48.0, wf - 48.0);
             let (cx0, cy0, cw, ch) = (60.0f32, 170.0f32, wf - 120.0, 430.0f32);
-            g.shadow(cx0, cy0, cw, ch, 100.0, 3.0);
-            g.pill(cx0, cy0, cw, ch, 100.0, 0xff000000);
+            g.glass(cx0, cy0, cw, ch, 100.0);
             let x = cx0 + 60.0;
             art(g, np, x, cy0 + 54.0, 150.0, 30.0);
             let tx = x + 186.0;
@@ -735,7 +733,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let py = cy0 + 262.0;
             g.text(F::Med, 25.0, &mmss(st.position.min(dur)), x, py + 9.0, 0x99ffffff, Align::Left);
             g.text(F::Med, 25.0, &format!("−{}", mmss(dur - st.position.min(dur))), cx0 + cw - 60.0, py + 9.0, 0x99ffffff, Align::Right);
-            bar(g, x + 80.0, py - 8.0, cw - 120.0 - 180.0, 16.0, frac(st), 0xff2c2c2e, 0xff8e8e93, 0.0);
+            bar(g, x + 80.0, py - 8.0, cw - 120.0 - 180.0, 16.0, frac(st), 0x33ffffff, 0xd9ffffff, 0.0);
             hit(Act::Seek, x + 72.0, py - 24.0, cw - 120.0 - 164.0, 48.0);
             hit_c(Act::Lyrics, cx0 + cw - 92.0, cy0 + 112.0, 36.0);
             let cyy = cy0 + 352.0;
@@ -753,17 +751,16 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         }
         // ---- Card: square dark music card
         6 => {
-            g.vgradient(0.0, 0.0, wf, hf, 0xff3b404c, 0xff262a32);
+            wd::backdrop(g, np.bg, np.accent, 0x80000000);
             wd::status(g, sys, 48.0, wf - 48.0);
             let (cw, ch) = (560.0f32, 600.0f32);
             let (cx0, cy0) = (wf / 2.0 - cw / 2.0, 108.0);
-            g.shadow(cx0, cy0, cw, ch, 60.0, 3.0);
-            g.pill(cx0, cy0, cw, ch, 60.0, 0xff1e2129);
-            g.circle(cx0 + 72.0, cy0 + 72.0, 32.0, 0xff353a46);
+            g.glass(cx0, cy0, cw, ch, 60.0);
+            g.circle(cx0 + 72.0, cy0 + 72.0, 32.0, 0x26ffffff);
             g.heart(cx0 + 72.0, cy0 + 72.0, 26.0, if sg.starred { np.accent } else { 0xccffffff });
             hit_c(Act::Star, cx0 + 72.0, cy0 + 72.0, 34.0);
             hit_c(Act::Route, cx0 + cw - 72.0, cy0 + 72.0, 34.0);
-            g.circle(cx0 + cw - 72.0, cy0 + 72.0, 32.0, 0xff353a46);
+            g.circle(cx0 + cw - 72.0, cy0 + 72.0, 32.0, 0x26ffffff);
             g.glyph("speaker", cx0 + cw - 72.0, cy0 + 72.0, 26.0, 0xccffffff);
             let asz = 230.0;
             let (ax, ay) = (cx0 + 44.0, cy0 + 170.0);
@@ -771,7 +768,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let tx = ax + asz + 28.0;
             let tw = cx0 + cw - 40.0 - tx;
             let a = g.fit(F::Med, 21.0, &sg.artist, tw);
-            g.text(F::Med, 21.0, &a, tx, ay + 30.0, 0x99c8cdd8, Align::Left);
+            g.text(F::Med, 21.0, &a, tx, ay + 30.0, 0x99ffffff, Align::Left);
             for (k, l) in wd::wrap(g, F::Bold, 31.0, &sg.title, tw, 3).iter().enumerate() {
                 g.text(F::Bold, 31.0, l, tx, ay + 74.0 + k as f32 * 38.0, 0xffffffff, Align::Left);
             }
@@ -779,20 +776,20 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::Toggle, tx + 38.0, by, 40.0);
             hit_c(Act::Prev, tx + 118.0, by, 31.0);
             hit_c(Act::Next, tx + 186.0, by, 31.0);
-            g.circle(tx + 38.0, by, 38.0, 0xff353a46);
+            g.circle(tx + 38.0, by, 38.0, 0x26ffffff);
             if st.playing { g.pause(tx + 38.0, by, 30.0, 0xffffffff) } else { g.play(tx + 41.0, by, 32.0, 0xffffffff) }
-            g.circle(tx + 118.0, by, 29.0, 0xff353a46);
+            g.circle(tx + 118.0, by, 29.0, 0x26ffffff);
             g.skip(tx + 118.0, by, 24.0, 0xffffffff, false);
-            g.circle(tx + 186.0, by, 29.0, 0xff353a46);
+            g.circle(tx + 186.0, by, 29.0, 0x26ffffff);
             g.skip(tx + 186.0, by, 24.0, 0xffffffff, true);
             let (px, pw, py) = (ax, cw - 88.0, cy0 + ch - 112.0);
             hit(Act::Seek, px - 8.0, py - 14.0, pw + 16.0, 34.0);
-            g.pill(px, py, pw, 6.0, 3.0, 0xff2e333d);
+            g.pill(px, py, pw, 6.0, 3.0, 0x33ffffff);
             let fw = (pw * frac(st)).max(6.0);
-            g.hgradient(px, py, fw, 6.0, 0xff5b6170, 0xffcbb68c);
+            g.pill(px, py, fw, 6.0, 3.0, 0xe6ffffff);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, 21.0, &mmss(st.position.min(dur)), px, py + 52.0, 0x99c8cdd8, Align::Left);
-            g.text(F::Med, 21.0, &mmss(dur), px + pw, py + 52.0, 0x99c8cdd8, Align::Right);
+            g.text(F::Med, 21.0, &mmss(st.position.min(dur)), px, py + 52.0, 0x99ffffff, Align::Left);
+            g.text(F::Med, 21.0, &mmss(dur), px + pw, py + 52.0, 0x99ffffff, Align::Right);
             g.glyph("shuffle", wf / 2.0 - 30.0, py + 44.0, 28.0, 0xe6ffffff);
             hit_c(Act::Shuffle, wf / 2.0 - 30.0, py + 44.0, 24.0);
             repeat(g, wf / 2.0 + 30.0, py + 44.0, 28.0, rep_col(st));
@@ -967,18 +964,10 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         }
         // ---- Retro: glossy 2010s skeuomorphic player
         _ => {
-            g.fill(0xffd8d8d8);
-            for k in (0..H as i32).step_by(6) {
-                g.rect(0.0, k as f32, wf, 2.0, 0x0d000000);
-            }
+            wd::backdrop(g, np.bg, np.accent, 0x80000000);
             let (px0, py0, pw, ph) = (100.0f32, 150.0f32, wf - 200.0, 470.0f32);
-            g.shadow(px0, py0, pw, ph, 12.0, 2.5);
-            g.pill(px0, py0, pw, ph, 12.0, 0xff1e1e20);
+            g.glass(px0, py0, pw, ph, 28.0);
             let top = 340.0;
-            if let Some(b) = np.bg {
-                g.image(b, px0, py0, pw, top, 12.0, 0.55);
-            }
-            g.pill(px0, py0, pw, top, 12.0, 0x66000000);
             let asz = 280.0;
             g.rect(px0 + 28.0, py0 + 28.0, asz + 4.0, asz + 4.0, 0x33ffffff);
             art(g, np, px0 + 30.0, py0 + 30.0, asz, 2.0);
@@ -997,15 +986,14 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.glyph("speaker", x + w - 12.0, vy, 30.0, 0xffcfcfcf);
             let (vl, vw) = (x + 40.0, w - 84.0);
             hit(Act::Volume, x, vy - 22.0, w, 44.0);
-            g.pill(vl, vy - 5.0, vw, 10.0, 5.0, 0xff0d0d0d);
+            g.pill(vl, vy - 5.0, vw, 10.0, 5.0, 0x40000000);
             let vf = vw * sys.volume() as f32 / 20.0;
             g.vgradient(vl, vy - 4.0, vf.max(8.0), 8.0, 0xff7cc4ff, 0xff1f74d1);
             g.circle(vl + vf, vy, 14.0, 0xff9a9a9a);
             g.circle(vl + vf, vy - 1.0, 12.0, 0xfff2f2f2);
             // control bar
             let by = py0 + top;
-            g.vgradient(px0, by, pw, ph - top, 0xff3a3a3d, 0xff1b1b1d);
-            g.rect(px0, by, pw, 1.0, 0x33ffffff);
+            g.rect(px0 + 24.0, by, pw - 48.0, 1.0, 0x26ffffff);
             let cy = by + (ph - top) / 2.0;
             hit_c(Act::Prev, px0 + 62.0, cy, 30.0);
             hit_c(Act::Toggle, px0 + 126.0, cy, 30.0);
@@ -1013,14 +1001,13 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.skip(px0 + 62.0, cy, 34.0, 0xffe6e6e6, false);
             if st.playing { g.pause(px0 + 126.0, cy, 36.0, 0xffe6e6e6) } else { g.play(px0 + 129.0, cy, 38.0, 0xffe6e6e6) }
             g.skip(px0 + 190.0, cy, 34.0, 0xffe6e6e6, true);
-            g.rect(px0 + 240.0, by + 12.0, 1.0, ph - top - 24.0, 0xff0a0a0a);
-            g.rect(px0 + 241.0, by + 12.0, 1.0, ph - top - 24.0, 0x22ffffff);
+            g.rect(px0 + 240.0, by + 22.0, 1.0, ph - top - 44.0, 0x26ffffff);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 22.0, &mmss(st.position.min(dur)), px0 + 270.0, cy + 8.0, 0xffcfcfcf, Align::Left);
             g.text(F::Med, 22.0, &mmss(dur), px0 + pw - 30.0, cy + 8.0, 0xffcfcfcf, Align::Right);
             let (bl, bw) = (px0 + 340.0, pw - 30.0 - 80.0 - 340.0);
             hit(Act::Seek, bl - 8.0, cy - 20.0, bw + 16.0, 40.0);
-            g.pill(bl, cy - 6.0, bw, 12.0, 6.0, 0xff0d0d0d);
+            g.pill(bl, cy - 6.0, bw, 12.0, 6.0, 0x40000000);
             let bf = (bw * frac(st)).max(12.0);
             g.vgradient(bl + 1.0, cy - 5.0, bf - 2.0, 10.0, 0xff6cc0ff, 0xff1d6fcf);
         }

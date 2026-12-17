@@ -352,6 +352,20 @@ fn draw_now(g: &mut Gfx, app: &mut App) {
 // ---------------------------------------------------------------- main
 
 fn main() {
+    // `saranpod-music --send '<json>'` (or the JSON on stdin): one request to the music
+    // service, its answer printed. For scripts: `{"cmd":"toggle"}`, `{"cmd":"play","songs":[…]}`.
+    if let Some(i) = std::env::args().position(|a| a == "--send") {
+        let arg = std::env::args().nth(i + 1).unwrap_or_else(|| std::io::read_to_string(std::io::stdin()).unwrap_or_default());
+        let Ok(req) = serde_json::from_str::<serde_json::Value>(arg.trim()) else {
+            eprintln!("not JSON");
+            std::process::exit(2);
+        };
+        match saranpod_ui::ipc::request_wait(&req, 3000) {
+            Some(v) => println!("{v}"),
+            None => std::process::exit(1),
+        }
+        return;
+    }
     let srv_opt = Server::load();
     if std::env::args().any(|a| a == "--service") {
         match srv_opt {
