@@ -400,15 +400,14 @@ const APPS_DIR: &str = "/mnt/UDISK/Apps";
 /// Apps the user adds (copied there, or from the Pak Store): on the SD card.
 const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
 
-/// An app's launch.sh, preferring its internal copy (older settings kept card paths).
+/// An app's launch.sh wherever the app is now: internal memory (Saran's own) or the card
+/// (apps you add). Saved pins and recents may name the other place: apps moved in 2026-12.
 fn norm_launch(p: &str) -> String {
-    if let Some(rest) = p.strip_prefix(CARD_APPS) {
-        let internal = format!("{APPS_DIR}{rest}");
-        if std::path::Path::new(&internal).exists() {
-            return internal;
-        }
+    let swap = |from: &str, to: &str| p.strip_prefix(from).map(|rest| format!("{to}{rest}")).filter(|q| std::path::Path::new(q).exists());
+    if std::path::Path::new(p).exists() {
+        return p.to_string();
     }
-    p.to_string()
+    swap(CARD_APPS, APPS_DIR).or_else(|| swap(APPS_DIR, CARD_APPS)).unwrap_or_else(|| p.to_string())
 }
 
 /// Tool paks (except SaranPod's own and HIDDEN): (shown name, launch.sh). Internal apps

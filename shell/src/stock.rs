@@ -1888,26 +1888,14 @@ impl Stock {
 
     fn draw_battery(&mut self, g: &mut Gfx) {
         let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
         let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).unwrap_or_default().trim().to_string();
         let pct: i32 = rd("capacity").parse().unwrap_or(0);
         let chg = std::fs::read_to_string("/sys/class/power_supply/axp2202-usb/online").map(|s| s.trim() == "1").unwrap_or(false);
         let temp = rd("temp").parse::<f32>().map(|t| t / 10.0).ok();
         let volt = rd("voltage_now").parse::<f32>().map(|v| v / 1e6).ok();
         let health = rd("health");
-        g.text(F::Bold, 44.0, "Battery", 40.0, 130.0, 0xffffffff, Align::Left);
-        // the level, big, with a drawn battery
-        let col = if pct <= 20 && !chg { RED } else { 0xff30d158 };
-        let (bx, by, bw, bh) = (40.0, 168.0, 300.0, 132.0);
-        g.pill(bx, by, bw, bh, 28.0, 0xff1c1c1e);
-        g.pill(bx + 8.0, by + 8.0, (bw - 16.0) * pct.clamp(0, 100) as f32 / 100.0, bh - 16.0, 22.0, col);
-        g.pill(bx + bw + 6.0, by + bh / 2.0 - 22.0, 12.0, 44.0, 6.0, 0xff3a3a3c);
-        g.text(F::Bold, 64.0, &format!("{pct}%"), bx + bw / 2.0, by + bh / 2.0 + 22.0, 0xffffffff, Align::Center);
-        let state = if chg { "Charging" } else { "On battery" };
-        g.text(F::Semi, 24.0, state, bx, by + bh + 44.0, if chg { 0xff30d158 } else { 0xffffffff }, Align::Left);
-        // the last 24 hours: a bar each 30 minutes, charging shaded green (like iOS)
-        let log = std::fs::read_to_string("/usr/saranpod/data/battery-log").unwrap_or_default();
         let now = unix_now();
+        let log = std::fs::read_to_string("/usr/saranpod/data/battery-log").unwrap_or_default();
         let pts: Vec<(i64, i32, bool)> = log
             .lines()
             .filter_map(|l| {
@@ -1916,52 +1904,102 @@ impl Stock {
             })
             .filter(|p: &(i64, i32, bool)| p.0 > now - 86400)
             .collect();
-        let (cx, cy, cw2, ch) = (400.0, 104.0, w - 400.0 - 40.0, 250.0);
-        g.pill(cx, cy, cw2, ch + 76.0, 24.0, 0xff1c1c1e);
-        g.text(F::Semi, 15.0, "LAST 24 HOURS", cx + 22.0, cy + 32.0, GREY_TXT, Align::Left);
-        let (gx0, gy0, gw, gh) = (cx + 22.0, cy + 50.0, cw2 - 90.0, ch - 30.0);
-        for k in [0, 50, 100] {
-            let y = gy0 + gh * (1.0 - k as f32 / 100.0);
-            g.rect(gx0, y, gw, 1.0, HAIR);
-            g.text(F::Med, 15.0, &format!("{k}%"), gx0 + gw + 10.0, y + 5.0, GREY_TXT, Align::Left);
+        // the colour of the moment: green, amber under 30, red under 15 (charging: green)
+        let col = if chg { 0xff30d158 } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { 0xff30d158 };
+        g.vgradient(0.0, 0.0, w, h, 0xff05120a, 0xff000000);
+        // the ring: level all the way round, a glow behind it
+        let (rx, ry, rr) = (220.0, 330.0, 150.0);
+        g.circle(rx, ry, rr + 30.0, (col & 0x00ffffff) | 0x14000000);
+        g.arc(rx, ry, rr, 0.0, std::f32::consts::TAU, 26.0, 0xff1f1f22);
+        let a0 = -std::f32::consts::FRAC_PI_2;
+        g.arc(rx, ry, rr, a0, a0 + std::f32::consts::TAU * pct.clamp(1, 100) as f32 / 100.0, 26.0, col);
+        g.text(F::Bold, 92.0, &pct.to_string(), rx - 14.0, ry + 30.0, 0xffffffff, Align::Center);
+        let nw = g.fonts.width(F::Bold, 92.0, &pct.to_string());
+        g.text(F::Semi, 34.0, "%", rx - 14.0 + nw / 2.0 + 4.0, ry + 30.0, 0x99ffffff, Align::Left);
+        if chg {
+            g.glyph("bolt", rx, ry - 72.0, 34.0, col);
         }
-        let n = 48;
-        let bwid = gw / n as f32;
-        for i in 0..n {
-            let t0 = now - 86400 + i as i64 * 1800;
-            let inb: Vec<&(i64, i32, bool)> = pts.iter().filter(|p| p.0 >= t0 && p.0 < t0 + 1800).collect();
-            let Some(last) = inb.last() else { continue };
-            let lv = last.1.clamp(0, 100) as f32 / 100.0;
-            let x = gx0 + i as f32 * bwid;
-            if inb.iter().any(|p| p.2) {
-                g.rect(x, gy0, bwid - 1.0, gh, 0x1a30d158);
+        // how long: from the last few hours of the log
+        let recent: Vec<&(i64, i32, bool)> = pts.iter().filter(|p| p.0 > now - 3 * 3600 && p.2 == chg).collect();
+        let est = match (recent.first(), recent.last()) {
+            (Some(a), Some(b)) if b.0 - a.0 >= 1800 => {
+                let rate = (b.1 - a.1) as f32 / (b.0 - a.0) as f32; // % per second
+                if chg && rate > 0.0 {
+                    Some(format!("Full in about {}", dur(((100 - pct) as f32 / rate) as i64)))
+                } else if !chg && rate < 0.0 {
+                    Some(format!("About {} left", dur((pct as f32 / -rate) as i64)))
+                } else {
+                    None
+                }
             }
-            let c = if last.1 <= 20 { RED } else { 0xff30d158 };
-            g.pill(x + 1.0, gy0 + gh * (1.0 - lv), (bwid - 3.0).max(2.0), gh * lv, 2.0, c);
+            _ => None,
+        };
+        let state = if chg { "Charging" } else { "On battery" };
+        g.text(F::Bold, 30.0, state, rx, ry + rr + 76.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 20.0, est.as_deref().unwrap_or("Learning how you use it…"), rx, ry + rr + 108.0, 0xb3ffffff, Align::Center);
+        // the day: a filled curve, plug-ins marked
+        let (cx, cy, cw2, ch) = (440.0, 86.0, w - 440.0 - 36.0, 300.0);
+        g.pill(cx, cy, cw2, ch, 30.0, 0x0fffffff);
+        g.text(F::Semi, 22.0, "Today's energy", cx + 26.0, cy + 42.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 16.0, "last 24 hours", cx + cw2 - 26.0, cy + 42.0, 0x80ffffff, Align::Right);
+        let (gx0, gy0, gw, gh) = (cx + 26.0, cy + 70.0, cw2 - 52.0, ch - 120.0);
+        let xy = |p: &(i64, i32, bool)| (gx0 + gw * ((p.0 - (now - 86400)) as f32 / 86400.0), gy0 + gh * (1.0 - p.1.clamp(0, 100) as f32 / 100.0));
+        if pts.len() >= 2 {
+            let line: Vec<(f32, f32)> = pts.iter().map(xy).collect();
+            let mut area = line.clone();
+            area.push((line.last().unwrap().0, gy0 + gh));
+            area.push((line[0].0, gy0 + gh));
+            g.polygon(&area, (col & 0x00ffffff) | 0x33000000);
+            g.line(&line, 3.0, col);
+            // a lightning mark where it was plugged in
+            for win in pts.windows(2) {
+                if win[1].2 && !win[0].2 {
+                    let (x, _) = xy(&win[1]);
+                    g.glyph("bolt", x, gy0 + gh + 22.0, 18.0, 0xff30d158);
+                }
+            }
+            let (lx, ly) = *line.last().unwrap();
+            g.circle(lx, ly, 7.0, 0xffffffff);
+        } else {
+            g.text(F::Med, 19.0, "Your day appears here as you use the Brick", gx0 + gw / 2.0, gy0 + gh / 2.0, 0x80ffffff, Align::Center);
         }
-        if pts.is_empty() {
-            g.text(F::Med, 19.0, "History starts now · check back in a while", gx0 + gw / 2.0, gy0 + gh / 2.0, GREY_TXT, Align::Center);
+        g.rect(gx0, gy0 + gh, gw, 1.0, 0x33ffffff);
+        g.text(F::Med, 15.0, "yesterday", gx0, gy0 + gh + 46.0, 0x66ffffff, Align::Left);
+        g.text(F::Med, 15.0, "now", gx0 + gw, gy0 + gh + 46.0, 0x66ffffff, Align::Right);
+        // recent moments: plugged in / unplugged
+        let mut evs: Vec<String> = vec![];
+        for win in pts.windows(2).rev() {
+            if win[1].2 != win[0].2 {
+                evs.push(if win[1].2 { format!("Plugged in at {} · {}%", at(win[1].0), win[1].1) } else { format!("Unplugged at {} · {}%", at(win[1].0), win[1].1) });
+            }
+            if evs.len() == 2 {
+                break;
+            }
         }
-        for (k, lab) in [(0.0, "24 h ago"), (0.5, "12 h"), (1.0, "Now")] {
-            g.text(F::Med, 15.0, lab, gx0 + gw * k, gy0 + gh + 26.0, GREY_TXT, if k == 0.0 { Align::Left } else if k == 1.0 { Align::Right } else { Align::Center });
+        let ey = cy + ch + 20.0;
+        for (i, e) in evs.iter().enumerate() {
+            g.circle(cx + 14.0, ey + 16.0 + i as f32 * 34.0, 5.0, if e.starts_with("Plugged") { 0xff30d158 } else { 0x99ffffff });
+            g.text(F::Med, 19.0, e, cx + 30.0, ey + 23.0 + i as f32 * 34.0, 0xccffffff, Align::Left);
         }
-        // health tiles
+        // health, one strip
+        let hy = h - 168.0;
+        g.pill(cx, hy, cw2, 92.0, 24.0, 0x0fffffff);
         let cycles = std::fs::read_to_string("/usr/saranpod/data/battery-cycles").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("percent=")).and_then(|v| v.trim().parse::<f32>().ok())).map(|p| format!("{:.1}", p / 100.0)).unwrap_or_else(|| "—".into());
-        let tiles = [
-            ("CONDITION", if health.is_empty() { "—".to_string() } else { health }),
-            ("CHARGE CYCLES", cycles),
-            ("TEMPERATURE", temp.map(|t| format!("{t:.1} °C")).unwrap_or_else(|| "—".into())),
-            ("VOLTAGE", volt.map(|v| format!("{v:.2} V")).unwrap_or_else(|| "—".into())),
+        let cells = [
+            ("Health", if health.is_empty() { "—".to_string() } else { health }),
+            ("Cycles", cycles),
+            ("Temp", temp.map(|t| format!("{t:.0}°C")).unwrap_or_else(|| "—".into())),
+            ("Voltage", volt.map(|v| format!("{v:.2} V")).unwrap_or_else(|| "—".into())),
         ];
-        let (tx0, ty0) = (40.0, 452.0);
-        let tw = (w - 80.0 - 3.0 * 14.0) / 4.0;
-        for (i, (k, v)) in tiles.iter().enumerate() {
-            let x = tx0 + i as f32 * (tw + 14.0);
-            g.pill(x, ty0, tw, 124.0, 22.0, 0xff1c1c1e);
-            g.text(F::Semi, 15.0, k, x + 20.0, ty0 + 34.0, GREY_TXT, Align::Left);
-            g.text(F::Semi, 30.0, v, x + 20.0, ty0 + 90.0, 0xffffffff, Align::Left);
+        let cwid = cw2 / 4.0;
+        for (i, (k, v)) in cells.iter().enumerate() {
+            let x = cx + cwid * (i as f32 + 0.5);
+            g.text(F::Bold, 26.0, v, x, hy + 46.0, 0xffffffff, Align::Center);
+            g.text(F::Med, 15.0, k, x, hy + 72.0, 0x80ffffff, Align::Center);
+            if i > 0 {
+                g.rect(cx + cwid * i as f32, hy + 22.0, 1.0, 48.0, 0x22ffffff);
+            }
         }
-        g.text(F::Med, 18.0, "Saran turns the Brick off safely at 3% · Settings › Battery has more", w / 2.0, ty0 + 170.0, GREY_TXT, Align::Center);
     }
 }
 
@@ -2205,4 +2243,10 @@ impl Stock {
             }
         }
     }
+}
+
+/// "3 h 20 min" / "45 min".
+fn dur(secs: i64) -> String {
+    let m = (secs.max(0) + 59) / 60;
+    if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
 }
