@@ -83,14 +83,35 @@ fn get(path: &str) -> String {
 }
 
 /// Run a stock tool and wait for it.
+/// Run a command and return what it printed. Gives up after 10 s (or its own --timeout): bluetoothctl waits for
+/// ever when bluetoothd isn't answering, and a stuck call here once left Bluetooth off
+/// until a restart (the start never finished, so the retry thought it was still going).
 fn run(cmd: &str, args: &[&str]) -> String {
-    Command::new(cmd)
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+    use std::io::Read as _;
+    let Ok(mut child) = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
+        return String::new();
+    };
+    // a command with its own --timeout (scan, pair, connect) gets that long and 5 s more
+    let own = args.iter().position(|a| *a == "--timeout").and_then(|i| args.get(i + 1)?.parse::<u64>().ok());
+    let limit = Duration::from_secs(own.map_or(10, |n| n + 5));
+    let t = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if t.elapsed() < limit => sleep(Duration::from_millis(20)),
+            _ => {
+                log(&format!("{cmd} {} took too long: stopped", args.join(" ")));
+                let _ = child.kill();
+                let _ = child.wait();
+                return String::new();
+            }
+        }
+    }
+    let mut out = String::new();
+    if let Some(mut o) = child.stdout.take() {
+        let _ = o.read_to_string(&mut out);
+    }
+    out
 }
 /// Start a stock daemon and leave it running.
 fn spawn(cmd: &str, args: &[&str]) {
