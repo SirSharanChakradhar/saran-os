@@ -2165,6 +2165,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "saranpod-homemode"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "saranpod-hw",
+ "saranpod-ui",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "saranpod-hw"
 version = "0.1.0"
 dependencies = [

@@ -60,6 +60,7 @@ pub fn run(srv: Server) {
     let art = std::sync::Arc::new(std::sync::Mutex::new(String::new())); // path of the current cover in /tmp
     let mut art_cover = String::new();
     let mut idle_since = Instant::now();
+    let mut speak_until = Instant::now(); // keeps the device open a moment after a voice ends
     let (mut sink, mut sink_check) = (current_sink(), Instant::now());
     log("service ready");
     loop {
@@ -85,6 +86,14 @@ pub fn run(srv: Server) {
                         }
                     });
                 }
+                // Home mode: speak a WAV over whatever plays (the music dips, then comes back)
+                "announce" => match crate::player::load_voice(req["file"].as_str().unwrap_or("")) {
+                    Ok(v) => {
+                        player.sh.voice.lock().unwrap().extend(v);
+                        speak_until = Instant::now() + Duration::from_secs(2);
+                    }
+                    Err(e) => log(&format!("announce: {e}")),
+                },
                 "toggle" => player.toggle(),
                 "pause" => player.sh.paused.store(true, Relaxed),
                 "resume" => player.sh.paused.store(false, Relaxed),
@@ -176,12 +185,17 @@ pub fn run(srv: Server) {
             }
         }
         // audio device follows play/pause
-        let playing = player.playing();
+        let speaking = !player.sh.voice.lock().unwrap().is_empty();
+        if speaking {
+            speak_until = Instant::now() + Duration::from_secs(1);
+        }
+        let playing = player.playing() || speaking || Instant::now() < speak_until;
         if playing {
             idle_since = Instant::now();
             if dev.is_none() {
                 // like iPhone: starting Music stops a pak still playing in the background (UIPod, …)
-                if std::fs::read_dir(BG).map(|mut d| d.next().is_some()).unwrap_or(false) {
+                // (an announcement alone doesn't: it only speaks over them)
+                if player.playing() && std::fs::read_dir(BG).map(|mut d| d.next().is_some()).unwrap_or(false) {
                     let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-paks").arg("stop-background").status();
                 }
                 match audio.open_playback(None, &sdl2::audio::AudioSpecDesired { freq: Some(RATE as i32), channels: Some(2), samples: Some(2048) }, |_| Sink(player.sh.clone())) {

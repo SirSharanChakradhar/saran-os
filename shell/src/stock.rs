@@ -673,6 +673,10 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
     let sun = (clock_of(d["sunrise"][0].as_str().unwrap_or("")), clock_of(d["sunset"][0].as_str().unwrap_or("")));
     let uv = f(&d["uv_index_max"][0]);
     let coords = lat.parse().ok().zip(lon.parse().ok());
+    // Home mode works out Rahu Kalam for the same place
+    if let Some((a, b)) = coords {
+        let _ = std::fs::write("/usr/saranpod/data/place.cfg", format!("coords={a:.4},{b:.4}\n"));
+    }
     Ok(Weather { place, now, days, hours, day, sun, uv, coords, ..Default::default() })
 }
 

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["hw", "sysd", "sshd", "ui", "music", "shell", "paks", "media", "apps", "video", "tools"]
+members = ["hw", "sysd", "sshd", "ui", "music", "shell", "paks", "media", "apps", "video", "homemode", "tools"]
 # the device build; tools/ runs on the PC
-default-members = ["hw", "sysd", "sshd", "ui", "music", "shell", "paks", "media", "apps", "video"]
+default-members = ["hw", "sysd", "sshd", "ui", "music", "shell", "paks", "media", "apps", "video", "homemode"]
 
 [workspace.dependencies]
 sdl2 = { version = "0.37", default-features = false }

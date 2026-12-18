@@ -678,6 +678,23 @@ fn daemon() {
             // Bluetooth set on but its radio or service gone (it came up too early at boot,
             // or an app stopped it): bring it back, off the input thread
             next_bt = now + Duration::from_secs(15);
+            // Home mode's announcer (it sleeps while Home mode is off; the kernel keeps 15
+            // letters of a process name: saranpod-homemo)
+            const HOMEMODE: &str = "/usr/saranpod/bin/saranpod-homemode";
+            static HM: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+            let mut hm = HM.lock().unwrap();
+            if hm.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
+                *hm = None; // it ended: collected, so it can start again
+            }
+            if hm.is_none() && std::path::Path::new(HOMEMODE).exists() && !running("saranpod-homemo") {
+                *hm = std::process::Command::new(HOMEMODE)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/saranpod-homemode.log").map(std::process::Stdio::from).unwrap_or(std::process::Stdio::null()))
+                    .spawn()
+                    .ok();
+            }
+            drop(hm);
             let s = hw::load();
             if s.bluetooth && !bt_starting.load(std::sync::atomic::Ordering::Relaxed)
                 && (!std::path::Path::new("/sys/class/bluetooth/hci0").exists() || !running("bluetoothd") || !running("bluealsa"))

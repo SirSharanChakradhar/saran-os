@@ -52,6 +52,15 @@ follows the chosen look. Shown here with AC/DC (24-bit FLAC).
 Classic, Cover, Glass, Minimal, Saran, Island, Card, Retro, Classic v2, Classic v3, Lyrics,
 Square, Noir, StandBy and Tinted.
 
+## Home mode
+
+Turn on **Home mode** in Control Centre and, at home with a Bluetooth speaker connected, the
+Brick speaks: the hour in Telugu, and in English Rahu Kalam a quarter of an hour ahead, your
+[Memos](https://usememos.com) reminders (`#remind 6pm puja`, `#daily` to repeat) and your
+unticked `- [ ]` to-dos at 9 and 18. It's all on the device: [Piper](https://github.com/rhasspy/piper)
+voices in `Saran/Voice` on the card, no cloud. The music dips while it speaks. Settings in
+`/usr/saranpod/data/homemode.cfg` (home network, quiet hours 22-7, voices, to-do hours).
+
 ## Saran apps
 
 Built in, with a widget each and their settings in **Settings › Apps** (or START inside the app).

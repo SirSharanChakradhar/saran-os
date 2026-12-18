@@ -6,7 +6,7 @@ mod adb;
 mod apps;
 mod logs;
 mod settings;
-mod panchang;
+pub use saranpod_ui::panchang;
 mod stock;
 mod store;
 mod tasks;
@@ -2382,7 +2382,22 @@ fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
         ("power", col(3.0), y1, CC_U, CC_U),
         ("sleep", col(4.0), y1, CC_U, CC_U),
         ("settings", col(5.0), y1, CC_U, CC_U),
+        ("home", col(0.0), y1 + CC_U + 50.0, big, 88.0),
     ]
+}
+
+const HOMEMODE_CFG: &str = "/usr/saranpod/data/homemode.cfg";
+
+fn homemode_on() -> bool {
+    std::fs::read_to_string(HOMEMODE_CFG).unwrap_or_default().lines().any(|l| l.trim() == "on=1")
+}
+
+/// Home mode on or off (saranpod-homemode reads the file; the other settings stay).
+fn set_homemode(on: bool) {
+    let t = std::fs::read_to_string(HOMEMODE_CFG).unwrap_or_default();
+    let mut lines: Vec<String> = t.lines().filter(|l| !l.starts_with("on=")).map(String::from).collect();
+    lines.insert(0, format!("on={}", on as u8));
+    let _ = std::fs::write(HOMEMODE_CFG, lines.join("\n") + "\n");
 }
 
 /// Move focus to the nearest tile in a direction.
@@ -2565,6 +2580,16 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 }
                 g.skip(c + 70.0, cy, 26.0, 0xb3ffffff, true);
             }
+            "home" => {
+                // Home mode: the Brick speaks the time and reminders at home
+                let on = homemode_on();
+                g.glass(x, y, w, h, r);
+                let fg = switch(g, x + h / 2.0, y + h / 2.0, 30.0, on, 0x40ffffff);
+                g.glyph("house", x + h / 2.0, y + h / 2.0, 34.0, fg);
+                g.text(F::Semi, 22.0, "Home mode", x + h - 2.0, y + h / 2.0 - 2.0, 0xffffffff, Align::Left);
+                let sub = if !on { "Off" } else if rk == "bluetooth" { "On · speaking" } else { "On · needs a speaker" };
+                g.text(F::Med, 17.0, sub, x + h - 2.0, y + h / 2.0 + 22.0, 0xb3ffffff, Align::Left);
+            }
             "audio" => {
                 g.glass(x, y, w, h, r);
                 g.circle(x + h / 2.0, y + h / 2.0, 42.0, 0xf2ffffff);
@@ -2603,6 +2628,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         "bright" | "vol" => None,
         "restart" | "power" => Some("Press twice"),
         "media" => Some("Play / Pause"),
+        "home" => Some(if homemode_on() { "Turn off" } else { "Turn on" }),
         _ => Some("Open"),
     };
     match a {
@@ -2912,6 +2938,11 @@ fn main() {
                                     app.act(Act::Settings);
                                 }
                                 "sleep" => app.sleep_req = true,
+                                "home" => {
+                                    let on = !homemode_on();
+                                    set_homemode(on);
+                                    app.toast(if on { "Home mode on: the time and reminders, spoken at home" } else { "Home mode off" });
+                                }
                                 "restart" | "power" => {
                                     let armed = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false);
                                     if armed {

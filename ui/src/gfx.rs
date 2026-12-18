@@ -1176,6 +1176,13 @@ impl Gfx {
     }
     pub fn glyph(&mut self, name: &str, cx: f32, cy: f32, s: f32, c: u32) {
         match name {
+            "house" => {
+                // a roof and a body with a door
+                let (w, top, eave, base) = (s * 0.78, cy - s * 0.42, cy - s * 0.04, cy + s * 0.38);
+                self.polygon(&[(cx, top), (cx + w / 2.0 + s * 0.06, eave), (cx - w / 2.0 - s * 0.06, eave)], c);
+                self.pill(cx - w * 0.38, eave - s * 0.02, w * 0.76, base - eave + s * 0.02, s * 0.05, c);
+                self.pill(cx - s * 0.08, base - s * 0.26, s * 0.16, s * 0.26, s * 0.03, 0x8c000000);
+            }
             "playlist" => {
                 for i in 0..3 {
                     let y = cy - s * 0.3 + i as f32 * s * 0.28;

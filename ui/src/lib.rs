@@ -1,4 +1,5 @@
 //! SaranPod design kit shared by SaranPod Music and the SaranPod theme (shell).
+pub mod panchang;
 pub mod app;
 pub mod claude;
 pub mod gfx;

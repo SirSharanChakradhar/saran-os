@@ -29,6 +29,46 @@ pub struct Shared {
     pub status: Mutex<Status>,
     pub vu: AtomicU64,     // recent peak level, for a little meter
     pub repeat: std::sync::atomic::AtomicU8, // 0 off, 1 all, 2 one
+    pub voice: Mutex<VecDeque<i16>>, // an announcement (Home mode) spoken over the music, which dips
+}
+
+/// A spoken announcement: a WAV file (16-bit PCM, as Piper writes it) as stereo samples at
+/// the player's rate.
+pub fn load_voice(path: &str) -> Result<Vec<i16>, String> {
+    let b = std::fs::read(path).map_err(|e| e.to_string())?;
+    if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        return Err("not a WAV file".into());
+    }
+    let (mut rate, mut ch, mut i) = (22050u32, 1usize, 12usize);
+    let mut data: &[u8] = &[];
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let n = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
+        let body = &b[i + 8..(i + 8 + n).min(b.len())];
+        if id == b"fmt " && body.len() >= 16 {
+            ch = u16::from_le_bytes([body[2], body[3]]).max(1) as usize;
+            rate = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+        } else if id == b"data" {
+            data = body;
+        }
+        i += 8 + n + (n & 1);
+    }
+    let mono: Vec<f32> = data.chunks_exact(2 * ch).map(|f| i16::from_le_bytes([f[0], f[1]]) as f32).collect();
+    if mono.is_empty() || rate == 0 {
+        return Err("no sound in it".into());
+    }
+    // to the player's rate, both ears
+    let step = rate as f64 / RATE as f64;
+    let n = (mono.len() as f64 / step) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    for k in 0..n {
+        let p = k as f64 * step;
+        let (j, f) = (p as usize, (p - p.floor()) as f32);
+        let s = mono[j] + (mono.get(j + 1).copied().unwrap_or(mono[j]) - mono[j]) * f;
+        out.push(s as i16);
+        out.push(s as i16);
+    }
+    Ok(out)
 }
 
 pub enum Cmd {
@@ -52,6 +92,7 @@ impl Player {
             status: Mutex::new(Status::default()),
             vu: AtomicU64::new(0),
             repeat: std::sync::atomic::AtomicU8::new(0),
+            voice: Mutex::new(VecDeque::new()),
         });
         let (tx, rx) = channel();
         let s2 = sh.clone();
@@ -86,10 +127,16 @@ pub struct Sink(pub Arc<Shared>);
 impl sdl2::audio::AudioCallback for Sink {
     type Channel = i16;
     fn callback(&mut self, out: &mut [i16]) {
+        let mut voice = self.0.voice.lock().unwrap();
         if self.0.paused.load(Relaxed) {
             out.fill(0);
+            let k = out.len().min(voice.len());
+            for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
+                *o = s;
+            }
             return;
         }
+        let speaking = !voice.is_empty();
         let mut r = self.0.ring.lock().unwrap();
         let n = out.len().min(r.len());
         let mut peak = 0i32;
@@ -99,6 +146,13 @@ impl sdl2::audio::AudioCallback for Sink {
         }
         out[n..].fill(0);
         drop(r);
+        if speaking {
+            // the music dips to a quarter while the voice speaks
+            let k = out.len().min(voice.len());
+            for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
+                *o = (*o as i32 / 4 + s as i32).clamp(-32768, 32767) as i16;
+            }
+        }
         self.0.played.fetch_add((n / 2) as u64, Relaxed);
         self.0.vu.store(peak as u64, Relaxed);
     }
