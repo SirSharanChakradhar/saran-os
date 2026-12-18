@@ -78,11 +78,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/videos.png",
       "id": "videos",
       "name": "Videos",
-      "sha256": "581735ad01e7c91ff5bcc0e97b6343a5647d07ccfa440e4e3dacaea759e997ed",
-      "size": 1558580,
+      "sha256": "477e20754f114caadf548b919f165ae7f371e76b3574b2f1124f009bddff5f99",
+      "size": 1561131,
       "summary": "Watch YouTube through your own Invidious server: search, trending and your topics, full screen at 480p. Set server= in Saran/Data/videos.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Utilities",

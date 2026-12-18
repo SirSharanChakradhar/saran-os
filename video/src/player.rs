@@ -26,8 +26,18 @@ impl AudioCallback for Sound {
 }
 
 /// Before our sound starts: pause Saran's music (one sound at a time, like iPhone).
+const MUSIC: &str = "/usr/saranpod/SaranPod Music.pak/saranpod-music";
+
+/// Pause the music and wait (up to a second) until it has stopped, so the speaker is free.
 fn quiet_music() {
-    let _ = std::process::Command::new("/usr/saranpod/SaranPod Music.pak/saranpod-music").args(["--send", r#"{"cmd":"pause"}"#]).output();
+    let _ = std::process::Command::new(MUSIC).args(["--send", r#"{"cmd":"pause"}"#]).output();
+    for _ in 0..10 {
+        let out = std::process::Command::new(MUSIC).args(["--send", r#"{"cmd":"status"}"#]).output();
+        if out.map_or(true, |o| !String::from_utf8_lossy(&o.stdout).contains("\"playing\":true")) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 fn mmss(t: f64) -> String {
@@ -42,9 +52,19 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
     quiet_music();
     let shared: Shared = Arc::new(Mutex::new(None));
     let audio = ui.sdl().audio().map_err(|e| e.to_string())?;
-    let dev = audio
-        .open_playback(None, &AudioSpecDesired { freq: Some(crate::RATE), channels: Some(2), samples: Some(1024) }, |_| Sound(shared.clone()))
-        .map_err(|e| e.to_string())?;
+    let want = AudioSpecDesired { freq: Some(crate::RATE), channels: Some(2), samples: Some(1024) };
+    // the speaker can take a moment to be let go by whoever had it
+    let mut tries = 0;
+    let dev = loop {
+        match audio.open_playback(None, &want, |_| Sound(shared.clone())) {
+            Ok(d) => break d,
+            Err(e) if tries >= 5 => return Err(format!("The speaker is busy: {e}")),
+            Err(_) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+    };
     // NextUI latches the speaker's hard mute at volume 0
     let _ = std::fs::write("/sys/class/speaker/mute", "0");
 

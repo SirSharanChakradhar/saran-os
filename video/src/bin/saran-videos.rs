@@ -40,13 +40,24 @@ fn ago(t: i64) -> String {
     }
 }
 
+/// A failed connection means the server is out of reach (often: away from home), not that
+/// the internet is down.
+fn unreachable(e: String) -> String {
+    let l = e.to_lowercase();
+    if l.contains("dns") || l.contains("resolve") || l.contains("connect") || l.contains("network") || l.contains("timed out") {
+        "Can't reach your video server (it may only work at home)".into()
+    } else {
+        e
+    }
+}
+
 impl Videos {
     fn base(&self) -> Result<&str, String> {
         self.server.as_deref().ok_or_else(|| "Set your Invidious server: server=http://… in Saran/Data/videos.cfg".to_string())
     }
 
     fn videos(&self, path: &str) -> Result<Vec<Item>, String> {
-        let v = get_json(&agent(), &format!("{}/api/v1/{path}", self.base()?))?;
+        let v = get_json(&agent(), &format!("{}/api/v1/{path}", self.base()?)).map_err(unreachable)?;
         let list = v.as_array().ok_or_else(|| v["error"].as_str().unwrap_or("bad answer").to_string())?;
         Ok(list
             .iter()
@@ -75,7 +86,7 @@ impl Videos {
     /// Brick decodes): one file when YouTube has one, else the two separate streams.
     fn streams(&self, id: &str) -> Result<(String, Option<String>), String> {
         let base = self.base()?;
-        let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true"))?;
+        let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true")).map_err(unreachable)?;
         if let Some(e) = v["error"].as_str() {
             return Err(e.to_string());
         }
@@ -112,7 +123,13 @@ impl Source for Videos {
                 Some(q) => self.videos(&format!("search?q={}&type=video&region={}", enc(&q), self.region)),
                 None => Err("Press START to search".into()),
             },
-            1 => self.videos(&format!("trending?region={}", self.region)),
+            1 => {
+                let v = self.videos(&format!("trending?region={}", self.region))?;
+                if v.is_empty() {
+                    return Err("Trending today is all live streams, which don't play yet".into());
+                }
+                Ok(v)
+            }
             t => {
                 let q = &self.topics[t - 2];
                 self.videos(&format!("search?q={}&type=video&region={}", enc(q), self.region))
@@ -128,7 +145,7 @@ impl Source for Videos {
             // say why on a plain screen for a moment
             ui.backdrop(true, 0x99000000);
             ui.title("Videos", "left");
-            let msg = saran_apps::short_err(&e);
+            let msg = if e.contains("video server") { e.clone() } else { saran_apps::short_err(&e) };
             ui.g.text(saranpod_ui::gfx::F::Semi, 26.0, &msg, saranpod_ui::gfx::W as f32 / 2.0, 380.0, 0xffff453a, saranpod_ui::gfx::Align::Center);
             ui.present();
             std::thread::sleep(Duration::from_secs(3));
