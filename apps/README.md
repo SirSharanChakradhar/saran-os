@@ -17,6 +17,16 @@ Copy it to `src/bin/saran-<id>.rs`. The `id` is short, lowercase, and the same e
 Real apps to read: `saran-hn.rs` (about 100 lines), `saran-lobsters.rs`, `saran-news.rs`,
 `saran-wifi.rs`, and `saran-browser.rs` (its own screen).
 
+### Video
+
+`video/` (crate `saran-video`) plays video full screen on the Brick's own FFmpeg 6.1
+(`libavcodec.so.60` and friends in `/usr/lib`), so apps don't ship a decoder. Call
+`saran_video::player::play(ui, title, &|| Ok((video_url, Some(sound_url))))` from your
+`Source::open`; it returns when the video ends or the user presses B. `saran-videos.rs` is
+the example. To build it, copy the five FFmpeg libraries from the Brick's `/usr/lib` into
+`build/linklib` (with `libavcodec.so` → `libavcodec.so.60` links and so on); the headers are
+in `video/csrc/include`. It is a separate crate so the other apps build without FFmpeg.
+
 ## 2. Follow Saran's style
 
 **Buttons mean the same thing in every app:**
@@ -93,6 +103,8 @@ Copy `target/aarch64-unknown-linux-gnu/release/saran-<id>` into
 
 ## Updating an app
 
+A published version never changes: if an app's archive differs from what the Store has
+for the same version (a fix in the shared kit is enough), `mkstore` stops and lists it.
 Raise `version` in its app.json (1.0.0 → 1.0.1 for a fix, 1.1.0 for something new), then
 run steps 2 and 3. The Store shows **Update** to everyone who has the old version. Settings
 in `Saran/Data` are kept.

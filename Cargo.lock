@@ -2147,6 +2147,21 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "ureq",
+ "url",
+]
+
+[[package]]
+name = "saran-video"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "saran-apps",
+ "saranpod-ui",
+ "sdl2",
+ "serde_json",
+ "tiny-skia",
+ "ureq",
+ "url",
 ]
 
 [[package]]

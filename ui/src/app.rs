@@ -148,6 +148,11 @@ impl Ui {
         Ui { _sdl: sdl, canvas, tex, pump, _sticks: sticks, g, accent: theme.accent, sys: Sys::new(), wp, held: None, last_rep: Instant::now() }
     }
 
+    /// SDL, for an app that also needs sound (`sdl().audio()`).
+    pub fn sdl(&self) -> &sdl2::Sdl {
+        &self._sdl
+    }
+
     pub fn present(&mut self) {
         self.g.maybe_shot();
         self.tex.update(None, self.g.px.data(), (W * 4) as usize).ok();

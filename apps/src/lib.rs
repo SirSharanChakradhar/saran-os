@@ -45,6 +45,21 @@ pub trait Source: Send + Sync + 'static {
     fn open_label(&self) -> &str {
         "Read"
     }
+    /// A on an item, before its page opens. Return true if the app did something itself
+    /// (played a video, …) and no page should open. Runs on the screen's thread with the
+    /// window, so it can take over the screen until it returns.
+    fn open(&self, _item: &Item, _ui: &mut Ui) -> bool {
+        false
+    }
+    /// START in the list: the app's own action (a search, …). Return true to reload the
+    /// current tab afterwards.
+    fn start(&self, _tab: usize, _ui: &mut Ui) -> bool {
+        false
+    }
+    /// The word on the START hint, when `start` does something.
+    fn start_label(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Where an app keeps its settings and saved data: /mnt/SDCARD/Saran/Data/<file>.
@@ -240,8 +255,17 @@ pub fn run<S: Source>(src: S) {
                     lists[tab] = None;
                     asked[tab] = false;
                 }
+                K::Start => {
+                    if src.start(tab, &mut ui) {
+                        lists[tab] = None;
+                        asked[tab] = false;
+                    }
+                }
                 K::A if n > 0 => {
                     let it = lists[tab].as_ref().unwrap().as_ref().unwrap()[st.sel].clone();
+                    if src.open(&it, &mut ui) {
+                        continue;
+                    }
                     let _ = job_tx.send(Job::Page(it.clone()));
                     page = Some(Page { item: it, paras: None, lines: vec![], scroll: 0.0 });
                 }
@@ -273,12 +297,16 @@ pub fn run<S: Source>(src: S) {
                     Some(Ok(_)) => "Nothing here".to_string(),
                 };
                 wd::header(&mut ui.g, src.name(), "", false, accent, None, None);
-                draw_tabs(&mut ui, &tabs, tab, accent);
+                draw_tabs(&mut ui, src.name(), &tabs, tab, accent);
                 wd::list(&mut ui.g, accent, &rows, &mut states[tab], wd::card_rect(), &empty);
                 if matches!(&lists[tab], Some(Err(e)) if short_err(e) == "Can't reach the internet") {
                     wd::no_wifi(&mut ui.g, "No connection");
                 }
-                ui.hints(&[("B".into(), "Close".into()), ("L1 R1".into(), "Tabs".into())], &[("Y".into(), "Refresh".into()), ("A".into(), src.open_label().into())]);
+                let mut left = vec![("B".to_string(), "Close".to_string()), ("L1 R1".into(), "Tabs".into())];
+                if let Some(l) = src.start_label() {
+                    left.push(("START".into(), l.into()));
+                }
+                ui.hints(&left, &[("Y".into(), "Refresh".into()), ("A".into(), src.open_label().into())]);
             }
         }
         ui.present();
@@ -291,11 +319,36 @@ fn light(c: u32) -> u32 {
     0xff000000 | mix(16) | mix(8) | mix(0)
 }
 
-fn draw_tabs(ui: &mut Ui, tabs: &[String], sel: usize, accent: u32) {
+fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32) {
     let g = &mut ui.g;
     let mut x = W as f32 - wd::EDGE;
     let y = 96.0;
+    // the room right of the title; when the tabs don't fit, show the ones around the
+    // chosen tab (L1/R1 walk through them all)
+    let room = x - (wd::EDGE + g.fonts.width(F::Bold, 50.0, title) + 24.0);
+    let width = |g: &saranpod_ui::gfx::Gfx, t: &str| g.fonts.width(F::Semi, 21.0, t) + 38.0;
+    let (mut first, mut last) = (sel, sel);
+    let mut used = width(g, &tabs[sel]);
+    loop {
+        let mut grew = false;
+        if last + 1 < tabs.len() && used + width(g, &tabs[last + 1]) <= room {
+            last += 1;
+            used += width(g, &tabs[last]);
+            grew = true;
+        }
+        if first > 0 && used + width(g, &tabs[first - 1]) <= room {
+            first -= 1;
+            used += width(g, &tabs[first]);
+            grew = true;
+        }
+        if !grew {
+            break;
+        }
+    }
     for (i, t) in tabs.iter().enumerate().rev() {
+        if i < first || i > last {
+            continue;
+        }
         let w = g.fonts.width(F::Semi, 21.0, t) + 30.0;
         x -= w;
         if i == sel {

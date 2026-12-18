@@ -91,6 +91,7 @@ the catalog's SHA-256 and swapped in only once it is complete; X twice removes a
 | News | World, India, tech, science and space headlines, and the full article |
 | GitHub | This week's fastest-rising projects (all, Rust, Python, TypeScript, Go) and the all-time greats, with their READMEs |
 | Wi-Fi Scanner | Networks around you: signal, channel, band, security, and crowded channels |
+| Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. Needs `server=` in `Saran/Data/videos.cfg` |
 | Bluetooth Scanner | Bluetooth devices around you, closest first, with their kind and maker. It only listens |
 
 **Make your own:** [apps/README.md](apps/README.md) shows how, with two templates to copy.

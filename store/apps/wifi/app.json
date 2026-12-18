@@ -1,7 +1,7 @@
 {
   "id": "wifi",
   "name": "Wi-Fi Scanner",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "Utilities",
   "developer": "Saran",
   "exec": "saran-wifi",

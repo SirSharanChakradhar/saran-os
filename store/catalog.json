@@ -6,11 +6,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/browser.png",
       "id": "browser",
       "name": "Browser",
-      "sha256": "a594611401a2e3e5827c764a4050c86e348a0c59e8af5508e5b8a6603cb78963",
-      "size": 1563817,
+      "sha256": "43cc23781d77e4139d417640ff171239ae7d7a8a041b4d7ff41138298a9d2807",
+      "size": 1563811,
       "summary": "A reading browser: search, open any web address and follow links. Pages are shown as clean text, without scripts or ads. Bookmark pages with Y.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/browser-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/browser-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Utilities",
@@ -18,11 +18,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/bt.png",
       "id": "bt",
       "name": "Bluetooth Scanner",
-      "sha256": "1bef58d7ab6fbf71c1714ba86ff2c8ba99742399de5c2ef5617c8585dde38a2f",
-      "size": 795644,
+      "sha256": "9007a3c2aad3cccde8c6fa9f42df910d667101ad4ca410d70ce39cf55c6e050a",
+      "size": 795849,
       "summary": "The Bluetooth devices around you, closest first: their kind, maker and signal, and the ones this Brick knows. It only listens; it never connects.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/bt-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/bt-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Developer",
@@ -30,11 +30,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/github.png",
       "id": "github",
       "name": "GitHub",
-      "sha256": "0375c4328b4e64cdd5f31a12afc34290bbe94ab654b4b95cc3e837ed6994175b",
-      "size": 1573402,
+      "sha256": "0ee5b542cd51566be805d49d8426c546c91b0e14764b797078d8e3a8c3ae7b15",
+      "size": 1573511,
       "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Reading",
@@ -42,11 +42,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/hn.png",
       "id": "hn",
       "name": "Hacker News",
-      "sha256": "273409fd14a2bb98a9935db418748b9d4670a03717abe3070ced92505214f958",
-      "size": 1529079,
+      "sha256": "30a7e8f277acf63ae946adf2a75cfe31d052044001cfa86c2a91a5a2dfdaa392",
+      "size": 1529158,
       "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Reading",
@@ -54,11 +54,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/lobsters.png",
       "id": "lobsters",
       "name": "Lobsters",
-      "sha256": "03dc62c0d9c381ce2967c4a28ef4098cca79d0d85b0df253d2fd7eac2ee992e3",
-      "size": 1525696,
+      "sha256": "6e2a382462a79ba3e73aeef594ec4fe9e9ab55ddaef05919a8c27b1b417c32c2",
+      "size": 1525781,
       "summary": "Lobsters, the computing community: hottest and newest stories, and Rust, Linux, programming and security tags, with each story's comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Reading",
@@ -66,10 +66,22 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/news.png",
       "id": "news",
       "name": "News",
-      "sha256": "660687b2efb1adbf847add398936f1e7909fd86911d18c0f15920664f1fb302a",
-      "size": 1527031,
+      "sha256": "f6e9b68fd270a4a0a2466ebc0b8c2f6f22bff198d33bf3900edf84c2f73ae141",
+      "size": 1527368,
       "summary": "Headlines from the world, India, tech, science and space, and the full article as clean text. Change the feeds in Saran/Data/news.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.0.tar.gz",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.1.tar.gz",
+      "version": "1.0.1"
+    },
+    {
+      "category": "Music & Media",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/videos.png",
+      "id": "videos",
+      "name": "Videos",
+      "sha256": "581735ad01e7c91ff5bcc0e97b6343a5647d07ccfa440e4e3dacaea759e997ed",
+      "size": 1558580,
+      "summary": "Watch YouTube through your own Invidious server: search, trending and your topics, full screen at 480p. Set server= in Saran/Data/videos.cfg.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.0.tar.gz",
       "version": "1.0.0"
     },
     {
@@ -78,11 +90,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/wifi.png",
       "id": "wifi",
       "name": "Wi-Fi Scanner",
-      "sha256": "7e6438576aacbae3ed54c00ac2a5f7dbf0df184e18c3ae8a4a0172da5a0a9b25",
-      "size": 795785,
+      "sha256": "7bc16201613fddbff11bc2214bbd5f105b815a03766d5cf4add1d95768c983ec",
+      "size": 795030,
       "summary": "See the Wi-Fi networks around you: signal strength, channel, band and security, and which channels are crowded, to pick the best one for your router. Read-only.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/wifi-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/wifi-1.0.1.tar.gz",
+      "version": "1.0.1"
     }
   ],
   "store": 1

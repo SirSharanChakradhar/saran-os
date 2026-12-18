@@ -178,6 +178,20 @@ fn main() {
         }));
         let _ = std::fs::remove_dir_all(&stage);
     }
+    // a published version never changes: a different archive under the same version would
+    // swap people's apps without an Update (and break the checksum of the uploaded one)
+    let old: Value = std::fs::read_to_string("store/catalog.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let changed: Vec<String> = apps
+        .iter()
+        .filter(|a| {
+            old["apps"].as_array().into_iter().flatten().any(|o| o["id"] == a["id"] && o["version"] == a["version"] && o["sha256"] != a["sha256"])
+        })
+        .map(|a| format!("{} {}", a["id"].as_str().unwrap_or(""), a["version"].as_str().unwrap_or("")))
+        .collect();
+    if !changed.is_empty() {
+        eprintln!("These apps changed but kept their version. Raise \"version\" in their app.json:\n  {}", changed.join("\n  "));
+        std::process::exit(1);
+    }
     std::fs::write("store/catalog.json", serde_json::to_string_pretty(&json!({ "store": 1, "apps": apps })).unwrap() + "\n").unwrap();
     println!("store/catalog.json: {} apps", apps.len());
 }
