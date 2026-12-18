@@ -181,16 +181,14 @@ fn main() {
     // a published version never changes: a different archive under the same version would
     // swap people's apps without an Update (and break the checksum of the uploaded one)
     let old: Value = std::fs::read_to_string("store/catalog.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-    let changed: Vec<String> = apps
-        .iter()
-        .filter(|a| {
-            old["apps"].as_array().into_iter().flatten().any(|o| o["id"] == a["id"] && o["version"] == a["version"] && o["sha256"] != a["sha256"])
-        })
-        .map(|a| format!("{} {}", a["id"].as_str().unwrap_or(""), a["version"].as_str().unwrap_or("")))
-        .collect();
-    if !changed.is_empty() {
-        eprintln!("These apps changed but kept their version. Raise \"version\" in their app.json:\n  {}", changed.join("\n  "));
-        std::process::exit(1);
+    // ...so an app whose archive differs under the same version keeps its published entry
+    // (and archive) until its version is raised
+    for a in apps.iter_mut() {
+        let published = old["apps"].as_array().into_iter().flatten().find(|o| o["id"] == a["id"] && o["version"] == a["version"]);
+        if let Some(o) = published.filter(|o| o["sha256"] != a["sha256"]) {
+            println!("{} {}: changed, but the version is the same, so the published one is kept (raise \"version\" to publish it)", a["id"].as_str().unwrap_or(""), a["version"].as_str().unwrap_or(""));
+            *a = o.clone();
+        }
     }
     std::fs::write("store/catalog.json", serde_json::to_string_pretty(&json!({ "store": 1, "apps": apps })).unwrap() + "\n").unwrap();
     println!("store/catalog.json: {} apps", apps.len());

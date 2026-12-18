@@ -75,6 +75,18 @@
     {
       "category": "Music & Media",
       "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/radio.png",
+      "id": "radio",
+      "name": "Radio",
+      "sha256": "bdcb1b50b1f644a1c7e57f494e95b61553c38376451485ac462ca9f3eca068d5",
+      "size": 1570438,
+      "summary": "Internet radio from the free Radio Browser directory: top stations, your languages and genres, and recent ones. Plays in Saran Music's background player. Set country= and languages= in Saran/Data/radio.cfg.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
+      "category": "Music & Media",
+      "developer": "Saran",
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/videos.png",
       "id": "videos",
       "name": "Videos",

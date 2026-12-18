@@ -85,6 +85,11 @@ pub fn date() -> (i32, i32, i32) {
     }
 }
 
+/// The time left in a song ("-2:41"), or "LIVE" for a radio stream (no length).
+pub fn left(duration: f32, pos: f32) -> String {
+    if duration <= 0.0 { "LIVE".into() } else { format!("-{}", mmss((duration - pos).max(0.0))) }
+}
+
 pub fn mmss(t: f32) -> String {
     let t = t.max(0.0) as u32;
     format!("{}:{:02}", t / 60, t % 60)

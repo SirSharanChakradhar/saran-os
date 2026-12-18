@@ -375,6 +375,9 @@ fn main() {
             eprintln!("not JSON");
             std::process::exit(2);
         };
+        if req["cmd"] == "play" {
+            service::ensure_running(); // something to play: start the player if it's off
+        }
         match saranpod_ui::ipc::request_wait(&req, 3000) {
             Some(v) => println!("{v}"),
             None => std::process::exit(1),

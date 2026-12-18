@@ -106,8 +106,11 @@ impl sdl2::audio::AudioCallback for Sink {
 
 // ---- growing in-memory buffer, readable while the download continues
 
+/// Bytes kept of an endless stream (radio): older ones are let go.
+const LIVE_KEEP: usize = 4 << 20;
+
 struct Buf {
-    data: Mutex<(Vec<u8>, bool, bool)>, // bytes, finished, cancelled
+    data: Mutex<(Vec<u8>, bool, bool, u64)>, // bytes, finished, cancelled, offset of bytes[0] (radio drops old ones)
     cv: Condvar,
     len: Option<u64>,
 }
@@ -124,10 +127,13 @@ impl Read for BufReader {
             if g.2 {
                 return Err(std::io::Error::other("cancelled"));
             }
-            let have = g.0.len() as u64;
+            let base = g.3;
+            self.pos = self.pos.max(base); // fell behind a radio stream's window: skip ahead
+            let have = base + g.0.len() as u64;
             if self.pos < have {
+                let at = (self.pos - base) as usize;
                 let n = ((have - self.pos) as usize).min(out.len());
-                out[..n].copy_from_slice(&g.0[self.pos as usize..self.pos as usize + n]);
+                out[..n].copy_from_slice(&g.0[at..at + n]);
                 self.pos += n as u64;
                 return Ok(n);
             }
@@ -141,7 +147,7 @@ impl Read for BufReader {
 
 impl Seek for BufReader {
     fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> {
-        let end = self.b.len.unwrap_or_else(|| self.b.data.lock().unwrap().0.len() as u64) as i64;
+        let end = self.b.len.unwrap_or_else(|| { let g = self.b.data.lock().unwrap(); g.3 + g.0.len() as u64 }) as i64;
         let np = match p {
             SeekFrom::Start(x) => x as i64,
             SeekFrom::Current(d) => self.pos as i64 + d,
@@ -163,7 +169,7 @@ impl symphonia::core::io::MediaSource for BufReader {
 
 fn download(srv: &Server, sg: &Song, sh: &Arc<Shared>) -> Result<Arc<Buf>, String> {
     let (mut rd, len, _ct) = srv.open(&srv.stream_url(sg))?;
-    let b = Arc::new(Buf { data: Mutex::new((Vec::with_capacity(len.unwrap_or(8 << 20) as usize), false, false)), cv: Condvar::new(), len });
+    let b = Arc::new(Buf { data: Mutex::new((Vec::with_capacity(len.unwrap_or(1 << 20).min(64 << 20) as usize), false, false, 0)), cv: Condvar::new(), len });
     let b2 = b.clone();
     let sh = sh.clone();
     std::thread::Builder::new()
@@ -186,6 +192,12 @@ fn download(srv: &Server, sg: &Song, sh: &Arc<Shared>) -> Result<Arc<Buf>, Strin
                     return;
                 }
                 g.0.extend_from_slice(&chunk[..n]);
+                if b2.len.is_none() && g.0.len() > LIVE_KEEP + (1 << 20) {
+                    // an endless stream: keep only the last few minutes
+                    let drop = g.0.len() - LIVE_KEEP;
+                    g.0.drain(..drop);
+                    g.3 += drop as u64;
+                }
                 if let Some(l) = b2.len {
                     sh.status.lock().unwrap().loaded = g.0.len() as f32 / l as f32;
                 }

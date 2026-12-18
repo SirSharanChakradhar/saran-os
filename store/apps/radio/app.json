@@ -1,0 +1,10 @@
+{
+  "id": "radio",
+  "name": "Radio",
+  "version": "1.0.0",
+  "category": "Music & Media",
+  "developer": "Saran",
+  "exec": "saran-radio",
+  "summary": "Internet radio from the free Radio Browser directory: top stations, your languages and genres, and recent ones. Plays in Saran Music's background player. Set country= and languages= in Saran/Data/radio.cfg.",
+  "icon": { "from": "#ff9f0a", "to": "#c2410c", "text": "FM" }
+}

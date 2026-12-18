@@ -147,7 +147,9 @@ pub fn run(srv: Server) {
             art_cover = cover.clone();
             let (srv, art) = (srv.clone(), art.clone());
             std::thread::spawn(move || {
-                let path = format!("/tmp/saranpod-art-{}.jpg", cover.replace(['/', ' '], "_"));
+                // (a radio logo's cover is its web address: keep the name to safe letters)
+                let name: String = cover.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(120).collect();
+                let path = format!("/tmp/saranpod-art-{name}.jpg");
                 if !cover.is_empty() && !std::path::Path::new(&path).exists() {
                     if let Some(b) = srv.cover_bytes(&cover, 600) {
                         let _ = std::fs::write(&path, b);

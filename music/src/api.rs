@@ -407,7 +407,7 @@ impl Server {
     }
 
     pub fn star(&self, id: &str, on: bool) {
-        if id.starts_with("file:") {
+        if id.starts_with("file:") || id.starts_with("radio:") {
             return;
         }
         let _ = self.call(if on { "star" } else { "unstar" }, &format!("&id={}", enc(id)));
@@ -415,7 +415,7 @@ impl Server {
 
     /// submission=false is "now playing", true counts a play.
     pub fn scrobble(&self, id: &str, submission: bool) {
-        if id.starts_with("file:") {
+        if id.starts_with("file:") || id.starts_with("radio:") {
             return;
         }
         let _ = self.call("scrobble", &format!("&id={}&submission={submission}", enc(id)));
@@ -424,6 +424,9 @@ impl Server {
     /// Stream URL. `format=raw` stops server-side per-player transcoding;
     /// formats we can't decode (opus, wma, ape …) are sent as MP3.
     pub fn stream_url(&self, sg: &Song) -> String {
+        if let Some(u) = sg.id.strip_prefix("radio:") {
+            return u.to_string(); // an internet radio station
+        }
         if sg.id.starts_with("file:") {
             return sg.id.clone(); // a song on the SD card
         }
@@ -452,6 +455,13 @@ impl Server {
     pub fn cover_bytes(&self, id: &str, size: u32) -> Option<Vec<u8>> {
         if let Some(path) = id.strip_prefix("file:") {
             return local::cover(path);
+        }
+        if id.starts_with("https://") || id.starts_with("http://") {
+            // a radio station's logo
+            let r = self.agent.get(id).timeout(Duration::from_secs(10)).call().ok()?;
+            let mut b = Vec::new();
+            r.into_reader().take(2 << 20).read_to_end(&mut b).ok()?;
+            return Some(b);
         }
         let r = self.agent.get(&self.url("getCoverArt", &format!("&id={}&size={size}", enc(id)))).timeout(Duration::from_secs(15)).call().ok()?;
         let mut b = Vec::new();

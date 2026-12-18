@@ -104,7 +104,7 @@ Copy `target/aarch64-unknown-linux-gnu/release/saran-<id>` into
 ## Updating an app
 
 A published version never changes: if an app's archive differs from what the Store has
-for the same version (a fix in the shared kit is enough), `mkstore` stops and lists it.
-Raise `version` in its app.json (1.0.0 → 1.0.1 for a fix, 1.1.0 for something new), then
+for the same version (a rebuild of the shared kit is enough), `mkstore` keeps the published
+one and says so. To publish the change, raise `version` in its app.json (1.0.0 → 1.0.1 for a fix, 1.1.0 for something new), then
 run steps 2 and 3. The Store shows **Update** to everyone who has the old version. Settings
 in `Saran/Data` are kept.

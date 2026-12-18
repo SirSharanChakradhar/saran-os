@@ -91,6 +91,7 @@ the catalog's SHA-256 and swapped in only once it is complete; X twice removes a
 | News | World, India, tech, science and space headlines, and the full article |
 | GitHub | This week's fastest-rising projects (all, Rust, Python, TypeScript, Go) and the all-time greats, with their READMEs |
 | Wi-Fi Scanner | Networks around you: signal, channel, band, security, and crowded channels |
+| Radio | Internet radio from the free [Radio Browser](https://www.radio-browser.info) directory: top stations in your country, your languages and genres, recent ones. Plays in Saran Music's background player (Home and Control Centre show it, marked LIVE) |
 | Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. Needs `server=` in `Saran/Data/videos.cfg` |
 | Bluetooth Scanner | Bluetooth devices around you, closest first, with their kind and maker. It only listens |
 

@@ -133,13 +133,13 @@ fn art(g: &mut Gfx, np: &Np, x: f32, y: f32, s: f32, r: f32) {
 
 fn progress(g: &mut Gfx, st: &State, x: f32, y: f32, w: f32, thick: f32) {
     let dur = st.duration.max(1.0);
-    let pos = st.position.min(dur);
+    let pos = if st.duration <= 0.0 { dur } else { st.position.min(dur) }; // live radio: full
     hit(Act::Seek, x - 8.0, y - 14.0, w + 16.0, thick + 28.0);
     g.pill(x, y, w, thick, thick / 2.0, 0x33ffffff);
     g.pill(x, y, w * st.loaded.clamp(0.0, 1.0), thick, thick / 2.0, 0x1fffffff);
     g.pill(x, y, (w * pos / dur).max(thick), thick, thick / 2.0, 0xe6ffffff);
     g.text(F::Med, 19.0, &mmss(pos), x, y + 30.0, 0x99ffffff, Align::Left);
-    g.text(F::Med, 19.0, &format!("-{}", mmss(dur - pos)), x + w, y + 30.0, 0x99ffffff, Align::Right);
+    g.text(F::Med, 19.0, &crate::left(st.duration, pos), x + w, y + 30.0, 0x99ffffff, Align::Right);
 }
 
 /// prev / play-pause / next. `cream` = big cream play disc (iOS 27 hero style).
@@ -220,6 +220,9 @@ fn bar(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, frac: f32, track: u32, fill:
 }
 
 fn frac(st: &State) -> f32 {
+    if st.duration <= 0.0 {
+        return 1.0; // live radio: a full bar
+    }
     let d = st.duration.max(1.0);
     st.position.min(d) / d
 }
@@ -490,7 +493,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             bar(g, px, py, pw, 20.0, frac(st), 0x40ffffff, 0xf2ffffff, 0.0);
             let dur = st.duration.max(1.0);
             g.text(F::Bold, 24.0, &mmss(st.position.min(dur)), px, py + 60.0, soft, Align::Left);
-            g.text(F::Bold, 24.0, &format!("−{}", mmss(dur - st.position.min(dur))), px + pw, py + 60.0, soft, Align::Right);
+            g.text(F::Bold, 24.0, &crate::left(st.duration, st.position.min(dur)), px + pw, py + 60.0, soft, Align::Right);
             badge(g, np, c, py + 104.0);
         }
         // ---- Tinted: a calm player in one colour taken from the artwork; artwork left,
@@ -525,7 +528,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             bar(g, x0, py, x1 - x0, 12.0, frac(st), 0x33ffffff, 0xe6ffffff, 0.0);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x0, py + 46.0, 0xccffffff, Align::Left);
-            g.text(F::Med, 20.0, &format!("-{}", mmss(dur - st.position.min(dur))), x1, py + 46.0, 0xccffffff, Align::Right);
+            g.text(F::Med, 20.0, &crate::left(st.duration, st.position.min(dur)), x1, py + 46.0, 0xccffffff, Align::Right);
             if !np.badge.is_empty() {
                 let b = g.fit(F::Med, 18.0, &np.badge, x1 - x0 - 200.0);
                 g.text(F::Med, 18.0, &b, c, py + 45.0, 0x99ffffff, Align::Center);
@@ -579,7 +582,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Seek, x - 8.0, py - 18.0, w + 16.0, 40.0);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 19.0, &mmss(st.position.min(dur)), x, py + 32.0, 0x8cffffff, Align::Left);
-            g.text(F::Med, 19.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, py + 32.0, 0x8cffffff, Align::Right);
+            g.text(F::Med, 19.0, &crate::left(st.duration, st.position.min(dur)), x + w, py + 32.0, 0x8cffffff, Align::Right);
             controls(g, st, x + w / 2.0, cy0 + 390.0, 0.8, false);
             // volume: a hairline between two small speakers
             let vy = cy0 + ch - 64.0;
@@ -633,7 +636,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Seek, x - 8.0, cy0 + 152.0, w + 16.0, 42.0);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x, cy0 + 202.0, 0xb3ffffff, Align::Left);
-            g.text(F::Med, 20.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, cy0 + 202.0, 0xb3ffffff, Align::Right);
+            g.text(F::Med, 20.0, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 202.0, 0xb3ffffff, Align::Right);
             controls(g, st, x + w / 2.0, cy0 + 280.0, 0.95, false);
             volume(g, sys, x, cy0 + 366.0, w);
             route(g, sys, x + w / 2.0, cy0 + 432.0);
@@ -679,7 +682,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Seek, x - 8.0, cy0 + 214.0, w + 16.0, 40.0);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 18.0, &mmss(st.position.min(dur)), x, cy0 + 268.0, 0x8cffffff, Align::Left);
-            g.text(F::Med, 18.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, cy0 + 268.0, 0x8cffffff, Align::Right);
+            g.text(F::Med, 18.0, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 268.0, 0x8cffffff, Align::Right);
             badge(g, np, x + w / 2.0, cy0 + 262.0);
             controls(g, st, x + w / 2.0, cy0 + 372.0, 0.85, false);
             let vy = cy0 + 486.0;
@@ -752,7 +755,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             // time + progress
             let dur = st.duration.max(1.0);
             g.text(F::Med, 24.0, &mmss(st.position.min(dur)), 52.0, 584.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 24.0, &format!("-{}", mmss(dur - st.position.min(dur))), wf - 52.0, 584.0, 0x99ffffff, Align::Right);
+            g.text(F::Med, 24.0, &crate::left(st.duration, st.position.min(dur)), wf - 52.0, 584.0, 0x99ffffff, Align::Right);
             bar(g, 52.0, 602.0, wf - 104.0, 11.0, frac(st), 0x33ffffff, 0xffd3e2f0, 0.0);
             hit(Act::Seek, 44.0, 588.0, wf - 88.0, 40.0);
             // where it's playing, lyrics, up next
@@ -783,7 +786,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let dur = st.duration.max(1.0);
             let py = cy0 + 262.0;
             g.text(F::Med, 25.0, &mmss(st.position.min(dur)), x, py + 9.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 25.0, &format!("−{}", mmss(dur - st.position.min(dur))), cx0 + cw - 60.0, py + 9.0, 0x99ffffff, Align::Right);
+            g.text(F::Med, 25.0, &crate::left(st.duration, st.position.min(dur)), cx0 + cw - 60.0, py + 9.0, 0x99ffffff, Align::Right);
             bar(g, x + 80.0, py - 8.0, cw - 120.0 - 180.0, 16.0, frac(st), 0x33ffffff, 0xd9ffffff, 0.0);
             hit(Act::Seek, x + 72.0, py - 24.0, cw - 120.0 - 164.0, 48.0);
             hit_c(Act::Lyrics, cx0 + cw - 92.0, cy0 + 112.0, 36.0);
@@ -869,7 +872,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Seek, px - 8.0, 452.0, pw + 16.0, 38.0);
             let dur = st.duration.max(1.0);
             g.text(F::Med, 21.0, &mmss(st.position.min(dur)), px, 510.0, 0xb3ffffff, Align::Left);
-            g.text(F::Med, 21.0, &format!("-{}", mmss(dur - st.position.min(dur))), px + pw, 510.0, 0xb3ffffff, Align::Right);
+            g.text(F::Med, 21.0, &crate::left(st.duration, st.position.min(dur)), px + pw, 510.0, 0xb3ffffff, Align::Right);
             if !np.badge.is_empty() {
                 let bw = g.fonts.width(F::Semi, 17.0, &np.badge) + 62.0;
                 g.pill(lx - bw / 2.0, 486.0, bw, 32.0, 16.0, 0x26ffffff);
@@ -942,7 +945,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let dur = st.duration.max(1.0);
             let (bx, bw) = (x + 40.0, s - 80.0);
             g.text(F::Semi, 24.0, &mmss(st.position.min(dur)), bx, y + s - 168.0, 0xffffffff, Align::Left);
-            g.text(F::Semi, 24.0, &format!("-{}", mmss(dur - st.position.min(dur))), bx + bw, y + s - 168.0, 0xffffffff, Align::Right);
+            g.text(F::Semi, 24.0, &crate::left(st.duration, st.position.min(dur)), bx + bw, y + s - 168.0, 0xffffffff, Align::Right);
             bar(g, bx, y + s - 146.0, bw, 6.0, frac(st), 0x4dffffff, 0xffffffff, 0.0);
             hit(Act::Seek, bx - 8.0, y + s - 164.0, bw + 16.0, 40.0);
             let ccy = y + s - 72.0;

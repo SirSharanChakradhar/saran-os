@@ -1444,7 +1444,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
             g.pill(px, py, pw, bh, bh / 2.0, if noir { 0x26ffffff } else { 0x33ffffff });
             g.pill(px, py, (pw * st.position.min(dur) / dur).max(bh), bh, bh / 2.0, if noir { 0xffffffff } else { 0xe6ffffff });
             g.text(F::Med, 19.0, &mmss(st.position), px, py + 30.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 19.0, &format!("-{}", mmss(dur - st.position)), px + pw, py + 30.0, 0x99ffffff, Align::Right);
+            g.text(F::Med, 19.0, &saranpod_ui::left(st.duration, st.position), px + pw, py + 30.0, 0x99ffffff, Align::Right);
             let cy = uy + uh - if xl { 82.0 } else { 40.0 };
             let c = ux + uw / 2.0;
             if noir {

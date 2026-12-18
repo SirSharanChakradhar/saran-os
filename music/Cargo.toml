@@ -10,5 +10,5 @@ tiny-skia.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 md5 = "0.8"
-ureq = { version = "2", default-features = false }
+ureq = { version = "2", default-features = false, features = ["tls"] }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "alac", "vorbis", "ogg", "wav", "pcm"] }
