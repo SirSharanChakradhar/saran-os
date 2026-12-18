@@ -402,7 +402,7 @@ impl Store {
         let inst = installed(&e.id);
         let facts = [
             ("VERSION", match &inst {
-                Some(v) if *v != e.version => format!("{v} → {}", e.version),
+                Some(v) if *v != e.version => format!("{v} to {}", e.version),
                 _ => e.version.clone(),
             }),
             ("SIZE", human(e.size)),

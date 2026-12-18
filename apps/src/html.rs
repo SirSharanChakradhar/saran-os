@@ -56,7 +56,7 @@ pub fn entities(s: &str) -> String {
                     "reg" => Some('®'),
                     "deg" => Some('°'),
                     "times" => Some('×'),
-                    "rarr" => Some('→'),
+                    "rarr" => Some('>'), // the fonts have no arrows
                     "larr" => Some('←'),
                     _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
                     _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
