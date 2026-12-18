@@ -1,8 +1,7 @@
-//! The island: a black pill at the top centre that springs open when the volume or the
-//! brightness changes (by the keys, Control Centre or Settings), shows the level, and
-//! shrinks away a moment later. Its look follows the Isle extension on the desktop:
-//! a closed pill that grows wide with a little overshoot, an icon, a thin white level bar
-//! and the value.
+//! The level pop-up (called the island from its first look): when the volume or the
+//! brightness changes (by the keys, Control Centre or Settings), an iOS-style Liquid Glass
+//! capsule slides in at the right edge, beside the volume keys, fills with white to the
+//! level, and slides away a moment later. At volume 0 it says Silent, in red.
 use crate::gfx::{Align, Gfx, F, W};
 use std::time::{Duration, Instant};
 
@@ -93,31 +92,41 @@ impl Island {
         if k <= 0.01 {
             return;
         }
-        // closed pill 120×44, open 440×68
-        let w = 120.0 + (440.0 - 120.0) * k;
-        let h = 44.0 + (68.0 - 44.0) * k.min(1.0);
-        let x = (W as f32 - w) / 2.0;
-        let y = 10.0;
-        g.pill(x, y + 3.0, w, h, h / 2.0, 0x59000000); // soft shadow
-        g.pill(x, y, w, h, h / 2.0, 0xff000000);
-        g.pill(x + 1.0, y + 1.0, w - 2.0, 1.5, 1.0, 0x1affffff); // the Isle edge light
-        // the contents fade in once it is mostly open
-        let a = ((k - 0.55) / 0.35).clamp(0.0, 1.0);
-        if a <= 0.0 {
-            return;
-        }
-        let alpha = |c: u32| ((((c >> 24) as f32 * a) as u32) << 24) | (c & 0x00ffffff);
-        let cy = y + h / 2.0;
-        let (lx, rx) = (x + 34.0, x + w - 30.0);
-        g.glyph(self.icon, lx + 4.0, cy, 30.0, alpha(0xffffffff));
+        // iOS-style: a tall Liquid Glass capsule slides in from the right edge (beside the
+        // Brick's volume keys) and fills from the bottom with white, the icon sitting in it
+        let (cw, ch) = (86.0f32, 300.0f32);
+        let x = W as f32 - 22.0 - cw + (1.0 - k) * (cw + 40.0);
+        let y = (crate::gfx::H as f32 - ch) / 2.0;
+        let r = cw / 2.0;
+        g.liquid(x, y, cw, ch, r);
+        g.pill(x, y, cw, ch, r, 0x40000000); // darker glass, so the white level reads
         let pct = (self.value as f32 / self.max.max(1) as f32).clamp(0.0, 1.0);
-        let label = format!("{}", (pct * 100.0).round() as i32);
-        let tw = 58.0;
-        g.text(F::Semi, 24.0, &label, rx, cy + 8.5, alpha(0xffffffff), Align::Right);
-        let (bx0, bx1) = (lx + 34.0, rx - tw - 4.0);
-        g.pill(bx0, cy - 4.0, bx1 - bx0, 8.0, 4.0, alpha(0x2effffff));
+        let silent = self.kind == Kind::Volume && self.value == 0;
         if pct > 0.0 {
-            g.pill(bx0, cy - 4.0, ((bx1 - bx0) * pct).max(8.0), 8.0, 4.0, alpha(0xffffffff));
+            // the white level, flat on top, inside the capsule's round ends
+            let fh = (ch * pct).max(r);
+            let white = 0xfff2f2f7; // opaque, so the overlapping pieces show no seam
+            if fh >= ch - r {
+                g.pill(x, y + ch - fh, cw, fh, r, white);
+            } else {
+                g.pill(x, y + ch - 2.0 * r, cw, 2.0 * r, r, white);
+                if fh > r {
+                    g.pill(x, y + ch - fh, cw, fh - r, 0.0, white);
+                }
+            }
         }
+        let (ix, iy) = (x + cw / 2.0, y + ch - 44.0);
+        if silent {
+            // a speaker crossed out, in red
+            g.glyph("speaker", ix, iy, 34.0, 0xffff453a);
+            g.line(&[(ix - 19.0, iy - 19.0), (ix + 19.0, iy + 19.0)], 4.0, 0xffff453a);
+        } else {
+            g.glyph(self.icon, ix, iy, 34.0, 0xff3a3a3c);
+        }
+        // the value above the capsule; "Silent" in red when muted
+        let a = ((k - 0.4) / 0.4).clamp(0.0, 1.0);
+        let alpha = |c: u32| ((((c >> 24) as f32 * a) as u32) << 24) | (c & 0x00ffffff);
+        let label = if silent { "Silent".to_string() } else { format!("{}", (pct * 100.0).round() as i32) };
+        g.text(F::Semi, 22.0, &label, x + cw / 2.0, y - 14.0, alpha(if silent { 0xffff453a } else { 0xffffffff }), Align::Center);
     }
 }
