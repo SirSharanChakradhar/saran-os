@@ -25,3 +25,7 @@ path = "src/bridge.rs"
 [[bin]]
 name = "mkstore"
 path = "src/mkstore.rs"
+
+[[bin]]
+name = "mkconsoles"
+path = "src/mkconsoles.rs"

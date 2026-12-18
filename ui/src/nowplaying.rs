@@ -616,56 +616,55 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         //      right; below, the quality with Saran's sound mark, the time, and what plays it
         15 => {
             wd::backdrop(g, np.bg, np.accent, 0x8c000000);
-            let (ax, ay, asz) = (0.0f32, 70.0f32, 430.0f32);
+            let (ax, ay, asz) = (0.0f32, 60.0f32, 440.0f32);
             match np.art {
                 Some(img) => g.faded_art(img, ax, ay, asz, 0.45, 0.4),
-                None => art(g, np, 48.0, 110.0, 320.0, 24.0),
+                None => art(g, np, 48.0, 100.0, 320.0, 24.0),
             }
             g.vgradient(0.0, 0.0, wf, 110.0, 0x80000000, 0x00000000);
             wd::status(g, sys, 48.0, wf - 48.0);
-            g.text(F::Med, 22.0, "Music", 168.0, 58.0, 0x80ffffff, Align::Left);
             let (tx, tw) = (wf * 0.47, wf * 0.53 - 56.0);
-            g.marquee(F::Bold, 46.0, &sg.title, tx, 220.0, tw, 0xffffffff, Align::Left);
-            let a = g.fit(F::Med, 32.0, &sg.artist, tw);
-            g.text(F::Med, 32.0, &a, tx, 268.0, 0xb3ffffff, Align::Left);
-            let al = g.fit(F::Med, 32.0, &sg.album, tw);
-            g.text(F::Med, 32.0, &al, tx, 312.0, 0x73ffffff, Align::Left);
+            g.marquee(F::Bold, 50.0, &sg.title, tx, 214.0, tw, 0xffffffff, Align::Left);
+            let a = g.fit(F::Med, 34.0, &sg.artist, tw);
+            g.text(F::Med, 34.0, &a, tx, 266.0, 0xb3ffffff, Align::Left);
+            let al = g.fit(F::Med, 34.0, &sg.album, tw);
+            g.text(F::Med, 34.0, &al, tx, 312.0, 0x73ffffff, Align::Left);
             let x = 56.0;
             let w = wf - 2.0 * x;
             // quality: the mark and its name, the numbers after it
-            let qy = 528.0;
+            let qy = 540.0;
             let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
             let mut qx = x;
             if np.badge.contains("Lossless") {
-                qx += sound_mark(g, qx, qy - 10.0, 30.0, lc) + 14.0;
+                qx += sound_mark(g, qx, qy - 12.0, 38.0, lc) + 16.0;
             }
             if !np.badge.is_empty() {
-                let b = g.fit(F::Semi, 32.0, &np.badge, w - 330.0);
-                g.text(F::Semi, 32.0, &b, qx, qy, lc, Align::Left);
-                qx += g.fonts.width(F::Semi, 32.0, &b) + 16.0;
+                let b = g.fit(F::Semi, 38.0, &np.badge, w - 360.0);
+                g.text(F::Semi, 38.0, &b, qx, qy, lc, Align::Left);
+                qx += g.fonts.width(F::Semi, 38.0, &b) + 16.0;
             }
             if !np.detail.is_empty() && st.error.is_none() {
-                g.text(F::Med, 22.0, &np.detail, qx, qy - 1.0, 0x80ffffff, Align::Left);
+                g.text(F::Med, 24.0, &np.detail, qx, qy - 2.0, 0x80ffffff, Align::Left);
             }
-            star(g, x + w - 92.0, qy - 10.0, 20.0, 0xe6ffffff, sg.starred);
-            hit_c(Act::Star, x + w - 92.0, qy - 10.0, 28.0);
-            more(g, x + w - 20.0, qy - 10.0, 20.0, 0xe6ffffff);
-            hit_c(Act::More, x + w - 20.0, qy - 10.0, 28.0);
+            star(g, x + w - 104.0, qy - 13.0, 28.0, 0xe6ffffff, sg.starred);
+            hit_c(Act::Star, x + w - 104.0, qy - 13.0, 34.0);
+            more(g, x + w - 24.0, qy - 13.0, 26.0, 0xe6ffffff);
+            hit_c(Act::More, x + w - 24.0, qy - 13.0, 34.0);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x, 572.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 20.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, 572.0, 0x99ffffff, Align::Right);
-            bar(g, x, 592.0, w, 8.0, frac(st), 0x40ffffff, 0xe6ffffff, 0.0);
-            hit(Act::Seek, x - 8.0, 576.0, w + 16.0, 40.0);
+            g.text(F::Med, 22.0, &mmss(st.position.min(dur)), x, 588.0, 0x99ffffff, Align::Left);
+            g.text(F::Med, 22.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, 588.0, 0x99ffffff, Align::Right);
+            bar(g, x, 608.0, w, 8.0, frac(st), 0x40ffffff, 0xe6ffffff, 0.0);
+            hit(Act::Seek, x - 8.0, 592.0, w + 16.0, 40.0);
             // what plays it, and lyrics / Up Next
-            let ry = 676.0;
-            g.glyph(sys.audio_icon(), x + 14.0, ry, 26.0, 0xccffffff);
-            let rn = g.fit(F::Med, 24.0, &route_text(sys), w - 220.0);
-            g.text(F::Med, 24.0, &rn, x + 42.0, ry + 8.0, 0xccffffff, Align::Left);
-            hit(Act::Route, x - 8.0, ry - 24.0, g.fonts.width(F::Med, 24.0, &rn) + 64.0, 48.0);
-            lyrics(g, x + w - 92.0, ry, 32.0, 0xccffffff);
-            hit_c(Act::Lyrics, x + w - 92.0, ry, 28.0);
-            list(g, x + w - 20.0, ry, 32.0, 0xccffffff);
-            hit_c(Act::Queue, x + w - 20.0, ry, 28.0);
+            let ry = 688.0;
+            g.glyph(sys.audio_icon(), x + 20.0, ry, 40.0, 0xccffffff);
+            let rn = g.fit(F::Med, 30.0, &route_text(sys), w - 240.0);
+            g.text(F::Med, 30.0, &rn, x + 54.0, ry + 10.0, 0xccffffff, Align::Left);
+            hit(Act::Route, x - 8.0, ry - 28.0, g.fonts.width(F::Med, 30.0, &rn) + 76.0, 56.0);
+            lyrics(g, x + w - 104.0, ry, 46.0, 0xccffffff);
+            hit_c(Act::Lyrics, x + w - 104.0, ry, 34.0);
+            list(g, x + w - 24.0, ry, 46.0, 0xccffffff);
+            hit_c(Act::Queue, x + w - 24.0, ry, 34.0);
         }
         1 => {
             match np.art {
