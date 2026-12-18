@@ -7,7 +7,7 @@ use crate::sys::Sys;
 use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
-pub const STYLES: [&str; 16] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Studio"];
+pub const STYLES: [&str; 15] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 const CFG: &str = "/usr/saranpod/data/style.cfg";
@@ -322,22 +322,6 @@ fn tint(art: Option<&Pixmap>, fallback: u32) -> u32 {
     }
 }
 
-/// The quality pill, left-aligned and larger (Saran).
-fn badge_left(g: &mut Gfx, np: &Np, x: f32, cy: f32) {
-    if np.badge.is_empty() {
-        return;
-    }
-    let lc = if np.st.error.is_some() { np.accent } else { 0xe6ffffff };
-    let mark = np.badge.contains("Lossless");
-    let lw = g.fonts.width(F::Semi, 24.0, &np.badge) + 36.0 + if mark { 30.0 } else { 0.0 };
-    g.pill(x, cy - 22.0, lw, 44.0, 22.0, 0x33ffffff);
-    let mut tx = x + 18.0;
-    if mark {
-        tx += sound_mark(g, tx, cy, 19.0, lc) + 11.0;
-    }
-    g.text(F::Semi, 24.0, &np.badge, tx, cy + 9.0, lc, Align::Left);
-}
-
 /// Repeat state colour: dim when off.
 fn rep_col(st: &State) -> u32 {
     if st.repeat == 0 { 0x80ffffff } else { 0xffffffff }
@@ -612,60 +596,6 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.text(F::Med, 19.0, &rn, wf / 2.0 + 4.0, cy0 + ch + 49.0, 0x99ffffff, Align::Center);
         }
         // ---- Cover: the artwork fills the screen, details over a dark fade (iOS 27 hero)
-        // ---- Studio: the artwork fades into its own colours on the left, the song on the
-        //      right; below, the quality with Saran's sound mark, the time, and what plays it
-        15 => {
-            wd::backdrop(g, np.bg, np.accent, 0x8c000000);
-            let (ax, ay, asz) = (0.0f32, 60.0f32, 440.0f32);
-            match np.art {
-                Some(img) => g.faded_art(img, ax, ay, asz, 0.45, 0.4),
-                None => art(g, np, 48.0, 100.0, 320.0, 24.0),
-            }
-            g.vgradient(0.0, 0.0, wf, 110.0, 0x80000000, 0x00000000);
-            wd::status(g, sys, 48.0, wf - 48.0);
-            let (tx, tw) = (wf * 0.47, wf * 0.53 - 56.0);
-            g.marquee(F::Bold, 50.0, &sg.title, tx, 214.0, tw, 0xffffffff, Align::Left);
-            let a = g.fit(F::Med, 34.0, &sg.artist, tw);
-            g.text(F::Med, 34.0, &a, tx, 266.0, 0xb3ffffff, Align::Left);
-            let al = g.fit(F::Med, 34.0, &sg.album, tw);
-            g.text(F::Med, 34.0, &al, tx, 312.0, 0x73ffffff, Align::Left);
-            let x = 56.0;
-            let w = wf - 2.0 * x;
-            // quality: the mark and its name, the numbers after it
-            let qy = 540.0;
-            let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
-            let mut qx = x;
-            if np.badge.contains("Lossless") {
-                qx += sound_mark(g, qx, qy - 12.0, 38.0, lc) + 16.0;
-            }
-            if !np.badge.is_empty() {
-                let b = g.fit(F::Semi, 38.0, &np.badge, w - 360.0);
-                g.text(F::Semi, 38.0, &b, qx, qy, lc, Align::Left);
-                qx += g.fonts.width(F::Semi, 38.0, &b) + 16.0;
-            }
-            if !np.detail.is_empty() && st.error.is_none() {
-                g.text(F::Med, 24.0, &np.detail, qx, qy - 2.0, 0x80ffffff, Align::Left);
-            }
-            star(g, x + w - 104.0, qy - 13.0, 28.0, 0xe6ffffff, sg.starred);
-            hit_c(Act::Star, x + w - 104.0, qy - 13.0, 34.0);
-            more(g, x + w - 24.0, qy - 13.0, 26.0, 0xe6ffffff);
-            hit_c(Act::More, x + w - 24.0, qy - 13.0, 34.0);
-            let dur = st.duration.max(1.0);
-            g.text(F::Med, 22.0, &mmss(st.position.min(dur)), x, 588.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 22.0, &format!("−{}", mmss(dur - st.position.min(dur))), x + w, 588.0, 0x99ffffff, Align::Right);
-            bar(g, x, 608.0, w, 8.0, frac(st), 0x40ffffff, 0xe6ffffff, 0.0);
-            hit(Act::Seek, x - 8.0, 592.0, w + 16.0, 40.0);
-            // what plays it, and lyrics / Up Next
-            let ry = 688.0;
-            g.glyph(sys.audio_icon(), x + 20.0, ry, 40.0, 0xccffffff);
-            let rn = g.fit(F::Med, 30.0, &route_text(sys), w - 240.0);
-            g.text(F::Med, 30.0, &rn, x + 54.0, ry + 10.0, 0xccffffff, Align::Left);
-            hit(Act::Route, x - 8.0, ry - 28.0, g.fonts.width(F::Med, 30.0, &rn) + 76.0, 56.0);
-            lyrics(g, x + w - 104.0, ry, 46.0, 0xccffffff);
-            hit_c(Act::Lyrics, x + w - 104.0, ry, 34.0);
-            list(g, x + w - 24.0, ry, 46.0, 0xccffffff);
-            hit_c(Act::Queue, x + w - 24.0, ry, 34.0);
-        }
         1 => {
             match np.art {
                 Some(img) => g.image(img, 0.0, 0.0, wf, hf, 0.0, 1.0),
@@ -776,7 +706,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 None => g.fill(base),
             }
             match np.art {
-                Some(img) => g.faded_art(img, 0.0, 70.0, 500.0, 0.5, 0.42),
+                Some(img) => g.faded_art(img, 0.0, 70.0, 430.0, 0.5, 0.42),
                 None => g.note(220.0, 300.0, 150.0, 0x40ffffff),
             }
             // status bar: "9:41 AM  Music" … wifi, battery
@@ -801,8 +731,20 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let al = g.fit(F::Med, 34.0, &sg.album, wf - 50.0 - x);
                 g.text(F::Med, 34.0, &al, x, 350.0, 0x99ffffff, Align::Left);
             }
-            // quality pill (same as the other styles), star and •••
-            badge_left(g, np, 52.0, 506.0);
+            // quality: Saran's sound mark, its name and the numbers (24-bit · 44.1 kHz)
+            let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
+            let mut qx = 52.0;
+            if np.badge.contains("Lossless") {
+                qx += sound_mark(g, qx, 506.0, 36.0, lc) + 16.0;
+            }
+            if !np.badge.is_empty() {
+                let b = g.fit(F::Semi, 36.0, &np.badge, 560.0);
+                g.text(F::Semi, 36.0, &b, qx, 519.0, lc, Align::Left);
+                qx += g.fonts.width(F::Semi, 36.0, &b) + 16.0;
+            }
+            if !np.detail.is_empty() && st.error.is_none() {
+                g.text(F::Med, 24.0, &np.detail, qx, 517.0, 0x80ffffff, Align::Left);
+            }
             star(g, 829.0, 506.0, 21.0, 0xffffffff, sg.starred);
             hit_c(Act::Star, 829.0, 506.0, 34.0);
             more(g, 939.0, 506.0, 21.0, 0xffffffff);
@@ -814,7 +756,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             bar(g, 52.0, 602.0, wf - 104.0, 11.0, frac(st), 0x33ffffff, 0xffd3e2f0, 0.0);
             hit(Act::Seek, 44.0, 588.0, wf - 88.0, 40.0);
             // where it's playing, lyrics, up next
-            let (_, rn) = sys.audio_out();
+            let rn = route_text(sys);
             g.glyph(sys.audio_icon(), 70.0, 690.0, 34.0, 0xccffffff);
             let r = g.fit(F::Med, 28.0, &rn, 640.0);
             let rw = g.text(F::Med, 28.0, &r, 104.0, 700.0, 0xccffffff, Align::Left);
