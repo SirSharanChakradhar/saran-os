@@ -1,0 +1,10 @@
+{
+  "id": "bt",
+  "name": "Bluetooth Scanner",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "developer": "Saran",
+  "exec": "saran-bt",
+  "summary": "The Bluetooth devices around you, closest first: their kind, maker and signal, and the ones this Brick knows. It only listens; it never connects.",
+  "icon": { "from": "#2f80ff", "to": "#123c8c", "text": "BT" }
+}
