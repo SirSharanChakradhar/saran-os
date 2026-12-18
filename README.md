@@ -41,7 +41,7 @@ all show and control it.
 ### Now Playing, fifteen ways
 
 Press SELECT on Now Playing (or both light buttons together) to change the style. Each one
-follows the chosen look.
+follows the chosen look. Shown here with AC/DC (24-bit FLAC).
 
 | | | |
 |---|---|---|
