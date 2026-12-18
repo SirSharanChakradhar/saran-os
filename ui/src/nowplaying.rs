@@ -706,7 +706,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 None => g.fill(base),
             }
             match np.art {
-                Some(img) => g.faded_art(img, 0.0, 70.0, 430.0, 0.5, 0.42),
+                Some(img) => g.faded_art(img, 0.0, 70.0, 500.0, 0.5, 0.42),
                 None => g.note(220.0, 300.0, 150.0, 0x40ffffff),
             }
             // status bar: "9:41 AM  Music" … wifi, battery
