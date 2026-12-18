@@ -528,6 +528,69 @@ pub fn delete_app(launch: &str) -> bool {
     !std::path::Path::new(&internal).exists() && !card.exists()
 }
 
+/// The Pak Store's category for each pak, saved by `refresh_pak_categories`.
+const PAK_CATS: &str = "/usr/saranpod/data/pakstore-categories.txt";
+
+/// Keep a copy of the Pak Store's categories (at most weekly; in the background).
+fn refresh_pak_categories() {
+    let fresh = std::fs::metadata(PAK_CATS).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < Duration::from_secs(7 * 86400));
+    if fresh {
+        return;
+    }
+    std::thread::spawn(|| {
+        let url = "https://raw.githubusercontent.com/LoveRetro/nextui-pak-store/refs/heads/gh-pages/storefront.json";
+        let Ok(r) = ureq::get(url).timeout(Duration::from_secs(30)).call() else { return };
+        let Ok(v) = r.into_json::<serde_json::Value>() else { return };
+        let mut out = String::new();
+        for p in v["paks"].as_array().into_iter().flatten().chain(v["experimental_paks"].as_array().into_iter().flatten()) {
+            let cat = p["categories"].as_array().and_then(|c| c.first()).and_then(|c| c.as_str()).unwrap_or("");
+            for n in std::iter::once(&p["name"]).chain(p["previous_names"].as_array().into_iter().flatten()) {
+                if let Some(n) = n.as_str().filter(|_| !cat.is_empty()) {
+                    out.push_str(&format!("{n}={cat}\n"));
+                }
+            }
+        }
+        if !out.is_empty() {
+            let _ = std::fs::write(PAK_CATS, out);
+        }
+    });
+}
+
+/// The App Library folder for a pak that isn't on the lists: from the Pak Store's category,
+/// sharpened (or, for a pak it doesn't know, guessed) by the pak's own description.
+fn pak_category(name: &str, launch: &str) -> Option<usize> {
+    let cat_index = |c: &str| CATS.iter().position(|(n, _)| *n == c);
+    let store = std::fs::read_to_string(PAK_CATS).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix(&format!("{name}=")).map(String::from)));
+    let dir = std::path::Path::new(launch).parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let about = std::fs::read_to_string(dir.join("pak.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| format!("{} {}", v["name"].as_str().unwrap_or(""), v["description"].as_str().unwrap_or("")))
+        .unwrap_or_default()
+        .to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| about.contains(w));
+    let reading = has(&["reader", "book", "comic", "manga", "rss", "news", "article"]);
+    let create = has(&["tracker", "synth", "sequencer", "drum", "music maker", "paint", "draw"]);
+    match store.as_deref() {
+        Some("Emulators" | "Ports" | "Streaming Game Clients" | "ROM Management") => cat_index("Games"),
+        Some("Media") if reading => cat_index("Reading"),
+        Some("Media") if create => cat_index("Create"),
+        Some("Media") => cat_index("Music & Media"),
+        Some("Developer Tools") => cat_index("Developer"),
+        Some(_) if has(&["ssh", "ftp", "http server", "sync", "backup", "vpn", "tailscale", "share"]) => cat_index("Connect"),
+        Some(_) => cat_index("Utilities"),
+        // not in the Pak Store: what the pak says about itself
+        None if about.is_empty() => None,
+        None if reading => cat_index("Reading"),
+        None if create => cat_index("Create"),
+        None if has(&["emulator", "game", "play "]) => cat_index("Games"),
+        None if has(&["music", "audio", "video", "radio", "podcast", "player", "photo", "tv"]) => cat_index("Music & Media"),
+        None if has(&["ssh", "ftp", "server", "sync", "backup", "vpn", "share", "remote"]) => cat_index("Connect"),
+        None if has(&["developer", "terminal", "debug", "log"]) => cat_index("Developer"),
+        None => cat_index("Utilities"),
+    }
+}
+
 fn library() -> Vec<(String, Vec<AppEntry>)> {
     let hidden = hidden_apps();
     let all: Vec<AppEntry> = apps().into_iter().filter(|a| !hidden.contains(&a.1)).collect();
@@ -539,7 +602,8 @@ fn library() -> Vec<(String, Vec<AppEntry>)> {
         // a Store app says its own category
         let store_cat = pak_name(&a.1).strip_prefix('@').and_then(store_manifest).and_then(|m| m["category"].as_str().map(String::from));
         let by_cat = store_cat.and_then(|c| CATS.iter().position(|(n, _)| *n == c));
-        match by_cat.or_else(|| CATS.iter().position(|(_, names)| names.contains(&a.0.as_str()))) {
+        let by_cat = by_cat.or_else(|| CATS.iter().position(|(_, names)| names.contains(&a.0.as_str()))).or_else(|| pak_category(&a.0, &a.1));
+        match by_cat {
             Some(i) => out[i].1.push(a),
             None => other.push(a),
         }
@@ -819,8 +883,38 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
         .or_else(|| pack(app, false))
         .or_else(|| app.theme.icon(APPS_DIR, name))
         .or_else(|| app.theme.icon(CARD_APPS, name))
+        .or_else(|| own_icon(app, name))
         .or_else(|| pack(app, true))
         .or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144))
+}
+
+/// The icon or logo a pak carries in its own folder (pak.json's picture named like a logo,
+/// or the usual places), made square on a dark tile when it isn't.
+fn own_icon(app: &mut App, name: &str) -> Option<Pixmap> {
+    let dir = [APPS_DIR, CARD_APPS].iter().map(|d| format!("{d}/{name}.pak")).find(|d| std::path::Path::new(d).is_dir())?;
+    let mut tries: Vec<String> = std::fs::read_to_string(format!("{dir}/pak.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| {
+            v["screenshots"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter(|x| {
+                let l = x.to_lowercase();
+                (l.contains("logo") || l.contains("icon")) && l.ends_with(".png")
+            }).map(String::from).collect()
+        })
+        .unwrap_or_default();
+    for f in ["icon.png", "res/icon.png", "assets/icon.png", "resources/icon.png", "logo.png", "res/logo.png", "assets/logo.png", "resources/logo.png"] {
+        tries.push(f.into());
+    }
+    let img = tries.iter().find_map(|f| app.theme.file(&format!("{dir}/{f}"), 256))?;
+    if img.width() == img.height() {
+        return Some(img);
+    }
+    let side = img.width().max(img.height());
+    let mut sq = Pixmap::new(side, side)?;
+    sq.fill(tiny_skia::Color::from_rgba8(28, 28, 30, 255));
+    let (x, y) = ((side - img.width()) / 2, (side - img.height()) / 2);
+    sq.draw_pixmap(x as i32, y as i32, img.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    Some(sq)
 }
 
 struct App {
@@ -2566,6 +2660,7 @@ fn test_input() -> Vec<Event> {
 }
 
 fn main() {
+    refresh_pak_categories();
     saranpod_ui::init_log("SaranPod");
     log("SaranPod theme starting");
     let sys = saranpod_ui::sys::Sys::new();
@@ -2704,7 +2799,11 @@ fn main() {
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
         if let Some(k) = TEST_OPEN.lock().unwrap().take() {
-            app.apps.open(&k);
+            if k == "library" {
+                app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
+            } else {
+                app.apps.open(&k);
+            }
             app.last_input = Instant::now();
             dirty = true;
         }
