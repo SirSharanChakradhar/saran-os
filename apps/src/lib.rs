@@ -1,6 +1,7 @@
 //! A reader for Saran Store apps: tabs of items (L1/R1), a glass list, and a page for one item
 //! (A) that scrolls. An app supplies a `Source`; network work runs on a thread so the screen
 //! never waits.
+pub mod filter;
 pub mod html;
 
 use saranpod_ui::app::{K, Ui, signalled};
@@ -211,14 +212,14 @@ pub fn run<S: Source>(src: S) {
         std::thread::spawn(move || {
             for j in job_rx {
                 let d = match j {
-                    Job::List(t) => Done::List(t, src.list(t)),
+                    Job::List(t) => Done::List(t, src.list(t).map(filter::keep)),
                     Job::Page(it) => {
                         let id = it.id.clone();
                         Done::Page(id, src.page(&it))
                     }
                     Job::Sub(it) => {
                         let id = it.id.clone();
-                        Done::Sub(id, src.sublist(&it))
+                        Done::Sub(id, src.sublist(&it).map(filter::keep))
                     }
                 };
                 if done_tx.send(d).is_err() {

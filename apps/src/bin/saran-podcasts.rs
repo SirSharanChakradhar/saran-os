@@ -61,6 +61,10 @@ fn show_item(v: &serde_json::Value) -> Item {
 /// A show from a directory answer (search or lookup).
 fn show_json(r: &serde_json::Value) -> Option<serde_json::Value> {
     let feed = r["feedUrl"].as_str().filter(|u| u.starts_with("http"))?;
+    let genres: Vec<&str> = r["genres"].as_array().into_iter().flatten().filter_map(|g| g.as_str()).collect();
+    if saran_apps::filter::blocked(&format!("{} {}", genres.join(" "), r["collectionName"].as_str().unwrap_or(""))) {
+        return None;
+    }
     Some(serde_json::json!({
         "feed": feed,
         "title": r["collectionName"].as_str()?.trim(),

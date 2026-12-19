@@ -105,6 +105,9 @@ the catalog's SHA-256 and swapped in only once it is complete; X twice removes a
 | Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. Needs `server=` in `Saran/Data/videos.cfg` |
 | Bluetooth Scanner | Bluetooth devices around you, closest first, with their kind and maker. It only listens |
 
+The lists in these apps leave out anything with a word, phrase or web site you put in
+`Saran/Data/hidden.txt` on the SD card, one a line.
+
 **Make your own:** [apps/README.md](apps/README.md) shows how, with two templates to copy.
 The Store's format is in [store/README.md](store/README.md).
 

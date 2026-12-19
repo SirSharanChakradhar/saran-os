@@ -44,6 +44,9 @@ fn item(s: &serde_json::Value) -> Option<Item> {
     if s["hls"].as_i64() == Some(1) || !(codec == "MP3" || codec.starts_with("AAC")) {
         return None;
     }
+    if saran_apps::filter::blocked(&format!("{} {}", s["name"].as_str().unwrap_or(""), s["tags"].as_str().unwrap_or("").replace(',', " "))) {
+        return None;
+    }
     let url = s["url_resolved"].as_str().filter(|u| u.starts_with("http"))?;
     let name = s["name"].as_str()?.trim().to_string();
     let kbps = s["bitrate"].as_u64().unwrap_or(0);

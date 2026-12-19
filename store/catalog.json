@@ -30,11 +30,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/github.png",
       "id": "github",
       "name": "GitHub",
-      "sha256": "0ee5b542cd51566be805d49d8426c546c91b0e14764b797078d8e3a8c3ae7b15",
-      "size": 1573511,
+      "sha256": "3fa4a4310eb8b522d8a76dc45ee83aaba40a19a3f64058c2c8c1412c3e45738b",
+      "size": 1579420,
       "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Reading",
@@ -42,11 +42,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/hn.png",
       "id": "hn",
       "name": "Hacker News",
-      "sha256": "30a7e8f277acf63ae946adf2a75cfe31d052044001cfa86c2a91a5a2dfdaa392",
-      "size": 1529158,
+      "sha256": "35ea713ff64881349061bf3bd7d27e4752735d6db0107baca2bc9c0bc666214e",
+      "size": 1534849,
       "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Reading",
@@ -54,11 +54,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/lobsters.png",
       "id": "lobsters",
       "name": "Lobsters",
-      "sha256": "6e2a382462a79ba3e73aeef594ec4fe9e9ab55ddaef05919a8c27b1b417c32c2",
-      "size": 1525781,
+      "sha256": "84561367a7be47071c8cf806957e076b487fe5d6b98d00baf85d23fd260ca88e",
+      "size": 1531788,
       "summary": "Lobsters, the computing community: hottest and newest stories, and Rust, Linux, programming and security tags, with each story's comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Reading",
@@ -66,11 +66,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/news.png",
       "id": "news",
       "name": "News",
-      "sha256": "f6e9b68fd270a4a0a2466ebc0b8c2f6f22bff198d33bf3900edf84c2f73ae141",
-      "size": 1527368,
+      "sha256": "788f2b75eaec3461cd5b20d5dd2b996278c7846fbfe7e7967592fa95741dcbb3",
+      "size": 1534676,
       "summary": "Headlines from the world, India, tech, science and space, and the full article as clean text. Change the feeds in Saran/Data/news.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Music & Media",
@@ -78,11 +78,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/podcasts.png",
       "id": "podcasts",
       "name": "Podcasts",
-      "sha256": "987be469d8b0a7d79cbc04475778c9c3ec417cc4f60fd4e48d89b11f5fb2846f",
-      "size": 1608750,
+      "sha256": "735f55544350ab7d00670717289cf54b6d3f2779c53ad3a824729dbfdd49b58b",
+      "size": 1613791,
       "summary": "Podcasts from the free iTunes directory: top shows in your country, search and topics. Subscribe, and play episodes in Saran Music's background player. Set country= and topics= in Saran/Data/podcasts.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Music & Media",
@@ -90,11 +90,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/radio.png",
       "id": "radio",
       "name": "Radio",
-      "sha256": "bdcb1b50b1f644a1c7e57f494e95b61553c38376451485ac462ca9f3eca068d5",
-      "size": 1570438,
+      "sha256": "fd89b0188d944d53c9f47ba30d3cee56300f0bc7ec92c791151c93cb4387f0fe",
+      "size": 1578695,
       "summary": "Internet radio from the free Radio Browser directory: top stations, your languages and genres, and recent ones. Plays in Saran Music's background player. Set country= and languages= in Saran/Data/radio.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.0.tar.gz",
-      "version": "1.0.0"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.1.tar.gz",
+      "version": "1.0.1"
     },
     {
       "category": "Music & Media",
@@ -102,11 +102,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/videos.png",
       "id": "videos",
       "name": "Videos",
-      "sha256": "477e20754f114caadf548b919f165ae7f371e76b3574b2f1124f009bddff5f99",
-      "size": 1561131,
+      "sha256": "af5d6cb7cd553cb77e9196a8b2eadaaa5e71670f677d77720bcc2938efb99006",
+      "size": 1567937,
       "summary": "Watch YouTube through your own Invidious server: search, trending and your topics, full screen at 480p. Set server= in Saran/Data/videos.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Utilities",

@@ -1,7 +1,7 @@
 {
   "id": "radio",
   "name": "Radio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "Music & Media",
   "developer": "Saran",
   "exec": "saran-radio",
