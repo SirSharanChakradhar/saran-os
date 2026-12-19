@@ -52,6 +52,8 @@ Saran Music plays your [Navidrome](https://www.navidrome.org) (Subsonic) library
 artists, albums, songs, recently added and favourites, with synced lyrics. Music keeps playing
 in a small background service after you leave the app, and Home, Control Centre and the widgets
 all show and control it.
+**Album Flow** shows your albums as a row of covers in 3D, with reflections: the d-pad
+glides through them, A opens one.
 
 | | | |
 |---|---|---|
