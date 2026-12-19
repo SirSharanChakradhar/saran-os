@@ -17,6 +17,13 @@ Copy it to `src/bin/saran-<id>.rs`. The `id` is short, lowercase, and the same e
 Real apps to read: `saran-hn.rs` (about 100 lines), `saran-lobsters.rs`, `saran-news.rs`,
 `saran-wifi.rs`, and `saran-browser.rs` (its own screen).
 
+### Lists inside lists
+
+When A on an item should open another list (a show's episodes, a folder's files), return
+true from `opens_list` and give the items in `sublist`; B goes back. A on one of those calls
+`open` (play it, …) or shows its `page`. If `open` changed what the lists show (subscribed,
+deleted), return true from `changes_lists` and they reload. `saran-podcasts.rs` is the example.
+
 ### Video
 
 `video/` (crate `saran-video`) plays video full screen on the Brick's own FFmpeg 6.1

@@ -60,6 +60,31 @@ pub trait Source: Send + Sync + 'static {
     fn start_label(&self) -> Option<&str> {
         None
     }
+    /// A on this item opens a list of its own (a show's episodes, a folder's files) instead
+    /// of a page. B goes back.
+    fn opens_list(&self, _item: &Item) -> bool {
+        false
+    }
+    /// The items of an item's own list (runs on the worker thread). A on one of them calls
+    /// `open`, else shows its `page`.
+    fn sublist(&self, _item: &Item) -> Result<Vec<Item>, String> {
+        Err("Nothing here".into())
+    }
+    /// The word on the A hint in an item's own list.
+    fn sub_label(&self) -> &str {
+        "Open"
+    }
+    /// After `open` handled this item, the lists changed (subscribed, deleted…): reload them.
+    fn changes_lists(&self, _item: &Item) -> bool {
+        false
+    }
+}
+
+/// An item's own list, shown over the tabs.
+struct Sub {
+    parent: Item,
+    list: Option<Result<Vec<Item>, String>>,
+    st: ListState,
 }
 
 /// Where an app keeps its settings and saved data: /mnt/SDCARD/Saran/Data/<file>.
@@ -85,11 +110,13 @@ pub fn setting(file: &str, key: &str) -> Option<String> {
 enum Job {
     List(usize),
     Page(Item),
+    Sub(Item),
 }
 
 enum Done {
     List(usize, Result<Vec<Item>, String>),
     Page(String, Result<Vec<Para>, String>),
+    Sub(String, Result<Vec<Item>, String>),
 }
 
 struct Page {
@@ -189,6 +216,10 @@ pub fn run<S: Source>(src: S) {
                         let id = it.id.clone();
                         Done::Page(id, src.page(&it))
                     }
+                    Job::Sub(it) => {
+                        let id = it.id.clone();
+                        Done::Sub(id, src.sublist(&it))
+                    }
                 };
                 if done_tx.send(d).is_err() {
                     break;
@@ -201,6 +232,7 @@ pub fn run<S: Source>(src: S) {
     let mut asked = vec![false; tabs.len()];
     let mut tab = 0usize;
     let mut page: Option<Page> = None;
+    let mut sub: Option<Sub> = None;
     let mut dirty = true;
     let mut last_anim = Instant::now();
     loop {
@@ -215,6 +247,14 @@ pub fn run<S: Source>(src: S) {
         for d in done_rx.try_iter() {
             match d {
                 Done::List(t, r) => lists[t] = Some(r),
+                Done::Sub(id, r) => {
+                    if let Some(s) = sub.as_mut().filter(|s| s.parent.id == id) {
+                        if let Ok(v) = &r {
+                            s.st.sel = s.st.sel.min(v.len().saturating_sub(1));
+                        }
+                        s.list = Some(r);
+                    }
+                }
                 Done::Page(id, r) => {
                     if let Some(p) = page.as_mut().filter(|p| p.item.id == id) {
                         p.paras = Some(r);
@@ -224,7 +264,7 @@ pub fn run<S: Source>(src: S) {
             }
             dirty = true;
         }
-        let animating = states[tab].scroll >= 0.0 && last_anim.elapsed() < Duration::from_millis(400);
+        let animating = (states[tab].scroll >= 0.0 || sub.is_some()) && last_anim.elapsed() < Duration::from_millis(400);
         for k in ui.keys(Duration::from_millis(if animating { 16 } else { 250 })) {
             dirty = true;
             last_anim = Instant::now();
@@ -237,6 +277,36 @@ pub fn run<S: Source>(src: S) {
                     K::L1 | K::Left => p.scroll = (p.scroll - 420.0).max(0.0),
                     K::R1 | K::Right => p.scroll += 420.0,
                     K::Menu => return,
+                    _ => {}
+                }
+                continue;
+            }
+            if let Some(s) = sub.as_mut() {
+                let n = s.list.as_ref().and_then(|r| r.as_ref().ok()).map(|v| v.len()).unwrap_or(0);
+                match k {
+                    K::B => sub = None,
+                    K::Menu => return,
+                    K::Up if n > 0 => s.st.sel = if s.st.sel == 0 { n - 1 } else { s.st.sel - 1 },
+                    K::Down if n > 0 => s.st.sel = (s.st.sel + 1) % n,
+                    K::Left | K::L1 if n > 0 => s.st.sel = s.st.sel.saturating_sub(6),
+                    K::Right | K::R1 if n > 0 => s.st.sel = (s.st.sel + 6).min(n - 1),
+                    K::Y => {
+                        s.list = None;
+                        let _ = job_tx.send(Job::Sub(s.parent.clone()));
+                    }
+                    K::A if n > 0 => {
+                        let it = s.list.as_ref().unwrap().as_ref().unwrap()[s.st.sel].clone();
+                        if src.open(&it, &mut ui) {
+                            if src.changes_lists(&it) {
+                                // keep showing the old lists until the new ones come
+                                let _ = job_tx.send(Job::Sub(s.parent.clone()));
+                                asked.iter_mut().for_each(|a| *a = false);
+                            }
+                            continue;
+                        }
+                        let _ = job_tx.send(Job::Page(it.clone()));
+                        page = Some(Page { item: it, paras: None, lines: vec![], scroll: 0.0 });
+                    }
                     _ => {}
                 }
                 continue;
@@ -263,7 +333,15 @@ pub fn run<S: Source>(src: S) {
                 }
                 K::A if n > 0 => {
                     let it = lists[tab].as_ref().unwrap().as_ref().unwrap()[st.sel].clone();
+                    if src.opens_list(&it) {
+                        let _ = job_tx.send(Job::Sub(it.clone()));
+                        sub = Some(Sub { parent: it, list: None, st: ListState::new() });
+                        continue;
+                    }
                     if src.open(&it, &mut ui) {
+                        if src.changes_lists(&it) {
+                            asked.iter_mut().for_each(|a| *a = false);
+                        }
                         continue;
                     }
                     let _ = job_tx.send(Job::Page(it.clone()));
@@ -280,22 +358,18 @@ pub fn run<S: Source>(src: S) {
         let accent = ui.accent;
         match page.as_mut() {
             Some(p) => draw_page(&mut ui, p, accent),
+            None if sub.is_some() => {
+                let s = sub.as_mut().unwrap();
+                let rows = rows_of(&s.list);
+                let empty = empty_of(&s.list);
+                let t = ui.g.fit(F::Bold, 50.0, &s.parent.title, W as f32 - 2.0 * wd::EDGE);
+                wd::header(&mut ui.g, &t, "", false, accent, None, None);
+                wd::list(&mut ui.g, accent, &rows, &mut s.st, wd::card_rect(), &empty);
+                ui.hints(&[("B".into(), "Back".into())], &[("Y".into(), "Refresh".into()), ("A".into(), src.sub_label().into())]);
+            }
             None => {
-                let rows: Vec<Row> = match &lists[tab] {
-                    Some(Ok(v)) => v
-                        .iter()
-                        .map(|it| {
-                            let icon = if it.badge.is_empty() { Icon::None } else { Icon::Letter(it.badge.clone()) };
-                            Row::new(icon, it.title.clone()).sub(it.sub.clone())
-                        })
-                        .collect(),
-                    _ => vec![],
-                };
-                let empty = match &lists[tab] {
-                    None => "Loading…".to_string(),
-                    Some(Err(e)) => short_err(e),
-                    Some(Ok(_)) => "Nothing here".to_string(),
-                };
+                let rows = rows_of(&lists[tab]);
+                let empty = empty_of(&lists[tab]);
                 wd::header(&mut ui.g, src.name(), "", false, accent, None, None);
                 draw_tabs(&mut ui, src.name(), &tabs, tab, accent);
                 wd::list(&mut ui.g, accent, &rows, &mut states[tab], wd::card_rect(), &empty);
@@ -310,6 +384,27 @@ pub fn run<S: Source>(src: S) {
             }
         }
         ui.present();
+    }
+}
+
+fn rows_of(l: &Option<Result<Vec<Item>, String>>) -> Vec<Row> {
+    match l {
+        Some(Ok(v)) => v
+            .iter()
+            .map(|it| {
+                let icon = if it.badge.is_empty() { Icon::None } else { Icon::Letter(it.badge.clone()) };
+                Row::new(icon, it.title.clone()).sub(it.sub.clone())
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+fn empty_of(l: &Option<Result<Vec<Item>, String>>) -> String {
+    match l {
+        None => "Loading…".to_string(),
+        Some(Err(e)) => short_err(e),
+        Some(Ok(_)) => "Nothing here".to_string(),
     }
 }
 

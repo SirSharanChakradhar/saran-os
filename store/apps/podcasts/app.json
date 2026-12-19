@@ -1,0 +1,10 @@
+{
+  "id": "podcasts",
+  "name": "Podcasts",
+  "version": "1.0.0",
+  "category": "Music & Media",
+  "developer": "Saran",
+  "exec": "saran-podcasts",
+  "summary": "Podcasts from the free iTunes directory: top shows in your country, search and topics. Subscribe, and play episodes in Saran Music's background player. Set country= and topics= in Saran/Data/podcasts.cfg.",
+  "icon": { "from": "#bf5af2", "to": "#6a1fa8", "text": "PC" }
+}
