@@ -13,6 +13,22 @@ from internal memory, so it works with or without an SD card.
 |---|---|---|
 | ![Widgets](screenshots/widgets.jpg) | ![Control Centre](screenshots/control-centre.jpg) | ![App Library](screenshots/app-library.jpg) |
 
+## Install
+
+1. Download `saran-os-<version>.zip` from [Releases](https://github.com/SirSharanChakradhar/saran-os/releases)
+   and unzip it onto the root of the Brick's SD card (it adds `SaranOS/`, and one entry each to
+   `Apps/` and `Tools/tg5040/`).
+2. On the Brick, open **Install Saran OS**: in the stock menu it's under Apps; in NextUI, under Tools.
+3. About half a minute later the Brick restarts into Saran.
+
+Updating is the same: unzip the new version and open Install Saran OS again; your settings stay.
+To go back, open **Remove Saran OS** from the stock menu (to reach it, put an empty file named
+`saranpod-off` on the SD card and restart). SSH is public-key only: put your key in
+`SaranOS/authorized_keys` before installing. The installer writes what it did to `SaranOS/install.log`.
+
+To build the package yourself: build the device programs (see [Build](#build)), then
+`cargo run -p saranpod-tools --bin mkrelease -- <version>` makes `target/saran-os-<version>.zip`.
+
 ## What's in it
 
 - **Home**: a menu, a big music card with the whole cover over its own blurred colours, and a
@@ -233,7 +249,7 @@ also work from a shell. Settings live in `/usr/saranpod/data/hw.cfg`.
 Saran itself and its apps live in internal memory; apps you add live on the SD card
 (`Tools/tg5040`), where they are listed alongside Saran's own.
 
-Install: put the binaries in `/usr/saranpod/bin/`, the two paks and `data/` in `/usr/saranpod/`,
+By hand (the installer does this): put the binaries in `/usr/saranpod/bin/`, the two paks and `data/` in `/usr/saranpod/`,
 fonts and the icon pack in `/mnt/UDISK/saranpod/{fonts,cuscon}` (linked from each pak's `res/`),
 `internal/boot.sh` and `internal/home.sh` in `/usr/saranpod/`, and `internal/runtrimui.sh` as
 `/usr/trimui/bin/runtrimui.sh` (keep the old one). `boot.sh` bind-mounts the internal folders over

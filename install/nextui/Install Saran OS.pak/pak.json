@@ -1,0 +1,7 @@
+{
+  "type": "TOOL",
+  "name": "Install Saran OS",
+  "version": "v1.0.0",
+  "description": "Install Saran OS into the Brick's internal memory and restart",
+  "platforms": ["tg5040"]
+}

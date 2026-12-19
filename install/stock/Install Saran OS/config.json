@@ -1,0 +1,7 @@
+{
+"label":"Install Saran OS",
+"icon":"",
+"icontop":"icon.png",
+"launch":"launch.sh",
+"description":"Install Saran OS into the Brick's internal memory and restart"
+}
