@@ -1,7 +1,7 @@
 {
   "id": "podcasts",
   "name": "Podcasts",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "category": "Music & Media",
   "developer": "Saran",
   "exec": "saran-podcasts",

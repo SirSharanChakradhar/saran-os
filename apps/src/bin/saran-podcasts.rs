@@ -112,7 +112,15 @@ impl Podcasts {
     fn search(&self, term: &str) -> Result<Vec<Item>, String> {
         let url = format!("https://itunes.apple.com/search?media=podcast&limit=50&country={}&term={}", enc(&self.country), enc(term));
         let v = get_json(&agent(), &url)?;
-        Ok(v["results"].as_array().into_iter().flatten().filter_map(show_json).map(|s| show_item(&s)).collect())
+        let mut shows: Vec<Item> = v["results"].as_array().into_iter().flatten().filter_map(show_json).map(|s| show_item(&s)).collect();
+        // the directory puts popular shows first even when they barely match: shows with
+        // every word of the search in their name or maker go to the top
+        let words: Vec<String> = term.to_lowercase().split_whitespace().map(String::from).collect();
+        shows.sort_by_key(|it| {
+            let t = format!("{} {}", it.title, it.sub).to_lowercase();
+            !words.iter().all(|w| t.contains(w.as_str()))
+        });
+        Ok(shows)
     }
 
     /// The country's podcast chart; the chart has no feed addresses, so they're looked up.

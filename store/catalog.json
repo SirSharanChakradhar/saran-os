@@ -78,11 +78,11 @@
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/podcasts.png",
       "id": "podcasts",
       "name": "Podcasts",
-      "sha256": "735f55544350ab7d00670717289cf54b6d3f2779c53ad3a824729dbfdd49b58b",
-      "size": 1613791,
+      "sha256": "ed2a0c398c54e21468e2ab920b4083e67d172f08f88af45b98468072ef772c1a",
+      "size": 1618650,
       "summary": "Podcasts from the free iTunes directory: top shows in your country, search and topics. Subscribe, and play episodes in Saran Music's background player. Set country= and topics= in Saran/Data/podcasts.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.1.tar.gz",
-      "version": "1.0.1"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.2.tar.gz",
+      "version": "1.0.2"
     },
     {
       "category": "Music & Media",
