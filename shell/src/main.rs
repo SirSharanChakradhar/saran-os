@@ -6,6 +6,7 @@ mod adb;
 mod apps;
 mod logs;
 mod settings;
+mod spotlight;
 pub use saranpod_ui::panchang;
 mod stock;
 mod store;
@@ -959,9 +960,66 @@ struct App {
     pre_music: Option<Pixmap>, // Home without its music card, from the last full draw
     home_partial: bool,        // this frame only the music card changed
     opening: Option<(&'static str, String, String)>, // (icon kind, icon name, label): the app being opened
+    spot: Option<spotlight::Spot>, // Spotlight open (X on Home)
 }
 
 impl App {
+    /// Do what a Spotlight result asks, and close Spotlight.
+    fn spot_go(&mut self, go: spotlight::Go) {
+        use spotlight::Go;
+        self.spot = None;
+        match go {
+            Go::App(cmd) => match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
+                (Some(f), _) => {
+                    let items: Vec<Item> = roms(f).into_iter().map(Item::Rom).collect();
+                    let folder = format!("{SD}/Roms/{f}");
+                    let name = console_name(f);
+                    self.push(&name, "‹ Home", items, Some(folder), false);
+                }
+                (_, Some(k)) => self.apps.open(k),
+                _ => self.launch_pak(&cmd),
+            },
+            Go::Setting(name) => self.set = Some(settings::SetUi::at(name)),
+            Go::Saran(k) => self.apps.open(k),
+            Go::Songs(songs, i) => {
+                std::thread::spawn(move || {
+                    let _ = ipc::request(&serde_json::json!({"cmd": "play", "songs": songs, "index": i}));
+                });
+                self.np_style = saranpod_ui::nowplaying::load().0;
+                self.now = true;
+            }
+            Go::List(kind, id) => {
+                self.toast(if kind == "artist" { "Playing the artist's albums" } else { "Playing the album" });
+                std::thread::spawn(move || {
+                    let songs = ipc::request_wait(&serde_json::json!({"cmd": "songs", "kind": kind, "id": id}), 15000).unwrap_or_default();
+                    if songs.as_array().is_some_and(|a| !a.is_empty()) {
+                        let _ = ipc::request(&serde_json::json!({"cmd": "play", "songs": songs, "index": 0}));
+                    }
+                });
+            }
+            Go::HomeMode => {
+                let on = !homemode_on();
+                set_homemode(on);
+                self.toast(if on { "Home mode on" } else { "Home mode off" });
+            }
+            Go::ControlCentre => self.cc = Some(0),
+            Go::NowPlaying => {
+                if self.music.song.is_some() {
+                    self.np_style = saranpod_ui::nowplaying::load().0;
+                    self.now = true;
+                } else {
+                    self.toast("Nothing is playing");
+                }
+            }
+            Go::ShuffleAll => {
+                std::thread::spawn(|| {
+                    let _ = ipc::request(&serde_json::json!({"cmd": "shuffle"}));
+                });
+                self.toast("Shuffling all your songs");
+            }
+        }
+    }
+
     fn push(&mut self, title: &str, crumb: &str, items: Vec<Item>, folder: Option<String>, side_art: bool) {
         self.stack.push(Screen { title: title.into(), crumb: crumb.into(), items, st: ListState::new(), folder, side_art });
     }
@@ -2652,6 +2710,9 @@ fn test_input() -> Vec<Event> {
     if let Some(k) = t.split_whitespace().find_map(|w| w.strip_prefix("open:")) {
         *TEST_OPEN.lock().unwrap() = Some(k.to_string());
     }
+    if let Some(q) = t.split_whitespace().find_map(|w| w.strip_prefix("spot:")) {
+        *TEST_OPEN.lock().unwrap() = Some(format!("spot:{q}"));
+    }
     // which = TEST_PAD marks these as test presses: they can never answer Claude's questions
     let btn = |b: u8| Event::JoyButtonDown { timestamp: 0, which: TEST_PAD, button_idx: b };
     let hat = |h: HatState| Event::JoyHatMotion { timestamp: 0, which: 0, hat_idx: 0, state: h };
@@ -2760,6 +2821,7 @@ fn main() {
         pre_music: None,
         home_partial: false,
         opening: None,
+        spot: None,
     };
     for l in resume.lines() {
         match l.split_once('=') {
@@ -2824,8 +2886,18 @@ fn main() {
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
+        if let Some(sp) = app.spot.as_mut() {
+            if sp.tick() {
+                dirty = true;
+            }
+        }
         if let Some(k) = TEST_OPEN.lock().unwrap().take() {
-            if k == "library" {
+            if k == "spotlight" {
+                app.spot = Some(spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+            } else if let Some(q) = k.strip_prefix("spot:") {
+                let sp = app.spot.get_or_insert_with(|| spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+                sp.set_query(&q.replace('_', " "));
+            } else if k == "library" {
                 app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
             } else {
                 app.apps.open(&k);
@@ -2907,6 +2979,18 @@ fn main() {
                         if let Some(l) = app.apps.stock.store.launch.take() {
                             app.apps.open = None;
                             app.launch_pak(&l);
+                        }
+                        continue;
+                    }
+                    // Spotlight takes every button while it's open
+                    if let Some(sp) = app.spot.as_mut() {
+                        let mut close = false;
+                        let go = sp.button(button_idx, &mut close);
+                        if close {
+                            app.spot = None;
+                        }
+                        if let Some(go) = go {
+                            app.spot_go(go);
                         }
                         continue;
                     }
@@ -3184,6 +3268,9 @@ fn main() {
                         B_R1 => {
                             media::send("next");
                         }
+                        B_X if home => {
+                            app.spot = Some(spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+                        }
                         B_Y | B_X => {
                             if home && app.zone == Zone::Music && app.music.song.is_some() {
                                 app.np_style = saranpod_ui::nowplaying::load().0;
@@ -3217,6 +3304,10 @@ fn main() {
                     }
                     if app.apps.open.is_some() {
                         app.apps.hat(dx, dy);
+                        continue;
+                    }
+                    if let Some(sp) = app.spot.as_mut() {
+                        sp.hat(dx, dy);
                         continue;
                     }
                     if let Some(sel) = app.cc {
@@ -3465,7 +3556,7 @@ fn main() {
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
-        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.refresh.is_some();
+        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
         if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
             continue;
         }
@@ -3513,6 +3604,9 @@ fn main() {
             }
         } else {
             draw_screen(&mut g, &mut app);
+        }
+        if app.spot.is_some() {
+            spotlight::draw(&mut g, &mut app);
         }
         if let Some(sel) = app.cc {
             draw_cc(&mut g, &mut app, sel);

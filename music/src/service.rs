@@ -45,10 +45,12 @@ pub fn run(srv: Server) {
                 }
                 let Ok(req) = serde_json::from_str::<Value>(&line) else { return };
                 let (rtx, rrx) = channel();
-                if tx.send((req, rtx)).is_err() {
+                if tx.send((req.clone(), rtx)).is_err() {
                     return;
                 }
-                if let Ok(resp) = rrx.recv_timeout(Duration::from_secs(2)) {
+                // a search or a list of songs waits on the server
+                let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs")) { 12 } else { 2 };
+                if let Ok(resp) = rrx.recv_timeout(Duration::from_secs(wait)) {
                     let mut w = &conn;
                     let _ = w.write_all(format!("{resp}\n").as_bytes());
                 }
@@ -135,6 +137,21 @@ pub fn run(srv: Server) {
                     let srv = srv.clone();
                     std::thread::spawn(move || {
                         let _ = rtx.send(srv.lyrics(&id, &artist, &title));
+                    });
+                    continue;
+                }
+                // Spotlight: on a thread of their own, so playing never waits on the server
+                "search" => {
+                    let (srv, q) = (srv.clone(), req["q"].as_str().unwrap_or("").to_string());
+                    std::thread::spawn(move || {
+                        let _ = rtx.send(srv.search_json(&q));
+                    });
+                    continue;
+                }
+                "songs" => {
+                    let (srv, kind, id) = (srv.clone(), req["kind"].as_str().unwrap_or("album").to_string(), req["id"].as_str().unwrap_or("").to_string());
+                    std::thread::spawn(move || {
+                        let _ = rtx.send(srv.songs_json(&kind, &id));
                     });
                     continue;
                 }

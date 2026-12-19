@@ -22,6 +22,9 @@ from internal memory, so it works with or without an SD card.
 - **Control Centre**: Wi-Fi, Bluetooth, the music that's playing, brightness and volume, the
   audio output, restart, power off and screen off.
 - **App Library** (D-pad right): apps sorted into folders, Saran's own apps first.
+- **Spotlight** (X on Home): one search for everything. Apps and consoles, Settings pages,
+  your music library (songs, albums, artists), today's panchang ("tithi", "rahu"), sums worked
+  out as you type ("18% of 2400") and quick actions, with the best match on top.
 - **Settings**: Wi-Fi, Bluetooth, sound, display, appearance, Home Screen, music, battery, apps,
   accounts and more, laid out like a phone's.
 - **Three looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black

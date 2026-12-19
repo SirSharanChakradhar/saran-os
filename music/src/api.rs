@@ -273,6 +273,53 @@ impl Server {
         Ok(out)
     }
 
+    /// Search the library (for Spotlight): songs, albums and artists as JSON. Off the home
+    /// network and the internet, the SD card's songs are searched.
+    pub fn search_json(&self, q: &str) -> Value {
+        let ent = |e: &Entry| serde_json::json!({"id": e.id, "title": e.title, "sub": e.sub, "cover": e.cover});
+        match self.call("search3", &format!("&query={}&songCount=8&albumCount=5&artistCount=3", enc(q))) {
+            Ok(v) => {
+                let r = &v["searchResult3"];
+                serde_json::json!({
+                    "songs": arr(&r["song"]).iter().map(|x| song(x).to_json()).collect::<Vec<_>>(),
+                    "albums": arr(&r["album"]).iter().map(|a| ent(&Self::album_entry(a))).collect::<Vec<_>>(),
+                    "artists": arr(&r["artist"]).iter().map(|a| serde_json::json!({"id": s(a, "id"), "title": s(a, "name"),
+                        "sub": format!("{} albums", a["albumCount"].as_u64().unwrap_or(0))})).collect::<Vec<_>>(),
+                })
+            }
+            Err(_) => {
+                let ql = q.to_lowercase();
+                let songs: Vec<Value> = local::songs()
+                    .into_iter()
+                    .filter_map(|e| match e.kind {
+                        Kind::Song(sg) if format!("{} {} {}", sg.title, sg.artist, sg.album).to_lowercase().contains(&ql) => Some(sg.to_json()),
+                        _ => None,
+                    })
+                    .take(8)
+                    .collect();
+                serde_json::json!({"songs": songs, "albums": [], "artists": []})
+            }
+        }
+    }
+
+    /// The songs of an album, or of an artist (their albums, up to six), as JSON.
+    pub fn songs_json(&self, kind: &str, id: &str) -> Value {
+        let albums: Vec<String> = if kind == "artist" {
+            self.artist_albums(id).unwrap_or_default().into_iter().take(6).map(|e| e.id).collect()
+        } else {
+            vec![id.to_string()]
+        };
+        let mut out = vec![];
+        for a in albums {
+            for e in self.album(&a).unwrap_or_default() {
+                if let Kind::Song(sg) = e.kind {
+                    out.push(sg.to_json());
+                }
+            }
+        }
+        Value::Array(out)
+    }
+
     fn album_entry(a: &Value) -> Entry {
         let yr = a["year"].as_u64().map(|y| format!(" · {y}")).unwrap_or_default();
         Entry { id: s(a, "id"), title: s(a, "name"), sub: format!("{}{}", s(a, "artist"), yr), cover: s(a, "coverArt"), kind: Kind::Album }

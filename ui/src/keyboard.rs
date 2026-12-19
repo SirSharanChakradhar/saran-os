@@ -207,10 +207,15 @@ impl Keyboard {
         }
         let cx = g.fonts.width(F::Semi, 32.0, &t[at(start)..at(self.cur)]);
         g.rect(px + 47.0 + cx, py + 70.0, 3.0, 38.0, accent);
-        let ky = py + 138.0;
+        self.keys_at(g, accent, px + 24.0, py + 138.0, kw, kh, gap);
+        g.text(F::Med, 19.0, "A type   B delete   X space   Y shift   L1/R1 move   START done   MENU cancel", W as f32 / 2.0, py + ph - 14.0, 0x80ffffff, Align::Center);
+    }
+    /// Only the keys, with their top-left corner at (kx, ky): for screens that show the text
+    /// themselves (Spotlight).
+    pub fn keys_at(&self, g: &mut Gfx, accent: u32, kx: f32, ky: f32, kw: f32, kh: f32, gap: f32) {
         for (r, keys) in self.rows().iter().enumerate() {
             for (c, ch) in keys.chars().enumerate() {
-                let (x, y) = (px + 24.0 + c as f32 * (kw + gap), ky + r as f32 * (kh + gap));
+                let (x, y) = (kx + c as f32 * (kw + gap), ky + r as f32 * (kh + gap));
                 let on = self.row == r && self.col == c;
                 g.pill(x, y, kw, kh, 14.0, if on { 0xffffffff } else { 0x2effffff });
                 let s = if self.shift { ch.to_ascii_uppercase() } else { ch }.to_string();
@@ -218,7 +223,7 @@ impl Keyboard {
             }
         }
         let y = ky + 4.0 * (kh + gap);
-        let mut x = px + 24.0;
+        let mut x = kx;
         for (i, (label, n)) in BOTTOM.iter().enumerate() {
             let w = *n as f32 * kw + (*n as f32 - 1.0) * gap;
             let on = self.row == ROWS.len() && self.col == i;
@@ -244,6 +249,24 @@ impl Keyboard {
             }
             x += w + gap;
         }
-        g.text(F::Med, 19.0, "A type   B delete   X space   Y shift   L1/R1 move   START done   MENU cancel", W as f32 / 2.0, py + ph - 14.0, 0x80ffffff, Align::Center);
     }
+
+    /// A compact keyboard along the bottom of the screen, under content the screen draws
+    /// itself; returns the top of its panel.
+    pub fn draw_compact(&self, g: &mut Gfx, accent: u32) -> f32 {
+        let (kw, kh, gap) = (84.0f32, 50.0f32, 6.0f32);
+        let pw = 10.0 * kw + 9.0 * gap + 40.0;
+        let ph = 5.0 * kh + 4.0 * gap + 40.0;
+        let (px, py) = (W as f32 / 2.0 - pw / 2.0, H as f32 - ph - 10.0);
+        g.pill(px, py, pw, ph, 30.0, 0xf21c1c1f);
+        g.pill(px + 1.0, py + 1.0, pw - 2.0, 1.5, 1.0, 0x1fffffff);
+        self.keys_at(g, accent, px + 20.0, py + 20.0, kw, kh, gap);
+        py
+    }
+
+    /// The text being typed, and where the caret is (in chars).
+    pub fn caret(&self) -> usize {
+        self.cur
+    }
+
 }
