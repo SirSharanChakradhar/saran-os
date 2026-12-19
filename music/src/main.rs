@@ -284,6 +284,8 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     let wifi = app.sys.wifi();
     let back = if depth > 1 {
         format!("‹ {}", app.stack[depth - 2].title)
+    } else if api::no_server() {
+        "Songs on this Brick · add a server in Settings".into()
     } else if !wifi {
         "No Wi-Fi · songs on this Brick".into()
     } else if api::offline() {
@@ -314,7 +316,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     let empty = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
     wd::list(g, accent, &rows, &mut p.st, card, &empty);
     draw_mini(g, app);
-    if !wifi {
+    if !wifi && !api::no_server() {
         wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
     }
 }

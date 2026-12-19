@@ -155,6 +155,7 @@ impl Base {
             saranpod_ui::log(&format!("music server: now {}", if route.is_empty() { "the only address".to_string() } else { route.clone() }));
             *OFFLINE.lock().unwrap() = None; // a new route deserves a fresh try
         }
+        NO_SERVER.store(url.is_empty(), std::sync::atomic::Ordering::Relaxed);
         self.url = url;
         self.route = route;
         self.checked = Some(std::time::Instant::now());
@@ -171,12 +172,10 @@ impl Server {
             "/mnt/UDISK/Apps/UIPod.pak/uipod/navidrome.cfg".into(),
             "/mnt/SDCARD/Tools/tg5040/UIPod.pak/uipod/navidrome.cfg".into(),
         ];
-        let file = paths.into_iter().filter(|p| !p.is_empty()).find(|p| std::path::Path::new(p).exists())?;
+        // with no server set up, Music plays the songs on the SD card
+        let file = paths.into_iter().filter(|p| !p.is_empty()).find(|p| std::path::Path::new(p).exists()).unwrap_or_else(|| CFG.into());
         let mut base = Base { file, ..Base::default() };
         base.read();
-        if base.url.is_empty() {
-            return None;
-        }
         let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(30)).build();
         Some(Server { base: std::sync::Arc::new(std::sync::Mutex::new(base)), agent })
     }
@@ -220,6 +219,9 @@ impl Server {
     }
 
     pub fn call(&self, method: &str, q: &str) -> Result<Value, String> {
+        if no_server() {
+            let _ = self.base_url(); // picks up a server just added in Settings
+        }
         if offline() {
             return Err("Offline".into());
         }
@@ -533,9 +535,17 @@ fn short_err(e: &str) -> String {
 /// screens do not each wait for a timeout.
 static OFFLINE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
-/// True while the server is out of reach and the library comes from the SD card.
+/// No server in Settings › Music (checked when its settings are read).
+static NO_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn no_server() -> bool {
+    NO_SERVER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// True while the server is out of reach (or there is none) and the library comes from
+/// the SD card.
 pub fn offline() -> bool {
-    OFFLINE.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+    no_server() || OFFLINE.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30))
 }
 
 /// The server's answer, or else the songs on the SD card.
