@@ -380,12 +380,21 @@ impl Fonts {
         let fam = font_choice();
         let has = |d: &str| ["otf", "ttf"].iter().any(|e| std::path::Path::new(&format!("{d}/bold.{e}")).exists());
         let fam_dir = format!("{dir}/{fam}");
-        let main = if fam != "sf" && has(&fam_dir) { fam_dir } else { dir.to_string() };
+        // the chosen family; else the fonts folder itself (SF Pro, if you added it); else the
+        // open font Saran ships (Figtree, in default/), so it always starts
+        let main = if fam != "sf" && has(&fam_dir) {
+            fam_dir
+        } else if has(dir) {
+            dir.to_string()
+        } else {
+            ["default", "figtree", "inter"].iter().map(|f| format!("{dir}/{f}")).find(|d| has(d)).unwrap_or_else(|| dir.to_string())
+        };
         let ld = |n: &str| {
             let stem = n.trim_end_matches(".otf");
             let b = std::fs::read(format!("{main}/{stem}.otf"))
                 .or_else(|_| std::fs::read(format!("{main}/{stem}.ttf")))
                 .or_else(|_| std::fs::read(format!("{dir}/{stem}.otf")))
+                .or_else(|_| std::fs::read(format!("{dir}/default/{stem}.otf")))
                 .unwrap_or_else(|_| panic!("font {n}"));
             Font::from_bytes(b, FontSettings::default()).expect("font")
         };

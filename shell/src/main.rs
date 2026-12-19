@@ -1303,6 +1303,10 @@ fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: 
             g.image(&img, x, y, s, s, 0.0, 1.0);
             return;
         }
+        // no icon pack: Saran draws its own
+        if stock_drawn(g, name, x, y, s) {
+            return;
+        }
     }
     if kind == "ui" && name == "music" {
         g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92);
@@ -1330,6 +1334,64 @@ fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: 
             g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, 0xffffffff, Align::Center);
         }
     }
+}
+
+/// Saran's own icons for its apps, drawn (used when no icon pack is installed): a coloured
+/// rounded square with a light sheen, and the app's symbol.
+fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
+    let (base, glyph): (u32, &str) = match key {
+        "clockapp" => (0xff1c1c1e, ""),
+        "calc" => (0xff2c2c2e, ""),
+        "weather" => (0xff2f7cf6, "sun"),
+        "notes" => (0xfff7f2e3, ""),
+        "panchang" => (0xffe8710a, "moon"),
+        "torch" => (0xff3a3a8c, "sparkle"),
+        "batteryapp" => (0xff2fbf55, "bolt"),
+        "files" => (0xff1a8cff, ""),
+        "storeapp" => (0xff0a6cff, "apps"),
+        _ => return false,
+    };
+    let r = s * 0.225;
+    let (cx, cy) = (x + s / 2.0, y + s / 2.0);
+    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, base);
+    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.47, r, 0x1affffff); // sheen
+    match key {
+        "clockapp" => {
+            g.circle(cx, cy, s * 0.36, 0xffffffff);
+            for k in 0..12 {
+                let a = k as f32 * std::f32::consts::PI / 6.0;
+                let (r0, r1) = (s * 0.29, s * 0.33);
+                g.line(&[(cx + a.sin() * r0, cy - a.cos() * r0), (cx + a.sin() * r1, cy - a.cos() * r1)], s * 0.018, 0xff1c1c1e);
+            }
+            g.line(&[(cx, cy), (cx + s * 0.13, cy - s * 0.08)], s * 0.04, 0xff1c1c1e);
+            g.line(&[(cx, cy), (cx - s * 0.03, cy - s * 0.25)], s * 0.03, 0xff1c1c1e);
+            g.line(&[(cx, cy + s * 0.06), (cx + s * 0.1, cy - s * 0.22)], s * 0.012, 0xffff9f0a);
+            g.circle(cx, cy, s * 0.03, 0xffff9f0a);
+        }
+        "calc" => {
+            let d = s * 0.17;
+            let pos = [(-1.0, -1.0, 0xff636366u32, "±"), (1.0, -1.0, 0xffff9f0a, "÷"), (-1.0, 1.0, 0xff636366, "×"), (1.0, 1.0, 0xffff9f0a, "=")];
+            for (px, py, c, t) in pos {
+                let (bx, by) = (cx + px * s * 0.17, cy + py * s * 0.17);
+                g.circle(bx, by, d * 0.85, c);
+                g.text(F::Semi, s * 0.17, t, bx, by + s * 0.06, 0xffffffff, Align::Center);
+            }
+        }
+        "notes" => {
+            g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.26, r, 0xffffcc00);
+            g.rect(x + s * 0.03, y + s * 0.18, s * 0.94, s * 0.11, 0xffffcc00);
+            for k in 0..3 {
+                let ly = y + s * (0.45 + k as f32 * 0.14);
+                g.rect(x + s * 0.18, ly, s * 0.64, s * 0.025, 0xffc7c2b4);
+            }
+        }
+        "files" => {
+            g.pill(cx - s * 0.3, cy - s * 0.2, s * 0.26, s * 0.14, s * 0.04, 0xffbfe0ff);
+            g.pill(cx - s * 0.3, cy - s * 0.12, s * 0.6, s * 0.4, s * 0.06, 0xffffffff);
+        }
+        _ => g.glyph(glyph, cx, cy, s * 0.52, if key == "panchang" { 0xfffff4d6 } else { 0xffffffff }),
+    }
+    true
 }
 
 /// The home screen: menu widget, music widget, battery + calendar widgets, and an
@@ -3268,7 +3330,8 @@ fn main() {
                         B_R1 => {
                             media::send("next");
                         }
-                        B_X if home => {
+                        // X opens Spotlight (on the music card it still opens Now Playing)
+                        B_X if home && !(app.zone == Zone::Music && app.music.song.is_some()) => {
                             app.spot = Some(spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
                         }
                         B_Y | B_X => {

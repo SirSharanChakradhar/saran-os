@@ -275,6 +275,9 @@ fn start_music() {
     const DIR: &str = "/usr/saranpod/SaranPod Music.pak";
     let mut c = std::process::Command::new(format!("{DIR}/saranpod-music"));
     c.arg("--service").current_dir(DIR);
+    for v in ["SDL_HQ_SCALER", "SDL_ROTATION", "SDL_BLITTER_DISABLED"] {
+        c.env_remove(v);
+    }
     // its own session, so it outlives Home (an app opening closes Home)
     unsafe {
         c.pre_exec(|| {
