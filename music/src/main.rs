@@ -102,6 +102,7 @@ struct App {
     np_style: usize,
     npui: saranpod_ui::nowplaying::NpUi,
     blank: Pixmap, // Album Flow's cover for albums without one
+    flow_keys: HashSet<String>, // the covers Album Flow shows now
 }
 
 fn music_home() -> Page {
@@ -383,6 +384,7 @@ fn draw_flow(g: &mut Gfx, app: &mut App) {
             _ => String::new(),
         })
         .collect();
+    app.flow_keys = keys.iter().filter(|k| !k.is_empty()).cloned().collect();
     let mut shown = vec![false; W as usize];
     for (&(_, d), key) in order.iter().zip(&keys) {
         let dim = (d.abs() * 0.22).min(0.62);
@@ -564,6 +566,7 @@ fn main() {
         np_style: saranpod_ui::nowplaying::load().0,
         npui: saranpod_ui::nowplaying::NpUi::new(),
         blank: flow::blank(),
+        flow_keys: HashSet::new(),
     };
 
     let mut events = sdl.event_pump().unwrap();
@@ -767,8 +770,10 @@ fn main() {
                         app.covers.insert(key, px);
                     }
                     if app.covers.len() > 400 {
-                        app.covers.retain(|k, _| k.ends_with("@600"));
-                        app.asked.retain(|k| k.ends_with("@600"));
+                        // big covers stay, and so do the ones Album Flow is showing
+                        let keep = &app.flow_keys;
+                        app.covers.retain(|k, _| k.ends_with("@600") || keep.contains(k));
+                        app.asked.retain(|k| k.ends_with("@600") || keep.contains(k));
                     }
                 }
                 Msg::PlayNow(r) => match r {
