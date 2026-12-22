@@ -114,7 +114,8 @@ The place for weather and panchang comes from Settings › Apps, or else from th
 ## Saran Store
 
 Our own store: **App Library › Saran › Store**. Apps made for Saran install onto the SD card
-and show up in the App Library under their own category. Every download is checked against
+in the Brick's own app format (`Apps/<id>/`), so they show up in the App Library under their
+own category, and in the stock menu too. Every download is checked against
 the catalog's SHA-256 and swapped in only once it is complete; X twice removes an app.
 
 | App | What it does |
@@ -248,7 +249,7 @@ also work from a shell.
 **Where things are kept:** Saran in `/usr/saranpod`; its defaults in `/usr/saranpod/defaults`; your
 settings, accounts, records and cache in `/usr/saranpod/data/{settings,private,state,cache}`;
 fonts, wallpapers and icons in `/mnt/UDISK/saranpod`. Apps you add live on the SD card
-(`Tools/tg5040`, `Saran/Apps`). Every file and setting is listed in [docs/settings.md](docs/settings.md).
+(`Apps`, in the stock app format; `.pak` apps in `Tools/tg5040`). Every file and setting is listed in [docs/settings.md](docs/settings.md).
 Updating replaces Saran and its defaults, never your settings.
 
 Saran also brings the command-line tools the firmware lacks (BusyBox: `timeout`, `unzip`, `xz`,

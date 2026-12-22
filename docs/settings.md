@@ -18,7 +18,7 @@ How a setting is read: **the person's value from `settings/`, else Saran's value
 
 Content that ships with Saran lives in `/mnt/UDISK/saranpod/` (internal memory): the
 fonts, the wallpapers, and the Cuscon icons downloaded on first start. Apps people
-install live on the SD card (`Tools/tg5040`, `Saran/Apps`). Each Saran app keeps its own
+install live on the SD card (`Apps`, in the stock app format, and `.pak` apps in `Tools/tg5040`). Each Saran app keeps its own
 data on the card in `Saran/Data`.
 
 Saran up to 1.0.1 kept settings, accounts and records together in `data/`. `boot.sh` moves

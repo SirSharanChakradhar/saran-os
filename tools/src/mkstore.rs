@@ -3,7 +3,7 @@
 //!   cargo run -p saranpod-tools --bin mkstore -- <device release dir>
 //!
 //! For each app: draws its icon (store/icons/<id>.png), makes target/store/<id>-<version>.tar.gz
-//! holding `<id>.app/` (app.json, launch.sh, icon.png and the program from the release dir),
+//! holding `<id>/` (config.json, launch.sh, icon.png and the program from the release dir),
 //! and writes store/catalog.json with each archive's size and SHA-256. Upload the archives to
 //! the `store` release of saran-os; the catalog and icons are served from the repository.
 use serde_json::{Value, json};
@@ -142,22 +142,31 @@ fn main() {
         // the app folder
         let stage = out.join("stage");
         let _ = std::fs::remove_dir_all(&stage);
-        let dir = stage.join(format!("{id}.app"));
+        let dir = stage.join(&id);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut m = man.clone();
-        m.as_object_mut().unwrap().remove("icon");
-        m.as_object_mut().unwrap().remove("draft");
-        std::fs::write(dir.join("app.json"), serde_json::to_string_pretty(&m).unwrap()).unwrap();
+        // the stock firmware's app format, with Saran's details in "saran"
+        let cfg = json!({
+            "label": man["name"], "icon": "", "icontop": "icon.png", "launch": "launch.sh", "description": man["summary"],
+            "saran": { "id": id, "version": ver, "category": man["category"], "developer": man["developer"], "exec": exec }
+        });
+        std::fs::write(dir.join("config.json"), serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
         std::fs::write(dir.join("launch.sh"), format!("#!/bin/sh\n# {} for Saran\ncd \"$(dirname \"$0\")\"\nexec ./{exec} \"$@\"\n", man["name"].as_str().unwrap())).unwrap();
         save(&png, &dir.join("icon.png").to_string_lossy());
         std::fs::copy(format!("{rel}/{exec}"), dir.join(exec)).expect("program not built");
+        // runnable wherever it is unpacked (the SD card's FAT doesn't care; other places do)
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for f in [dir.join("launch.sh"), dir.join(exec)] {
+                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
         let arc = out.join(format!("{id}-{ver}.tar.gz"));
         let st = std::process::Command::new("tar")
             .args(["--owner=0", "--group=0", "--numeric-owner", "--mode=u+rwX,go+rX", "--sort=name", "--mtime=@0", "-czf"])
             .arg(&arc)
             .arg("-C")
             .arg(&stage)
-            .arg(format!("{id}.app"))
+            .arg(&id)
             .status()
             .unwrap();
         assert!(st.success());

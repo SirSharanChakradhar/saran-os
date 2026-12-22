@@ -1,7 +1,7 @@
 {
   "id": "lobsters",
   "name": "Lobsters",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "category": "Reading",
   "developer": "Saran",
   "exec": "saran-lobsters",

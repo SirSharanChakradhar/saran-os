@@ -1,7 +1,7 @@
 {
   "id": "videos",
   "name": "Videos",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "category": "Music & Media",
   "developer": "Saran",
   "exec": "saran-videos",

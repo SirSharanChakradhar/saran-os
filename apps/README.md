@@ -73,9 +73,10 @@ RUSTFLAGS="-L $PWD/build/linklib" cargo zigbuild --release \
     --target aarch64-unknown-linux-gnu.2.28 -p saran-apps --bin saran-<id>
 ```
 
-Copy `target/aarch64-unknown-linux-gnu/release/saran-<id>` into
-`/mnt/SDCARD/Saran/Apps/<id>.app/` on the Brick, with a `launch.sh` and an `app.json`
-(the next step makes both). It shows up in the App Library at once.
+Copy `target/aarch64-unknown-linux-gnu/release/saran-<id>` into `/mnt/SDCARD/Apps/<id>/`
+on the Brick, with a `launch.sh`, an `icon.png` and a `config.json` (the next step makes all
+three; `target/store/<id>-<version>.tar.gz` holds the finished folder). It shows up in the App
+Library at once, and in the stock menu's Apps too.
 
 ## 4. Put it in the Store
 

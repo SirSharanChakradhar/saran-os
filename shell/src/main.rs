@@ -411,15 +411,25 @@ const APPS_DIR: &str = "/mnt/UDISK/Apps";
 /// Apps the user adds (copied there, or from the Pak Store): on the SD card.
 const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
 
-/// Apps from the Saran Store: <id>.app folders, each with app.json, launch.sh and icon.png.
-pub const STORE_APPS: &str = "/mnt/SDCARD/Saran/Apps";
+/// Saran apps, in the stock firmware's app format: a folder `Apps/<id>/` on the SD card with
+/// config.json (label, icontop, launch, description, and Saran's own "saran" section: id,
+/// version, category, developer, exec), launch.sh and icon.png. The stock menu lists them too.
+pub const STORE_APPS: &str = "/mnt/SDCARD/Apps";
 
-/// A Store app's app.json.
+/// A Saran app's details: its config.json's "saran" section, with "name" (label) and
+/// "summary" (description) added. None for a folder that isn't a Saran app.
 pub fn store_manifest(id: &str) -> Option<serde_json::Value> {
-    if id.is_empty() || id.contains('/') || id.contains("..") {
+    if id.is_empty() || id.contains('/') || id.contains("..") || id.starts_with('.') {
         return None;
     }
-    std::fs::read_to_string(format!("{STORE_APPS}/{id}.app/app.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
+    let cfg: serde_json::Value = std::fs::read_to_string(format!("{STORE_APPS}/{id}/config.json")).ok().and_then(|t| serde_json::from_str(&t).ok())?;
+    let mut m = cfg["saran"].clone();
+    if m["id"].as_str() != Some(id) {
+        return None;
+    }
+    m["name"] = cfg["label"].clone();
+    m["summary"] = cfg["description"].clone();
+    Some(m)
 }
 
 /// An app's launch.sh wherever the app is now: internal memory (Saran's own) or the card
@@ -451,11 +461,11 @@ fn apps() -> Vec<(String, String)> {
             v.push((display_name_of(&name), e.path().join("launch.sh").to_string_lossy().into_owned()));
         }
     }
-    // apps from the Saran Store
+    // Saran apps (Apps/<id>/ with a "saran" section in config.json)
     if let Ok(rd) = std::fs::read_dir(STORE_APPS) {
         for e in rd.flatten() {
             let f = e.file_name().to_string_lossy().into_owned();
-            let Some(id) = f.strip_suffix(".app") else { continue };
+            let id = f.as_str();
             if !e.path().join("launch.sh").exists() {
                 continue;
             }
@@ -519,7 +529,7 @@ pub fn delete_app(launch: &str) -> bool {
     let Some(dir) = std::path::Path::new(launch).parent() else { return false };
     let Some(pak) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
     // a Store app: just its folder
-    if pak.ends_with(".app") && dir.parent() == Some(std::path::Path::new(STORE_APPS)) {
+    if dir.parent() == Some(std::path::Path::new(STORE_APPS)) && store_manifest(&pak).is_some() {
         let _ = std::fs::remove_dir_all(dir);
         return !dir.exists();
     }
@@ -845,9 +855,9 @@ pub fn pak_launch(name: &str) -> Option<String> {
 /// The pak folder name ("Files") from its launch.sh path, for icons: the shown name can differ.
 pub fn pak_name(launch: &str) -> String {
     let dir = std::path::Path::new(launch).parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-    // a Store app: "@<id>"
-    if let Some(id) = dir.strip_suffix(".app") {
-        return format!("@{id}");
+    // a Saran app: "@<id>"
+    if std::path::Path::new(launch).parent().and_then(|d| d.parent()) == Some(std::path::Path::new(STORE_APPS)) && store_manifest(&dir).is_some() {
+        return format!("@{dir}");
     }
     dir.strip_suffix(".pak").map(String::from).unwrap_or(dir)
 }
@@ -856,7 +866,7 @@ pub fn pak_name(launch: &str) -> String {
 /// then the pak's own icon, then a Cuscon word match.
 fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
     if let Some(id) = name.strip_prefix('@') {
-        return app.theme.file(&format!("{STORE_APPS}/{id}.app/icon.png"), 144).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
+        return app.theme.file(&format!("{STORE_APPS}/{id}/icon.png"), 144).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
     }
     let pack = |app: &mut App, fuzzy: bool| cuscon_match(name, fuzzy).and_then(|n| app.theme.file(&format!("res/cuscon/{n}.png"), 144));
     cus(app, "app", name)
@@ -2784,6 +2794,7 @@ fn test_input() -> Vec<Event> {
 fn main() {
     saranpod_ui::init_log("SaranPod");
     log("Saran home screen starting");
+    store::move_old_apps();
     let sys = saranpod_ui::sys::Sys::new();
     // an app may have left the screen dark (some apps turn the backlight off for their
     // screen-off mode and can quit that way): Home always starts lit

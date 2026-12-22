@@ -1,7 +1,7 @@
 {
   "id": "hn",
   "name": "Hacker News",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "category": "Reading",
   "developer": "Saran",
   "exec": "saran-hn",

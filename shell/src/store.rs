@@ -1,8 +1,9 @@
 //! Saran Store: apps made for Saran, from a catalog in the saran-os repository.
 //!
-//! An app is a folder `<id>.app` holding app.json (id, name, version, category), launch.sh,
+//! An app is a folder `Apps/<id>/` in the stock firmware's app format: config.json (label,
+//! icontop, launch, description, and a "saran" section with id, version, category), launch.sh,
 //! icon.png and its program. The Store downloads the app's archive, checks its SHA-256 against
-//! the catalog, checks every path in it stays inside `<id>.app/`, unpacks it next to the apps
+//! the catalog, checks every path in it stays inside `<id>/`, unpacks it next to the apps
 //! and only then swaps it into place, so a failed or cut-off install never leaves half an app.
 //! The App Library (main.rs) lists what is in STORE_APPS.
 use crate::STORE_APPS;
@@ -16,8 +17,12 @@ use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 pub const CATALOG: &str = "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/catalog.json";
-const STAGE: &str = "/mnt/SDCARD/Saran/Apps/.staging";
-const ICONS: &str = "/mnt/SDCARD/Saran/Apps/.staging/icons";
+// on the same card as Apps/ (so apps can be renamed into place), outside it (the stock menu
+// would look into anything inside)
+const STAGE: &str = "/mnt/SDCARD/Saran/.staging";
+const ICONS: &str = "/mnt/SDCARD/Saran/.staging/icons";
+/// Where Saran apps were kept before they used the stock format (moved by `move_old_apps`).
+const OLD_APPS: &str = "/mnt/SDCARD/Saran/Apps";
 
 #[derive(Clone, Default)]
 pub struct Entry {
@@ -63,7 +68,7 @@ impl Default for Store {
     }
 }
 
-/// The installed version of an app, from its app.json.
+/// The installed version of an app, from its config.json.
 fn installed(id: &str) -> Option<String> {
     crate::store_manifest(id).map(|m| m["version"].as_str().unwrap_or("?").to_string())
 }
@@ -141,10 +146,10 @@ fn install(e: &Entry, tx: &Sender<Msg>) -> Result<(), String> {
         let _ = std::fs::remove_file(&arc);
         return Err("Checksum didn't match: not installed".into());
     }
-    // 2. every path must stay inside <id>.app/
+    // 2. every path must stay inside <id>/
     let list = std::process::Command::new("tar").arg("tzf").arg(&arc).output().map_err(|_| "Can't open the app".to_string())?;
     let names = String::from_utf8_lossy(&list.stdout).to_string();
-    let top = format!("{}.app", e.id);
+    let top = e.id.clone();
     let ok = list.status.success()
         && !names.trim().is_empty()
         && names.lines().all(|l| {
@@ -162,12 +167,17 @@ fn install(e: &Entry, tx: &Sender<Msg>) -> Result<(), String> {
     let _ = std::process::Command::new("tar").arg("xzf").arg(&arc).arg("-C").arg(&new).output();
     let _ = std::fs::remove_file(&arc);
     let unpacked = format!("{new}/{top}");
-    let man: Option<Value> = std::fs::read_to_string(format!("{unpacked}/app.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
-    if man.as_ref().and_then(|m| m["id"].as_str()) != Some(e.id.as_str()) || !std::path::Path::new(&format!("{unpacked}/launch.sh")).exists() {
+    let man: Option<Value> = std::fs::read_to_string(format!("{unpacked}/config.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+    if man.as_ref().and_then(|m| m["saran"]["id"].as_str()) != Some(e.id.as_str()) || !std::path::Path::new(&format!("{unpacked}/launch.sh")).exists() {
         let _ = std::fs::remove_dir_all(&new);
         return Err("The app is incomplete: not installed".into());
     }
     let dest = format!("{STORE_APPS}/{top}");
+    // a folder of that name that isn't this app (the person's own) is never replaced
+    if std::path::Path::new(&dest).exists() && crate::store_manifest(&e.id).is_none() {
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(format!("Apps/{top} already holds another app"));
+    }
     if std::path::Path::new(&dest).exists() {
         std::fs::rename(&dest, &old).map_err(|_| "Couldn't replace the old version".to_string())?;
     }
@@ -179,6 +189,31 @@ fn install(e: &Entry, tx: &Sender<Msg>) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&old);
     let _ = std::fs::remove_dir_all(&new);
     Ok(())
+}
+
+/// Saran apps from before the stock format (`Saran/Apps/<id>.app` with app.json) are moved
+/// to `Apps/<id>/` with a config.json, once, at start.
+pub fn move_old_apps() {
+    let Ok(rd) = std::fs::read_dir(OLD_APPS) else { return };
+    for e in rd.flatten() {
+        let f = e.file_name().to_string_lossy().into_owned();
+        let Some(id) = f.strip_suffix(".app") else { continue };
+        let dir = e.path();
+        let Some(m) = std::fs::read_to_string(dir.join("app.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        let dest = format!("{STORE_APPS}/{id}");
+        if m["id"].as_str() != Some(id) || std::path::Path::new(&dest).exists() {
+            continue;
+        }
+        let cfg = serde_json::json!({
+            "label": m["name"], "icon": "", "icontop": "icon.png", "launch": "launch.sh", "description": m["summary"],
+            "saran": { "id": id, "version": m["version"], "category": m["category"], "developer": m["developer"], "exec": m["exec"] }
+        });
+        if std::fs::write(dir.join("config.json"), serde_json::to_string_pretty(&cfg).unwrap_or_default()).is_ok() && std::fs::create_dir_all(STORE_APPS).is_ok() && std::fs::rename(&dir, &dest).is_ok() {
+            let _ = std::fs::remove_file(format!("{dest}/app.json"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(format!("{OLD_APPS}/.staging"));
+    let _ = std::fs::remove_dir(OLD_APPS); // only if empty
 }
 
 fn human(n: u64) -> String {
@@ -292,7 +327,7 @@ impl Store {
             B_A if self.busy.is_none() => {
                 let Some(e) = self.apps.get(self.sel).cloned() else { return false };
                 if installed(&e.id).as_deref() == Some(e.version.as_str()) {
-                    self.launch = Some(format!("{STORE_APPS}/{}.app/launch.sh", e.id));
+                    self.launch = Some(format!("{STORE_APPS}/{}/launch.sh", e.id));
                     return true;
                 }
                 self.busy = Some((e.id.clone(), 0.0));
@@ -309,7 +344,7 @@ impl Store {
                 }
                 if self.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
                     self.confirm = None;
-                    let ok = crate::delete_app(&format!("{STORE_APPS}/{}.app/launch.sh", e.id));
+                    let ok = crate::delete_app(&format!("{STORE_APPS}/{}/launch.sh", e.id));
                     self.changed |= ok;
                     self.msg = Some((if ok { format!("{} removed", e.name) } else { format!("Couldn't remove {}", e.name) }, Instant::now()));
                 } else {
