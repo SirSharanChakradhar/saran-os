@@ -1,0 +1,7 @@
+{
+"label":"Remove Saran OS",
+"icon":"",
+"icontop":"icon.png",
+"launch":"launch.sh",
+"description":"Remove Saran OS and start the Brick the way it did before"
+}

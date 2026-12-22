@@ -1,0 +1,15 @@
+[package]
+name = "saranpod-homemode"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "saranpod-homemode"
+path = "src/main.rs"
+
+[dependencies]
+saranpod-ui = { path = "../ui" }
+saranpod-hw = { path = "../hw" }
+libc.workspace = true
+serde_json.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }

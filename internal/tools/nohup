@@ -1,0 +1,6 @@
+#!/bin/sh
+# nohup, for firmware without one: run a command that ignores the hang-up signal
+trap '' HUP
+[ -t 1 ] && exec >>nohup.out
+[ -t 2 ] && exec 2>&1
+exec "$@"

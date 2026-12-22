@@ -1,0 +1,18 @@
+[package]
+name = "saranpod-shell"
+version = "0.2.0"
+edition = "2024"
+
+[dependencies]
+saranpod-ui = { path = "../ui" }
+saranpod-hw = { path = "../hw" }
+sdl2.workspace = true
+tiny-skia.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+rsa = "0.9"
+sha1 = { version = "0.10", features = ["oid"] }
+sha2 = "0.10"
+rand = "0.8"
+md5 = "0.8"

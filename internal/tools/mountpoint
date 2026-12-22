@@ -1,0 +1,11 @@
+#!/bin/sh
+# mountpoint, for firmware without one: mountpoint [-q] DIR
+q=
+[ "$1" = -q ] && q=1 && shift
+d=$(cd "$1" 2>/dev/null && pwd -P) || { [ -n "$q" ] || echo "mountpoint: $1: no such folder" >&2; exit 1; }
+if grep -q " $(echo "$d" | sed 's/ /\\040/g') " /proc/mounts; then
+	[ -n "$q" ] || echo "$1 is a mountpoint"
+	exit 0
+fi
+[ -n "$q" ] || echo "$1 is not a mountpoint"
+exit 1

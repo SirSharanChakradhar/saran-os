@@ -1,0 +1,875 @@
+// Saran Music: an iOS 27 style Navidrome player.
+// The app is a remote for the background music service (service.rs), so music keeps
+// playing after you leave the app, and the SaranPod theme shows it on the home screen.
+mod api;
+mod flow;
+mod player;
+mod service;
+
+use api::{Entry, Kind, Server, Song};
+use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
+use saranpod_ui::ipc::{self, State};
+use saranpod_ui::widgets::{self as wd, Icon, ListState, ROWS};
+use saranpod_ui::log;
+use sdl2::event::Event;
+use sdl2::keyboard::Scancode;
+use sdl2::pixels::PixelFormatEnum;
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+use tiny_skia::Pixmap;
+
+// the Brick's (tg5040) joystick buttons
+const B_B: u8 = 0;
+const B_A: u8 = 1;
+const B_Y: u8 = 2;
+const B_X: u8 = 3;
+const B_L1: u8 = 4;
+const B_R1: u8 = 5;
+const B_SELECT: u8 = 6;
+const B_START: u8 = 7;
+const B_MENU: u8 = 8;
+const B_LED1: u8 = 9; // the two light buttons
+const B_LED2: u8 = 10;
+/// Both light buttons within this long count as pressed together (as on Home).
+const LED_CHORD_MS: u64 = 400;
+
+#[derive(Clone)]
+enum Row {
+    Menu(&'static str, &'static str, &'static str), // title, action, glyph
+    Play,
+    Shuffle,
+    E(Entry),
+}
+
+enum Load {
+    Playlists,
+    Artists,
+    Albums,
+    Songs,
+    Recent,
+    Starred,
+    Artist(String),
+    Album(String),
+    Playlist(String),
+}
+
+struct Page {
+    title: String,
+    cover: String,
+    rows: Vec<Row>,
+    st: ListState,
+    loading: bool,
+    error: Option<String>,
+    collection: bool,
+    serial: u64,
+    /// Album Flow: covers in 3D, and where the glide is now (follows st.sel)
+    flow: bool,
+    pos: f32,
+}
+
+impl Page {
+    fn songs(&self) -> Vec<Song> {
+        self.rows.iter().filter_map(|r| if let Row::E(Entry { kind: Kind::Song(s), .. }) = r { Some(s.clone()) } else { None }).collect()
+    }
+}
+
+enum Msg {
+    Loaded(u64, Result<Vec<Entry>, String>),
+    Cover(String, Option<Pixmap>),
+    PlayNow(Result<Vec<Entry>, String>),
+}
+
+struct App {
+    srv: Server,
+    sys: saranpod_ui::sys::Sys,
+    theme: saranpod_ui::theme::Theme,
+    stack: Vec<Page>,
+    now: bool,
+    covers: HashMap<String, Pixmap>,
+    asked: HashSet<String>,
+    cover_tx: Sender<(String, u32)>,
+    tx: Sender<Msg>,
+    art: Option<Pixmap>,
+    art_key: String,
+    backdrop: Option<Pixmap>,
+    serial: u64,
+    toast: Option<(String, Instant)>,
+    state: State,
+    quit: bool,
+    led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting for the other
+    np_style: usize,
+    npui: saranpod_ui::nowplaying::NpUi,
+    blank: Pixmap, // Album Flow's cover for albums without one
+    flow_keys: HashSet<String>, // the covers Album Flow shows now
+}
+
+fn music_home() -> Page {
+    let m = |t, a, g| Row::Menu(t, a, g);
+    Page {
+        title: "Music".into(),
+        cover: String::new(),
+        rows: vec![
+            m("Playlists", "playlists", "playlist"),
+            m("Artists", "artists", "artist"),
+            m("Album Flow", "flow", "album"),
+            m("Albums", "albums", "album"),
+            m("Songs", "songs", "note"),
+            m("Recently Added", "recent", "recent"),
+            m("Favourites", "starred", "heart"),
+            m("Shuffle All", "shuffle", "shuffle"),
+        ],
+        st: ListState::new(),
+        loading: false,
+        error: None,
+        collection: false,
+        serial: 0,
+        flow: false,
+        pos: 0.0,
+    }
+}
+
+impl App {
+    fn open(&mut self, title: String, cover: String, what: Load, collection: bool) {
+        self.serial += 1;
+        let serial = self.serial;
+        self.stack.push(Page { title, cover, rows: vec![], st: ListState::new(), loading: true, error: None, collection, serial, flow: false, pos: 0.0 });
+        let (srv, tx) = (self.srv.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let r = match what {
+                Load::Playlists => srv.playlists(),
+                Load::Artists => srv.artists(),
+                Load::Albums => srv.album_list("alphabeticalByName", 500),
+                Load::Songs => srv.all_songs(),
+                Load::Recent => srv.album_list("newest", 100),
+                Load::Starred => srv.starred(),
+                Load::Artist(id) => srv.artist_albums(&id),
+                Load::Album(id) => srv.album(&id),
+                Load::Playlist(id) => srv.playlist(&id),
+            };
+            let _ = tx.send(Msg::Loaded(serial, r));
+        });
+    }
+
+    fn cover(&mut self, id: &str, size: u32) -> Option<Pixmap> {
+        if id.is_empty() {
+            return None;
+        }
+        let key = format!("{id}@{size}");
+        if !self.covers.contains_key(&key) && self.asked.insert(key.clone()) {
+            let _ = self.cover_tx.send((id.to_string(), size));
+        }
+        self.covers.get(&key).cloned()
+    }
+
+    fn play(&mut self, songs: Vec<Song>, index: usize) {
+        service::ensure_running();
+        let songs: Vec<_> = songs.iter().map(|s| s.to_json()).collect();
+        if ipc::request(&json!({"cmd": "play", "songs": songs, "index": index})).is_none() {
+            self.toast("Music service didn't start");
+        }
+        self.np_style = saranpod_ui::nowplaying::load().0;
+        self.now = true;
+    }
+
+    fn activate(&mut self) {
+        let Some(p) = self.stack.last() else { return };
+        let Some(row) = p.rows.get(p.st.sel).cloned() else { return };
+        match row {
+            Row::Menu(t, a, _) => match a {
+                "playlists" => self.open(t.into(), String::new(), Load::Playlists, false),
+                "artists" => self.open(t.into(), String::new(), Load::Artists, false),
+                "albums" => self.open(t.into(), String::new(), Load::Albums, false),
+                "flow" => {
+                    self.open("Albums".into(), String::new(), Load::Albums, false);
+                    if let Some(p) = self.stack.last_mut() {
+                        p.flow = true;
+                    }
+                }
+                "songs" => self.open(t.into(), String::new(), Load::Songs, false),
+                "recent" => self.open(t.into(), String::new(), Load::Recent, false),
+                "starred" => self.open(t.into(), String::new(), Load::Starred, true),
+                "shuffle" => {
+                    self.toast("Shuffling your library…");
+                    let (srv, tx) = (self.srv.clone(), self.tx.clone());
+                    std::thread::spawn(move || {
+                        let _ = tx.send(Msg::PlayNow(srv.random(100)));
+                    });
+                }
+                _ => {}
+            },
+            Row::Play | Row::Shuffle => {
+                let mut songs = p.songs();
+                if matches!(row, Row::Shuffle) {
+                    saranpod_ui::shuffle(&mut songs);
+                }
+                if !songs.is_empty() {
+                    self.play(songs, 0);
+                }
+            }
+            Row::E(e) => match e.kind {
+                Kind::Playlist => self.open(e.title, e.cover, Load::Playlist(e.id), true),
+                Kind::Artist => self.open(e.title, e.cover, Load::Artist(e.id), false),
+                Kind::Album => self.open(e.title, e.cover, Load::Album(e.id), true),
+                Kind::Song(_) => {
+                    let songs = p.songs();
+                    let idx = p.rows[..p.st.sel].iter().filter(|r| matches!(r, Row::E(Entry { kind: Kind::Song(_), .. }))).count();
+                    self.play(songs, idx);
+                }
+            },
+        }
+    }
+
+    /// A light button's own job (Settings › System: led=<left>,<right> in theme.cfg, the
+    /// indexes of Home's LED_ACTIONS). Play/pause and Now Playing happen here; the others
+    /// close Music and Home opens on that screen (its "led" resume line).
+    fn led(&mut self, b: u8) {
+        let cfg = saranpod_ui::conf::text(saranpod_ui::conf::THEME);
+        let acts: Vec<usize> = cfg.lines().find_map(|l| l.strip_prefix("led=")).unwrap_or("0,1").split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        let act = acts.get((b - B_LED1) as usize).copied().unwrap_or((b - B_LED1) as usize);
+        match act {
+            1 if self.state.song.is_some() => self.now = true,
+            1 => {}
+            3 => {
+                ipc::send("toggle");
+            }
+            5 => {}
+            _ => {
+                let mut r = std::fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
+                r.push_str(&format!("led={act}\n"));
+                let _ = std::fs::write("/tmp/saranpod_resume", r);
+                self.quit = true;
+            }
+        }
+    }
+
+    fn toast(&mut self, s: &str) {
+        self.toast = Some((s.to_string(), Instant::now()));
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn rows_for(app: &mut App) -> Vec<wd::Row> {
+    let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+    let rows = app.stack.last().unwrap().rows.clone();
+    let mut out = vec![];
+    for r in rows {
+        out.push(match r {
+            Row::Menu(t, a, g) => wd::Row::new(Icon::Glyph(g), t).chevron(!matches!(a, "shuffle")),
+            Row::Play | Row::Shuffle => wd::Row::new(Icon::None, ""),
+            Row::E(e) => {
+                let artist = matches!(e.kind, Kind::Artist);
+                let rad = if artist { 29.0 } else { 10.0 };
+                let icon = match &e.kind {
+                    Kind::Song(s) if s.id == current => Icon::Playing,
+                    _ => match app.cover(&e.cover, 96) {
+                        Some(img) => Icon::Image(img, rad),
+                        None => Icon::Placeholder(if artist { "artist" } else { "note" }, rad),
+                    },
+                };
+                let starred = matches!(&e.kind, Kind::Song(s) if s.starred);
+                wd::Row::new(icon, e.title.clone()).sub(e.sub.clone()).chevron(!matches!(e.kind, Kind::Song(_))).heart(starred)
+            }
+        });
+    }
+    out
+}
+
+fn draw_list(g: &mut Gfx, app: &mut App) {
+    let accent = app.theme.accent;
+    wd::backdrop(g, app.backdrop.as_ref(), accent, 0);
+    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
+    let depth = app.stack.len();
+    let wifi = app.sys.wifi();
+    let back = if depth > 1 {
+        format!("‹ {}", app.stack[depth - 2].title)
+    } else if api::no_server() {
+        "Songs on this Brick · add a server in Settings".into()
+    } else if !wifi {
+        "No Wi-Fi · songs on this Brick".into()
+    } else if api::offline() {
+        "Server not answering · songs on this Brick".into()
+    } else {
+        // which address the server is reached on (Settings › Music)
+        match app.srv.route() {
+            r if r.is_empty() => "Navidrome library".into(),
+            r => format!("Navidrome · {r}"),
+        }
+    };
+    let (title, cover_id, collection, count, n) = {
+        let p = app.stack.last().unwrap();
+        (p.title.clone(), p.cover.clone(), p.collection, p.songs().len(), p.rows.len())
+    };
+    let card = if collection {
+        let cover = app.cover(&cover_id, 600);
+        let ph = if title == "Favourites" { "heart" } else { "note" };
+        wd::collection_panel(g, &title, &back, accent, cover.as_ref(), ph, count)
+    } else {
+        let cover = if depth > 1 { app.cover(&cover_id, 600) } else { None };
+        wd::header(g, &title, &back, depth > 1, accent, cover.as_ref(), if depth > 1 && n > 0 { Some(n) } else { None });
+        wd::card_rect()
+    };
+    let rows = rows_for(app);
+    let p = app.stack.last_mut().unwrap();
+    p.st.pair = p.collection && matches!(p.rows.first(), Some(Row::Play));
+    let empty = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
+    wd::list(g, accent, &rows, &mut p.st, card, &empty);
+    draw_mini(g, app);
+    if !wifi && !api::no_server() {
+        wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
+    }
+}
+
+/// Test presses from /tmp/saranpod_cmd (the words the home screen understands), as if
+/// from the buttons.
+fn test_presses() -> Vec<Event> {
+    use sdl2::joystick::HatState;
+    let Ok(t) = std::fs::read_to_string("/tmp/saranpod_cmd") else { return vec![] };
+    let _ = std::fs::remove_file("/tmp/saranpod_cmd");
+    let b = |button_idx| Event::JoyButtonDown { timestamp: 0, which: 0, button_idx };
+    let h = |state| Event::JoyHatMotion { timestamp: 0, which: 0, hat_idx: 0, state };
+    t.split_whitespace()
+        .filter_map(|w| match w {
+            "a" => Some(b(B_A)),
+            "b" => Some(b(B_B)),
+            "x" => Some(b(B_X)),
+            "y" => Some(b(B_Y)),
+            "l1" => Some(b(B_L1)),
+            "r1" => Some(b(B_R1)),
+            "select" => Some(b(B_SELECT)),
+            "start" => Some(b(B_START)),
+            "menu" => Some(b(B_MENU)),
+            "up" => Some(h(HatState::Up)),
+            "down" => Some(h(HatState::Down)),
+            "left" => Some(h(HatState::Left)),
+            "right" => Some(h(HatState::Right)),
+            _ => None,
+        })
+        .flat_map(|e| match e {
+            // a d-pad press is a press then a release
+            Event::JoyHatMotion { .. } => vec![e, h(HatState::Centered)],
+            e => vec![e],
+        })
+        .collect()
+}
+
+/// Album Flow: the albums as covers in 3D on a black stage, the chosen one facing you.
+fn draw_flow(g: &mut Gfx, app: &mut App) {
+    let accent = app.theme.accent;
+    g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000);
+    // the glide: eases towards the chosen album, fast when it's far
+    let (sel, n) = {
+        let p = app.stack.last_mut().unwrap();
+        let t = p.st.sel as f32;
+        let d = t - p.pos;
+        p.pos = if d.abs() < 0.002 { t } else { p.pos + d * 0.28 };
+        (p.st.sel, p.rows.len())
+    };
+    let pos = app.stack.last().unwrap().pos;
+    let t = Instant::now();
+    let order = flow::order(pos, n);
+    // ask for any covers not here yet (without copying the ones that are)
+    let keys: Vec<String> = order
+        .iter()
+        .map(|&(i, _)| match &app.stack.last().unwrap().rows[i] {
+            Row::E(e) if !e.cover.is_empty() => {
+                let key = format!("{}@300", e.cover);
+                if !app.covers.contains_key(&key) && app.asked.insert(key.clone()) {
+                    let _ = app.cover_tx.send((e.cover.clone(), 300));
+                }
+                key
+            }
+            _ => String::new(),
+        })
+        .collect();
+    app.flow_keys = keys.iter().filter(|k| !k.is_empty()).cloned().collect();
+    let mut shown = vec![false; W as usize];
+    for (&(_, d), key) in order.iter().zip(&keys) {
+        let dim = (d.abs() * 0.22).min(0.62);
+        flow::cover(g, app.covers.get(key).unwrap_or(&app.blank), d, dim, &mut shown);
+    }
+    if std::path::Path::new("/tmp/saranpod-prof").exists() {
+        log(&format!("flow covers {:.1} ms", t.elapsed().as_secs_f32() * 1000.0));
+    }
+    flow::floor(g, 0xff000000);
+    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
+    g.text(F::Bold, 34.0, "Album Flow", 48.0, 112.0, 0xffffffff, Align::Left);
+    let p = app.stack.last().unwrap();
+    if let Some(Row::E(e)) = p.rows.get(sel) {
+        let (t, sub) = (e.title.clone(), e.sub.clone());
+        g.text(F::Bold, 30.0, &t, W as f32 / 2.0, 650.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 24.0, &sub, W as f32 / 2.0, 688.0, 0xff9a9aa0, Align::Center);
+        let k = format!("{} of {n}", sel + 1);
+        g.text(F::Med, 20.0, &k, W as f32 - 48.0, 112.0, 0xff8e8e93, Align::Right);
+    } else {
+        let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
+        g.text(F::Semi, 28.0, &msg, W as f32 / 2.0, 384.0, 0xff9a9aa0, Align::Center);
+    }
+    // the bar along the bottom: where in the library you are
+    if n > 1 {
+        let (x0, w) = (W as f32 / 2.0 - 200.0, 400.0);
+        g.pill(x0, 724.0, w, 4.0, 2.0, 0x33ffffff);
+        let f = pos / (n - 1) as f32;
+        g.pill(x0 + f * (w - 40.0), 722.0, 40.0, 8.0, 4.0, accent | 0xff000000);
+    }
+    draw_mini(g, app);
+}
+
+/// iOS 27 Music floating capsule player.
+fn draw_mini(g: &mut Gfx, app: &mut App) {
+    let Some(sg) = app.state.song.clone() else {
+        wd::hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]);
+        return;
+    };
+    let (bw, bh) = (560.0f32, 72.0f32);
+    let (x, y) = (W as f32 / 2.0 - bw / 2.0, H as f32 - 32.0 - bh + 8.0);
+    g.glass(x, y, bw, bh, bh / 2.0);
+    let (ax, ay, asz) = (x + 12.0, y + 10.0, bh - 20.0);
+    match app.art.clone() {
+        Some(img) => g.image(&img, ax, ay, asz, asz, 10.0, 1.0),
+        None => g.pill(ax, ay, asz, asz, 10.0, 0x26ffffff),
+    }
+    let tx = ax + asz + 14.0;
+    let tw = x + bw - 170.0 - tx;
+    let t = g.fit(F::Semi, 21.0, &sg.title, tw);
+    g.text(F::Semi, 21.0, &t, tx, y + 32.0, 0xffffffff, Align::Left);
+    let a = g.fit(F::Med, 17.0, &sg.artist, tw);
+    g.text(F::Med, 17.0, &a, tx, y + 56.0, 0x99ffffff, Align::Left);
+    let cy = y + bh / 2.0;
+    g.skip(x + bw - 146.0, cy, 26.0, 0xffffffff, false);
+    if app.state.playing {
+        g.pause(x + bw - 92.0, cy, 30.0, 0xffffffff);
+    } else {
+        g.play(x + bw - 88.0, cy, 30.0, 0xffffffff);
+    }
+    g.skip(x + bw - 40.0, cy, 26.0, 0xffffffff, true);
+}
+
+/// Now Playing, in the style chosen in SaranPod (Select cycles it).
+fn draw_now(g: &mut Gfx, app: &mut App) {
+    let st = app.state.clone();
+    let q = app.srv.quality();
+    // what actually streams: the same rule as Server::stream_url
+    let (label, detail) = st
+        .song
+        .as_ref()
+        .map(|sg| {
+            let native = matches!(sg.suffix.as_str(), "mp3" | "flac" | "m4a" | "aac" | "alac" | "ogg" | "oga" | "wav" | "mp4");
+            let mp3 = match q.as_str() {
+                _ if sg.id.starts_with("file:") => None,
+                "mp3_192" => Some("192"),
+                "mp3_320" => Some("320"),
+                _ if !native => Some("320"),
+                _ => None,
+            };
+            saranpod_ui::nowplaying::quality(sg, mp3)
+        })
+        .unwrap_or_default();
+    let badge = match &st.song {
+        _ if st.error.is_some() => g.fit(F::Semi, 16.0, st.error.as_deref().unwrap_or_default(), 300.0),
+        _ if st.buffering => "Buffering…".into(),
+        _ => label,
+    };
+    let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.backdrop.as_ref(), accent: app.theme.accent, badge, detail };
+    app.npui.draw(g, &app.sys, app.np_style, &np);
+}
+
+// ---------------------------------------------------------------- main
+
+fn main() {
+    // `saranpod-music --send '<json>'` (or the JSON on stdin): one request to the music
+    // service, its answer printed. For scripts: `{"cmd":"toggle"}`, `{"cmd":"play","songs":[…]}`.
+    if let Some(i) = std::env::args().position(|a| a == "--send") {
+        let arg = std::env::args().nth(i + 1).unwrap_or_else(|| std::io::read_to_string(std::io::stdin()).unwrap_or_default());
+        let Ok(req) = serde_json::from_str::<serde_json::Value>(arg.trim()) else {
+            eprintln!("not JSON");
+            std::process::exit(2);
+        };
+        if req["cmd"] == "play" || req["cmd"] == "announce" {
+            service::ensure_running(); // something to play: start the player if it's off
+        }
+        match saranpod_ui::ipc::request_wait(&req, 3000) {
+            Some(v) => println!("{v}"),
+            None => std::process::exit(1),
+        }
+        return;
+    }
+    let srv_opt = Server::load();
+    if std::env::args().any(|a| a == "--service") {
+        match srv_opt {
+            Some(srv) => service::run(srv),
+            None => eprintln!("no navidrome.cfg"),
+        }
+        return;
+    }
+    saranpod_ui::init_log("SaranPod-Music");
+    let Some(srv) = srv_opt else {
+        log("no navidrome.cfg found");
+        return;
+    };
+    service::ensure_running();
+    let sys = saranpod_ui::sys::Sys::new();
+    let theme = saranpod_ui::theme::Theme::load(false);
+    // the clock follows Settings › Display › 12-hour time, like Home
+    let tcfg = saranpod_ui::conf::text(saranpod_ui::conf::THEME);
+    saranpod_ui::set_12h(tcfg.lines().any(|l| l.trim() == "clock12=1"));
+
+    let sdl = sdl2::init().expect("sdl");
+    let video = sdl.video().expect("video");
+    let joy = sdl.joystick().expect("joystick");
+    let _sticks: Vec<_> = (0..joy.num_joysticks().unwrap_or(0)).filter_map(|i| joy.open(i).ok()).collect();
+    let win = video.window("SaranPod Music", W, H).fullscreen_desktop().build().expect("window");
+    let mut canvas = win.into_canvas().accelerated().present_vsync().build().expect("canvas");
+    let tc = canvas.texture_creator();
+    let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");
+    let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "res/fonts".into());
+    let mut g = Gfx::new(gfx::Fonts::load(&font_dir));
+
+    let (tx, rx): (Sender<Msg>, Receiver<Msg>) = channel();
+    let (cover_tx, cover_rx) = channel::<(String, u32)>();
+    let cover_rx = std::sync::Arc::new(std::sync::Mutex::new(cover_rx));
+    for _ in 0..2 {
+        let (srv, rx2, tx2) = (srv.clone(), cover_rx.clone(), tx.clone());
+        std::thread::spawn(move || {
+            loop {
+                let job = rx2.lock().unwrap().recv();
+                let Ok((id, size)) = job else { return };
+                let px = srv.cover_bytes(&id, size).and_then(|b| gfx::decode(&b, size));
+                if tx2.send(Msg::Cover(format!("{id}@{size}"), px)).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    let start_now = std::env::args().any(|a| a == "--now");
+    let mut app = App {
+        srv,
+        sys,
+        theme,
+        stack: vec![music_home()],
+        now: start_now,
+        covers: HashMap::new(),
+        asked: HashSet::new(),
+        cover_tx,
+        tx,
+        art: None,
+        art_key: String::new(),
+        backdrop: None,
+        serial: 0,
+        toast: None,
+        state: State::default(),
+        quit: false,
+        led_pending: None,
+        np_style: saranpod_ui::nowplaying::load().0,
+        npui: saranpod_ui::nowplaying::NpUi::new(),
+        blank: flow::blank(),
+        flow_keys: HashSet::new(),
+    };
+
+    let mut events = sdl.event_pump().unwrap();
+    let mut screen_on = true;
+    let mut held: Option<(i32, Instant, Instant)> = None;
+    let mut last_draw = Instant::now() - Duration::from_secs(10);
+    let mut last_poll = Instant::now() - Duration::from_secs(10);
+    let mut dirty = true;
+    // Claude Code questions pop up here too
+    let mut claude = saranpod_ui::claude::Watcher::start();
+    let mut pass_start = std::time::Instant::now(); // when the last pass began handling
+    'run: loop {
+        let busy = pass_start.elapsed(); // that pass's handling and drawing, no waiting
+        let mut moves: Vec<i32> = vec![];
+        let first = events.wait_event_timeout(if screen_on { 16 } else { 250 });
+        let mut evs: Vec<Event> = first.into_iter().collect();
+        evs.extend(events.poll_iter());
+        let mut evs = saranpod_ui::fresh_input(evs, busy);
+        evs.extend(test_presses());
+        pass_start = std::time::Instant::now();
+        for e in evs {
+            dirty = true;
+            match e {
+                Event::Quit { .. } => break 'run,
+                Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } => {
+                    screen_on = !screen_on;
+                    app.sys.backlight(screen_on);
+                }
+                Event::JoyButtonDown { button_idx, .. } if screen_on && claude.as_mut().map(|w| w.button(button_idx)).unwrap_or(false) => {}
+                Event::JoyHatMotion { .. } if screen_on && claude.as_ref().and_then(|w| w.alert()).is_some() => {}
+                // the light buttons: both together on Now Playing switch its style; one alone
+                // does what Settings › System gives it (on Now Playing after a short wait)
+                Event::JoyButtonDown { button_idx, .. } if screen_on && (button_idx == B_LED1 || button_idx == B_LED2) => {
+                    if !app.now {
+                        app.led(button_idx);
+                    } else {
+                        match app.led_pending {
+                            Some((o, t)) if o != button_idx && t.elapsed() < Duration::from_millis(LED_CHORD_MS) => {
+                                app.led_pending = None;
+                                let (np, w) = saranpod_ui::nowplaying::load();
+                                app.np_style = (np + 1) % saranpod_ui::nowplaying::STYLES.len();
+                                saranpod_ui::nowplaying::save(app.np_style, w);
+                                let name = saranpod_ui::nowplaying::STYLES[app.np_style];
+                                app.toast(&format!("Style: {name}"));
+                            }
+                            _ => app.led_pending = Some((button_idx, Instant::now())),
+                        }
+                    }
+                }
+                Event::JoyButtonDown { button_idx, .. } if screen_on && app.now => {
+                    use saranpod_ui::nowplaying::Out;
+                    let st = app.state.clone();
+                    match app.npui.button(button_idx, &app.sys, &st) {
+                        Out::Back => {
+                            app.npui.reset();
+                            app.now = false;
+                        }
+                        Out::Route => {
+                            let (_, n) = app.sys.audio_out();
+                            app.toast(&format!("Playing on {n} · volume {}", app.sys.volume()));
+                        }
+                        Out::NextStyle => {
+                            let (np, w) = saranpod_ui::nowplaying::load();
+                            app.np_style = (np + 1) % saranpod_ui::nowplaying::STYLES.len();
+                            saranpod_ui::nowplaying::save(app.np_style, w);
+                            let name = saranpod_ui::nowplaying::STYLES[app.np_style];
+                            app.toast(&format!("Style: {name}"));
+                        }
+                        Out::Used => {}
+                    }
+                }
+                Event::JoyButtonDown { button_idx, .. } if screen_on => match button_idx {
+                    B_A => {
+                        {
+                            app.activate();
+                        }
+                    }
+                    B_B => {
+                        if app.now {
+                            app.now = false;
+                        } else if app.stack.len() > 1 {
+                            app.stack.pop();
+                        } else {
+                            break 'run; // back to the home screen; music keeps playing
+                        }
+                    }
+                    B_START => {
+                        ipc::send("toggle");
+                    }
+                    B_SELECT => {
+                        if app.now {
+                            // next Now Playing style (shared with the SaranPod theme)
+                            let (np, w) = saranpod_ui::nowplaying::load();
+                            app.np_style = (np + 1) % saranpod_ui::nowplaying::STYLES.len();
+                            saranpod_ui::nowplaying::save(app.np_style, w);
+                            let name = saranpod_ui::nowplaying::STYLES[app.np_style];
+                            app.toast(&format!("Style: {name}"));
+                        } else if app.state.song.is_some() {
+                            app.np_style = saranpod_ui::nowplaying::load().0;
+                            app.now = true;
+                        }
+                    }
+                    B_L1 => {
+                        ipc::send("prev");
+                    }
+                    B_R1 => {
+                        ipc::send("next");
+                    }
+                    B_Y => {
+                        if app.state.song.is_some() {
+                            let on = !app.state.song.as_ref().map(|s| s.starred).unwrap_or(false);
+                            ipc::send("star");
+                            app.toast(if on { "Added to Favourites" } else { "Removed from Favourites" });
+                        }
+                    }
+                    B_X => {
+                        ipc::send("shuffle_rest");
+                        app.toast("Up Next shuffled");
+                    }
+                    B_MENU => break 'run,
+                    _ => {}
+                },
+                Event::JoyHatMotion { state, .. } if screen_on => {
+                    use sdl2::joystick::HatState::*;
+                    let dy = match state {
+                        Up => -1,
+                        Down => 1,
+                        _ => 0,
+                    };
+                    let dx = match state {
+                        Left => -1,
+                        Right => 1,
+                        _ => 0,
+                    };
+                    if app.now {
+                        if dx != 0 || dy != 0 {
+                            let st = app.state.clone();
+                            app.npui.hat(dx, dy, &app.sys, &st);
+                        }
+                        held = None;
+                    } else if app.stack.last().is_some_and(|p| p.flow) {
+                        held = if dx != 0 { Some((dx, Instant::now(), Instant::now())) } else { None };
+                        if dx != 0 {
+                            moves.push(dx);
+                        }
+                    } else {
+                        held = if dy != 0 { Some((dy, Instant::now(), Instant::now())) } else { None };
+                        if dy != 0 {
+                            moves.push(dy);
+                        }
+                        if dx != 0 {
+                            let p = app.stack.last_mut().unwrap();
+                            if !p.st.side(dx) {
+                                moves.push(dx * ROWS as i32);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some((dy, since, lastr)) = held {
+            if since.elapsed() > Duration::from_millis(350) && lastr.elapsed() > Duration::from_millis(70) {
+                moves.push(dy);
+                held = Some((dy, since, Instant::now()));
+                dirty = true;
+            }
+        }
+        if let Some(p) = app.stack.last_mut() {
+            let n = p.rows.len();
+            for d in moves {
+                if p.flow {
+                    // no wrapping: the row of covers has two ends
+                    p.st.sel = (p.st.sel as i64 + d.signum() as i64).clamp(0, n.saturating_sub(1) as i64) as usize;
+                } else {
+                    p.st.step(n, d);
+                }
+            }
+        }
+
+        while let Ok(m) = rx.try_recv() {
+            dirty = true;
+            match m {
+                Msg::Loaded(serial, r) => {
+                    if let Some(p) = app.stack.iter_mut().find(|p| p.serial == serial) {
+                        p.loading = false;
+                        match r {
+                            Ok(es) => {
+                                if p.collection && es.iter().any(|e| matches!(e.kind, Kind::Song(_))) {
+                                    p.rows.push(Row::Play);
+                                    p.rows.push(Row::Shuffle);
+                                }
+                                p.rows.extend(es.into_iter().map(Row::E));
+                            }
+                            Err(e) => p.error = Some(e),
+                        }
+                    }
+                }
+                Msg::Cover(key, px) => {
+                    if let Some(px) = px {
+                        app.covers.insert(key, px);
+                    }
+                    if app.covers.len() > 400 {
+                        // big covers stay, and so do the ones Album Flow is showing
+                        let keep = &app.flow_keys;
+                        app.covers.retain(|k, _| k.ends_with("@600") || keep.contains(k));
+                        app.asked.retain(|k| k.ends_with("@600") || keep.contains(k));
+                    }
+                }
+                Msg::PlayNow(r) => match r {
+                    Ok(es) => {
+                        let songs: Vec<Song> = es.into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
+                        if !songs.is_empty() {
+                            app.play(songs, 0);
+                        }
+                    }
+                    Err(e) => app.toast(&e),
+                },
+            }
+        }
+        // a light button on Now Playing whose partner never came: it does its own job
+        if app.led_pending.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(LED_CHORD_MS)) {
+            if let Some((b, _)) = app.led_pending.take() {
+                app.led(b);
+                dirty = true;
+            }
+        }
+        if app.quit {
+            break;
+        }
+
+        // poll the music service
+        if last_poll.elapsed() > Duration::from_millis(250) {
+            last_poll = Instant::now();
+            let ns = ipc::state().unwrap_or_default();
+            if ns.serial != app.state.serial || ns.playing != app.state.playing || ns.song != app.state.song {
+                dirty = true;
+            }
+            app.state = ns;
+        }
+        if let Some(sg) = app.state.song.clone() {
+            if !sg.cover.is_empty() && app.art_key != sg.cover {
+                if let Some(px) = app.cover(&sg.cover, 600) {
+                    app.backdrop = Some(gfx::backdrop(&px));
+                    app.art = Some(px);
+                    app.art_key = sg.cover.clone();
+                    dirty = true;
+                }
+            }
+        }
+
+        if let Some(w) = claude.as_mut() {
+            if w.poll() {
+                dirty = true;
+            }
+            if std::mem::take(&mut w.wake) && !screen_on {
+                screen_on = true;
+                app.sys.backlight(true);
+            }
+        }
+        if !screen_on {
+            continue;
+        }
+        let animating = !app.now && app.stack.last().map(|p| if p.flow { (p.pos - p.st.sel as f32).abs() > 0.002 } else { p.st.animating(p.rows.len()) }).unwrap_or(false);
+        let toast_live = (app.now && app.npui.busy()) || app.toast.as_ref().map(|t| t.1.elapsed() < Duration::from_millis(1800)).unwrap_or(false);
+        if !toast_live {
+            app.toast = None;
+        }
+        let period = if app.state.song.is_some() { 500 } else { 5000 };
+        if Gfx::shot_pending() {
+            dirty = true;
+        }
+        // a scrolling title: about 30 frames a second
+        let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
+        if !(dirty || animating || toast_live || marquee || last_draw.elapsed() > Duration::from_millis(period)) {
+            continue;
+        }
+        Gfx::marquee_reset();
+        dirty = false;
+        last_draw = Instant::now();
+        if app.now {
+            draw_now(&mut g, &mut app);
+        } else if app.stack.last().is_some_and(|p| p.flow) {
+            let t = Instant::now();
+            draw_flow(&mut g, &mut app);
+            // for tuning: touch /tmp/saranpod-prof to log how long a frame took
+            if std::path::Path::new("/tmp/saranpod-prof").exists() {
+                log(&format!("flow frame {:.1} ms", t.elapsed().as_secs_f32() * 1000.0));
+            }
+        } else {
+            draw_list(&mut g, &mut app);
+        }
+        if let Some((s, _)) = app.toast.clone() {
+            wd::toast(&mut g, &s);
+        }
+        if let Some(w) = claude.as_ref() {
+            w.draw_alert(&mut g);
+        }
+        g.maybe_shot();
+        tex.update(None, g.px.data(), (W * 4) as usize).ok();
+        canvas.copy(&tex, None, None).ok();
+        canvas.present();
+    }
+    app.sys.backlight(true);
+    log("SaranPod Music exit");
+}

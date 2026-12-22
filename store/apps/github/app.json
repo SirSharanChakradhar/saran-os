@@ -1,0 +1,10 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "version": "1.0.2",
+  "category": "Developer",
+  "developer": "Saran",
+  "exec": "saran-github",
+  "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
+  "icon": { "from": "#3a3f4b", "to": "#0d1117", "text": "</>" }
+}

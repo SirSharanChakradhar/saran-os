@@ -1,0 +1,10 @@
+{
+  "id": "news",
+  "name": "News",
+  "version": "1.0.2",
+  "category": "Reading",
+  "developer": "Saran",
+  "exec": "saran-news",
+  "summary": "Headlines from the world, India, tech, science and space, and the full article as clean text. Change the feeds in Saran/Data/news.cfg.",
+  "icon": { "from": "#5b6b80", "to": "#1f2833", "text": "N" }
+}

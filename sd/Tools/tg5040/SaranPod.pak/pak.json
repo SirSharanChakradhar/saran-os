@@ -1,0 +1,7 @@
+{
+  "type": "TOOL",
+  "name": "SaranPod",
+  "version": "v0.2.0",
+  "description": "Saran OS home screen",
+  "platforms": ["tg5040"]
+}

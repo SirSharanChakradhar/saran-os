@@ -1,0 +1,10 @@
+{
+  "id": "videos",
+  "name": "Videos",
+  "version": "1.0.2",
+  "category": "Music & Media",
+  "developer": "Saran",
+  "exec": "saran-videos",
+  "summary": "Watch YouTube through your own Invidious server: search, trending and your topics, full screen at 480p. Set server= in Saran/Data/videos.cfg.",
+  "icon": { "from": "#ff453a", "to": "#8e1b14", "text": "V" }
+}

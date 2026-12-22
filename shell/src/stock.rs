@@ -1,0 +1,2281 @@
+//! Stock apps that come with Saran: Clock (world clocks, stopwatch, timer), Calculator and
+//! Weather. They open as pop-up sheets like the other small apps (apps.rs) and are listed
+//! in the App Library under "Saran". Weather asks Open-Meteo (free, no account) on a worker
+//! thread; nothing here blocks the screen.
+use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
+use saranpod_ui::gfx::{Align, F, Gfx, H, W};
+use saranpod_ui::widgets as wd;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+/// The stock apps: (key, name, icon in res/cuscon).
+pub const STOCK: [(&str, &str, &str); 10] = [
+    ("clockapp", "Clock", "clock"),
+    ("calc", "Calculator", "calculator"),
+    ("weather", "Weather", "weather_google"),
+    ("notes", "Notes", "samsung_notes"),
+    ("panchang", "Panchang", "moon"),
+    ("torch", "Flashlight", "torch"),
+    ("calapp", "Calendar", "calendar"),
+    ("batteryapp", "Battery", "accubattery"),
+    ("files", "Files", "files"),
+    ("storeapp", "Store", "galaxy_store"),
+];
+
+pub fn is_stock(key: &str) -> bool {
+    STOCK.iter().any(|s| s.0 == key)
+}
+
+const TABS: [&str; 3] = ["World", "Stopwatch", "Timer"];
+
+#[derive(Default)]
+pub struct Clock {
+    tab: usize,
+    sel: usize,
+    picking: Option<usize>, // adding a city: highlighted row of ZONES
+    // stopwatch
+    sw_start: Option<Instant>,
+    sw_kept: Duration,
+    laps: Vec<Duration>,
+    // timer
+    t_set: u64, // seconds
+    t_end: Option<Instant>,
+    t_left: Option<Duration>, // paused with this much left
+    pub ringing: Option<Instant>,
+}
+
+#[derive(Default)]
+pub struct Calc {
+    expr: String,
+    result: Option<String>, // the last answer (shown big until a new key)
+    key: usize,
+    pub last: Option<(String, String)>, // the last sum and its answer, for the widget
+    hist: Vec<(String, String)>,        // the tape: recent sums, newest first
+}
+
+#[derive(Clone, Default)]
+pub struct Weather {
+    pub place: String,
+    pub now: Option<(f32, f32, i32, i32, f32)>, // temp, feels like, code, humidity, wind
+    pub days: Vec<(String, i32, f32, f32, i32)>, // weekday, code, max, min, rain %
+    pub hours: Vec<(String, i32, f32, bool)>,    // "Now"/"4 PM", code, temp, daytime
+    pub day: bool,                               // daytime now (the sky colour)
+    pub sun: (String, String),                   // today's sunrise, sunset ("5:12 AM")
+    pub uv: f32,
+    pub coords: Option<(f64, f64)>, // where (Panchang uses it for sunrise)
+    pub loading: bool,
+    pub error: Option<String>,
+    pub when: Option<Instant>,
+}
+
+pub struct Stock {
+    pub store: crate::store::Store,
+    cal: Cal,
+    files: Files,
+    pub notes: Notes,
+    pub torch: Torch,
+    pan: Option<(i64, crate::panchang::Day)>, // worked out once a minute
+    ntx: Sender<NotesMsg>,
+    nrx: Receiver<NotesMsg>,
+    pub clock: Clock,
+    pub calc: Calc,
+    pub weather: Weather,
+    tx: Sender<Weather>,
+    rx: Receiver<Weather>,
+    tick: Instant,
+    tried: Option<Instant>, // the last weather fetch, so the widget refreshes on its own
+}
+
+impl Stock {
+    pub fn new() -> Stock {
+        let (tx, rx) = channel();
+        let (ntx, nrx) = channel();
+        Stock {
+            store: crate::store::Store::default(),
+            cal: Cal::default(),
+            files: Files::default(),
+            notes: Notes::default(),
+            torch: Torch { level: 10, leds: app_cfg("torch_leds").as_deref() != Some("0"), ..Default::default() },
+            pan: None,
+            ntx,
+            nrx, clock: Clock { t_set: 300, ..Default::default() }, calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
+    }
+
+    /// Called every pass: weather results, the timer going off, and a redraw while a clock runs.
+    /// Returns (redraw, open this app).
+    pub fn poll(&mut self, open: Option<&str>) -> (bool, Option<&'static str>) {
+        let mut redraw = self.store.poll() && open == Some("storeapp");
+        while let Ok(w) = self.rx.try_recv() {
+            self.weather = w;
+            redraw = true;
+        }
+        // the widget keeps itself fresh: every 30 minutes (5 after a failure)
+        let stale = self.weather.when.is_none_or(|t| t.elapsed() > Duration::from_secs(1800));
+        if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
+            self.fetch_weather(&Default::default());
+        }
+        while let Ok(m) = self.nrx.try_recv() {
+            redraw = true;
+            match m {
+                NotesMsg::List(Ok(l)) => {
+                    self.notes.list = l;
+                    self.notes.error = None;
+                    self.notes.loading = false;
+                    self.notes.when = Some(Instant::now());
+                }
+                NotesMsg::List(Err(e)) => {
+                    self.notes.error = Some(e);
+                    self.notes.loading = false;
+                }
+                NotesMsg::Posted(ok) => {
+                    self.notes.status = Some((if ok { "Saved to Memos" } else { "Couldn't save: no connection" }.into(), Instant::now()));
+                    if ok {
+                        self.fetch_notes();
+                    }
+                }
+            }
+        }
+        // the flashlight gives the screen back when it closes, however it closed
+        if self.torch.saved.is_some() && open != Some("torch") {
+            self.torch.off();
+        }
+        if open == Some("panchang") && self.tick.elapsed() > Duration::from_secs(20) {
+            self.tick = Instant::now();
+            redraw = true;
+        }
+        let mut want = None;
+        let c = &mut self.clock;
+        if c.t_end.is_some_and(|e| Instant::now() >= e) {
+            c.t_end = None;
+            c.ringing = Some(Instant::now());
+            c.tab = 2;
+            want = Some("clockapp");
+            redraw = true;
+        }
+        if c.ringing.is_some_and(|t| t.elapsed() > Duration::from_secs(60)) {
+            c.ringing = None;
+            redraw = true;
+        }
+        // a running clock face: about 10 frames a second
+        if open == Some("clockapp") && self.tick.elapsed() > Duration::from_millis(100) {
+            self.tick = Instant::now();
+            redraw = true;
+        }
+        (redraw, want)
+    }
+
+    pub fn open(&mut self, key: &str, cfg: &std::collections::HashMap<String, String>) {
+        if key == "weather" && !self.weather.loading && self.weather.when.is_none_or(|t| t.elapsed() > Duration::from_secs(600)) {
+            self.fetch_weather(cfg);
+        }
+        if key == "calc" {
+            self.calc.key = 19; // on "="
+        }
+        if key == "notes" {
+            self.notes.view = None;
+            if self.notes.when.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                self.fetch_notes();
+            }
+        }
+        if key == "torch" {
+            self.torch.on();
+        }
+        if key == "calapp" {
+            self.cal = Cal::default();
+        }
+        if key == "storeapp" {
+            self.store.open();
+        }
+        if key == "files" && self.files.dir.is_none() {
+            self.files = Files::default();
+        }
+    }
+
+    pub fn fetch_weather(&mut self, cfg: &std::collections::HashMap<String, String>) {
+        self.weather.loading = true;
+        self.weather.error = None;
+        let tx = self.tx.clone();
+        let keep = self.weather.clone();
+        // a place set in apps.cfg (weather=<lat>,<lon>,<name>), or the time zone's city
+        let _ = cfg;
+        self.tried = Some(Instant::now());
+        let fixed = app_cfg("weather").or_else(|| app_cfg("weather_place"));
+        let fahrenheit = app_cfg("weather_units").as_deref() == Some("f");
+        let zone = crate::settings::zone_now();
+        std::thread::spawn(move || {
+            let mut w = keep;
+            w.loading = false;
+            match weather_get(fixed, &zone, fahrenheit) {
+                Ok(n) => {
+                    w = n;
+                    w.when = Some(Instant::now());
+                }
+                Err(e) => w.error = Some(e),
+            }
+            let _ = tx.send(w);
+        });
+    }
+
+    /// A button. Returns true to close the app.
+    pub fn button(&mut self, key: &str, b: u8, cfg: &std::collections::HashMap<String, String>) -> bool {
+        match key {
+            "clockapp" => self.clock_button(b),
+            "calc" => self.calc_button(b),
+            "notes" => self.notes_button(b),
+            "torch" => self.torch_button(b),
+            "panchang" | "batteryapp" => matches!(b, B_B | B_MENU),
+            "calapp" => self.cal_button(b),
+            "files" => self.files_button(b),
+            "storeapp" => self.store.button(b),
+            "weather" => match b {
+                B_B | B_MENU => true,
+                B_A | B_X | B_Y => {
+                    if !self.weather.loading {
+                        self.fetch_weather(cfg);
+                    }
+                    false
+                }
+                _ => false,
+            },
+            _ => true,
+        }
+    }
+
+    pub fn hat(&mut self, key: &str, dx: i32, dy: i32) {
+        match key {
+            "clockapp" => self.clock_hat(dx, dy),
+            "notes" => self.notes_hat(dx, dy),
+            "calapp" => {
+                let c = &mut self.cal;
+                c.day = c.day.saturating_add_signed((dx + dy * 7) as i64);
+                c.pick = true;
+            }
+            "files" => self.files_hat(dy),
+            "storeapp" => self.store.hat(dy),
+            "torch" => {
+                let t = &mut self.torch;
+                t.level = (t.level - dy).clamp(1, 10);
+                if dx != 0 {
+                    t.color = (t.color as i32 + dx).rem_euclid(TORCH.len() as i32) as usize;
+                }
+                t.apply();
+            }
+            "calc" => {
+                let k = self.calc.key as i32;
+                let (r, c) = ((k / 4 + dy).clamp(0, 4), (k % 4 + dx).clamp(0, 3));
+                self.calc.key = (r * 4 + c) as usize;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn hints(&self, key: &str) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str)>) {
+        let (mut l, r) = self.hints_app(key);
+        if self.notes.kb.is_some() && key == "notes" {
+            return (vec![("X", "Space"), ("Y", "Shift")], vec![("B", "Delete"), ("START", "Save")]);
+        }
+        if self.clock.ringing.is_none() && self.clock.picking.is_none() {
+            l.insert(0, ("START", "Settings"));
+        }
+        (l, r)
+    }
+
+    fn hints_app(&self, key: &str) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str)>) {
+        match key {
+            "clockapp" => {
+                let c = &self.clock;
+                if c.ringing.is_some() {
+                    return (vec![], vec![("A", "Stop")]);
+                }
+                if c.picking.is_some() {
+                    return (vec![], vec![("B", "Cancel"), ("A", "Add")]);
+                }
+                let right: Vec<(&str, &str)> = match c.tab {
+                    0 => vec![("B", "Close"), ("A", "Add City")],
+                    1 => vec![("B", "Close"), ("A", if c.sw_start.is_some() { "Stop" } else { "Start" })],
+                    _ => vec![("B", "Close"), ("A", if c.t_end.is_some() { "Pause" } else { "Start" })],
+                };
+                let left: Vec<(&str, &str)> = match c.tab {
+                    0 if c.sel > 0 => vec![("L1/R1", "Tabs"), ("X", "Remove")],
+                    1 if c.sw_start.is_some() => vec![("L1/R1", "Tabs"), ("X", "Lap")],
+                    1 => vec![("L1/R1", "Tabs"), ("X", "Reset")],
+                    2 => vec![("L1/R1", "Tabs"), ("X", "Reset")],
+                    _ => vec![("L1/R1", "Tabs")],
+                };
+                (left, right)
+            }
+            "calc" => (vec![("X", "Clear"), ("Y", "=")], vec![("B", "Delete"), ("A", "Press")]),
+            "storeapp" => self.store.hints(),
+            "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
+            "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
+            "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
+            "panchang" | "batteryapp" => (vec![], vec![("B", "Close")]),
+            "calapp" => (vec![("L1/R1", "Month"), ("X", "Today")], vec![("B", "Close")]),
+            "files" if self.files.view.is_some() => (vec![], vec![("B", "Back")]),
+            "files" => {
+                let del = if self.files.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Press X again" } else { "Delete" };
+                let left = if self.files.dir.is_some() { vec![("X", del), ("Y", "Sort")] } else { vec![] };
+                (left, vec![("B", if self.files.dir.is_some() { "Back" } else { "Close" }), ("A", "Open")])
+            }
+            _ => (vec![], vec![("B", "Close"), ("A", "Refresh")]),
+        }
+    }
+
+    /// Full screen, like the iPhone's own apps, with the status bar on top.
+    pub fn draw(&mut self, g: &mut Gfx, key: &str, sys: &saranpod_ui::sys::Sys) {
+        match key {
+            "clockapp" => self.draw_clock(g),
+            "calc" => self.draw_calc(g),
+            "weather" => self.draw_weather(g),
+            "notes" => self.draw_notes(g),
+            "panchang" => self.draw_panchang(g),
+            "calapp" => self.draw_calendar(g),
+            "batteryapp" => self.draw_battery(g),
+            "files" => self.draw_files(g),
+            "storeapp" => self.store.draw(g),
+            "torch" => {
+                self.draw_torch(g);
+                return; // a plain lit screen: no status bar
+            }
+            _ => {}
+        }
+        wd::status(g, sys, 48.0, W as f32 - 48.0);
+        if key == "notes" {
+            if let Some(kb) = &self.notes.kb {
+                kb.draw(g, 0xffffd60a);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Clock
+
+    fn cities() -> Vec<String> {
+        // the person's list (even an emptied one), else Saran's default cities
+        let t = saranpod_ui::conf::text(saranpod_ui::conf::APPS);
+        let v = t.lines().find_map(|l| l.strip_prefix("clocks=")).unwrap_or("Asia/Kolkata,Europe/London,America/New_York");
+        // the zone the Brick is in is already the first row ("Today, here"): not twice
+        let here = crate::settings::zone_now();
+        v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && *s != here).collect()
+    }
+
+    fn save_cities(v: &[String]) {
+        // keep a saved city that is hidden only because the Brick is in its zone now
+        let t = saranpod_ui::conf::text(saranpod_ui::conf::APPS);
+        let here = crate::settings::zone_now();
+        let had_here = t.lines().find_map(|l| l.strip_prefix("clocks=")).is_some_and(|c| c.split(',').any(|z| z.trim() == here));
+        let mut v = v.to_vec();
+        if had_here && !v.contains(&here) {
+            v.push(here);
+        }
+        crate::settings::cfg_set(crate::settings::APPS_CFG, "clocks", &v.join(","));
+    }
+
+    fn clock_button(&mut self, b: u8) -> bool {
+        let c = &mut self.clock;
+        if c.ringing.is_some() {
+            c.ringing = None;
+            return false;
+        }
+        if let Some(p) = c.picking {
+            match b {
+                B_A => {
+                    let mut v = Self::cities();
+                    let z = crate::settings::ZONES[p].0.to_string();
+                    if !v.contains(&z) {
+                        v.push(z);
+                        Self::save_cities(&v);
+                        c.sel = v.len();
+                    }
+                    c.picking = None;
+                }
+                B_B | B_MENU => c.picking = None,
+                _ => {}
+            }
+            return false;
+        }
+        match b {
+            B_B | B_MENU => return true,
+            B_L1 => c.tab = (c.tab + TABS.len() - 1) % TABS.len(),
+            B_R1 => c.tab = (c.tab + 1) % TABS.len(),
+            B_A => match c.tab {
+                0 => c.picking = Some(0),
+                1 => match c.sw_start.take() {
+                    Some(s) => c.sw_kept += s.elapsed(),
+                    None => c.sw_start = Some(Instant::now()),
+                },
+                _ => match c.t_end.take() {
+                    Some(e) => c.t_left = Some(e.saturating_duration_since(Instant::now())),
+                    None => {
+                        let left = c.t_left.take().unwrap_or(Duration::from_secs(c.t_set));
+                        if !left.is_zero() {
+                            c.t_end = Some(Instant::now() + left);
+                        }
+                    }
+                },
+            },
+            B_X => match c.tab {
+                0 if c.sel > 0 => {
+                    let mut v = Self::cities();
+                    if c.sel - 1 < v.len() {
+                        v.remove(c.sel - 1);
+                        Self::save_cities(&v);
+                        c.sel = c.sel.min(v.len());
+                    }
+                }
+                1 => match c.sw_start {
+                    Some(s) => {
+                        let t = c.sw_kept + s.elapsed();
+                        c.laps.insert(0, t);
+                        c.laps.truncate(20);
+                    }
+                    None => {
+                        c.sw_kept = Duration::ZERO;
+                        c.laps.clear();
+                    }
+                },
+                2 => {
+                    c.t_end = None;
+                    c.t_left = None;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        false
+    }
+
+    fn clock_hat(&mut self, dx: i32, dy: i32) {
+        let c = &mut self.clock;
+        if let Some(p) = c.picking.as_mut() {
+            *p = (*p as i32 + dy + dx * 6).clamp(0, crate::settings::ZONES.len() as i32 - 1) as usize;
+            return;
+        }
+        if dx != 0 {
+            c.tab = ((c.tab as i32 + dx).rem_euclid(TABS.len() as i32)) as usize;
+            return;
+        }
+        match c.tab {
+            0 => c.sel = (c.sel as i32 + dy).clamp(0, Self::cities().len() as i32) as usize,
+            2 if c.t_end.is_none() && c.t_left.is_none() => {
+                // up adds a minute, down takes one away (1 min to 3 h)
+                c.t_set = (c.t_set as i64 - dy as i64 * 60).clamp(60, 3 * 3600) as u64;
+            }
+            _ => {}
+        }
+    }
+
+    // ---------------------------------------------------------------- Calculator
+
+    const KEYS: [&'static str; 20] = ["C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ".", "Del", "="];
+
+    fn calc_button(&mut self, b: u8) -> bool {
+        let k = match b {
+            B_A => Self::KEYS[self.calc.key],
+            B_B if self.calc.expr.is_empty() && self.calc.result.is_none() => return true,
+            B_B => "Del",
+            B_X => "C",
+            B_Y => "=",
+            B_MENU => return true,
+            _ => return false,
+        };
+        let c = &mut self.calc;
+        match k {
+            "C" => {
+                c.expr.clear();
+                c.result = None;
+            }
+            "Del" => {
+                c.result = None;
+                c.expr.pop();
+            }
+            "=" => {
+                if !c.expr.is_empty() {
+                    c.result = Some(match eval(&c.expr) {
+                        Some(v) => fmt_num(v),
+                        None => "Error".into(),
+                    });
+                    c.last = c.result.clone().filter(|r| r != "Error").map(|r| (c.expr.clone(), r));
+                    if let Some(l) = c.last.clone() {
+                        c.hist.insert(0, l);
+                        c.hist.truncate(6);
+                    }
+                }
+            }
+            _ => {
+                // after an answer, an operator carries on from it; a digit starts over
+                if let Some(r) = c.result.take() {
+                    c.expr = if matches!(k, "+" | "−" | "×" | "÷") && r != "Error" { r } else { String::new() };
+                }
+                if c.expr.chars().count() < 40 {
+                    c.expr.push_str(k);
+                }
+            }
+        }
+        false
+    }
+
+    // ---------------------------------------------------------------- Weather
+
+}
+
+#[allow(dead_code)]
+fn title(g: &mut Gfx, x: f32, y: f32, glyph: &str, name: &str, sub: &str, c: u32) {
+    g.circle(x + 40.0, y + 52.0, 24.0, c);
+    g.glyph(glyph, x + 40.0, y + 52.0, 26.0, 0xffffffff);
+    g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, 0xffffffff, Align::Left);
+    let s = g.fit(F::Med, 19.0, sub, 380.0);
+    g.text(F::Med, 19.0, &s, x + 78.0, y + 78.0, 0x99ffffff, Align::Left);
+}
+
+fn stopwatch(t: Duration) -> String {
+    let ms = t.as_millis();
+    let (m, s, cs) = (ms / 60_000, ms / 1000 % 60, ms / 10 % 100);
+    if m >= 60 { format!("{}:{:02}:{:02}.{cs:02}", m / 60, m % 60, s) } else { format!("{m:02}:{s:02}.{cs:02}") }
+}
+
+/// A number for the display: no float noise, up to 10 decimals (or as set in Settings › Apps).
+fn fmt_num(v: f64) -> String {
+    if !v.is_finite() {
+        return "Error".into();
+    }
+    if let Some(d) = app_cfg("calc_decimals").and_then(|d| d.parse::<usize>().ok()) {
+        return format!("{v:.d$}").replace('-', "−");
+    }
+    if v != 0.0 && (v.abs() >= 1e12 || v.abs() < 1e-9) {
+        return format!("{v:.6e}");
+    }
+    let s = format!("{:.10}", v);
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    if s == "-0" { "0".into() } else { s.replace('-', "−") }
+}
+
+/// + − × ÷ with brackets, the usual order (× ÷ before + −).
+fn eval(src: &str) -> Option<f64> {
+    let t: Vec<char> = src.replace('−', "-").replace('×', "*").replace('÷', "/").chars().collect();
+    let mut p = 0;
+    let v = expr(&t, &mut p)?;
+    (p == t.len()).then_some(v)
+}
+
+fn expr(t: &[char], p: &mut usize) -> Option<f64> {
+    let mut v = term(t, p)?;
+    while *p < t.len() && (t[*p] == '+' || t[*p] == '-') {
+        let op = t[*p];
+        *p += 1;
+        let r = term(t, p)?;
+        v = if op == '+' { v + r } else { v - r };
+    }
+    Some(v)
+}
+
+fn term(t: &[char], p: &mut usize) -> Option<f64> {
+    let mut v = factor(t, p)?;
+    while *p < t.len() && (t[*p] == '*' || t[*p] == '/') {
+        let op = t[*p];
+        *p += 1;
+        let r = factor(t, p)?;
+        v = if op == '*' { v * r } else { v / r };
+    }
+    Some(v)
+}
+
+fn factor(t: &[char], p: &mut usize) -> Option<f64> {
+    match t.get(*p)? {
+        '-' => {
+            *p += 1;
+            Some(-factor(t, p)?)
+        }
+        '(' => {
+            *p += 1;
+            let v = expr(t, p)?;
+            // a bracket left open closes at the end
+            if t.get(*p) == Some(&')') {
+                *p += 1;
+            }
+            Some(v)
+        }
+        _ => {
+            let s = *p;
+            while *p < t.len() && (t[*p].is_ascii_digit() || t[*p] == '.') {
+                *p += 1;
+            }
+            t[s..*p].iter().collect::<String>().parse().ok()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- weather data
+
+fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<Weather, String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).build();
+    let (lat, lon, place) = match fixed.as_deref().map(|f| f.split(',').map(str::trim).collect::<Vec<_>>()) {
+        Some(v) if v.len() >= 2 && v[0].parse::<f64>().is_ok() && v[1].parse::<f64>().is_ok() => (v[0].to_string(), v[1].to_string(), v.get(2).map(|s| s.to_string()).unwrap_or_default()),
+        other => {
+            // a place by name (Settings › Apps), or the time zone's city ("Australia/Brisbane")
+            let city = match other {
+                Some(v) if !v.is_empty() && !v[0].is_empty() => v.join(", "),
+                // India's one time zone is named after Kolkata: Saran's home default is Tirupati
+                _ if matches!(zone, "Asia/Kolkata" | "Asia/Calcutta") => "Tirupati".to_string(),
+                _ => zone.rsplit('/').next().unwrap_or("London").replace('_', " "),
+            };
+            let city = city.split(',').next().unwrap_or(&city).trim().to_string();
+            let j: serde_json::Value = agent
+                .get("https://geocoding-api.open-meteo.com/v1/search")
+                .query("name", &city)
+                .query("count", "1")
+                .call()
+                .map_err(|_| "No connection".to_string())?
+                .into_json()
+                .map_err(|_| "Unexpected answer".to_string())?;
+            let r = &j["results"][0];
+            let (Some(la), Some(lo)) = (r["latitude"].as_f64(), r["longitude"].as_f64()) else { return Err(format!("Couldn't find {city}")) };
+            (la.to_string(), lo.to_string(), r["name"].as_str().unwrap_or(&city).to_string())
+        }
+    };
+    let j: serde_json::Value = agent
+        .get("https://api.open-meteo.com/v1/forecast")
+        .query("latitude", &lat)
+        .query("longitude", &lon)
+        .query("current", "temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m,is_day")
+        .query("hourly", "temperature_2m,weather_code,is_day")
+        .query("forecast_hours", "30")
+        .query("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max")
+        .query("timezone", "auto")
+        .query("temperature_unit", if fahrenheit { "fahrenheit" } else { "celsius" })
+        .call()
+        .map_err(|_| "No connection".to_string())?
+        .into_json()
+        .map_err(|_| "Unexpected answer".to_string())?;
+    let c = &j["current"];
+    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
+    let now = Some((f(&c["temperature_2m"]), f(&c["apparent_temperature"]), c["weather_code"].as_i64().unwrap_or(0) as i32, c["relative_humidity_2m"].as_i64().unwrap_or(0) as i32, f(&c["wind_speed_10m"])));
+    let d = &j["daily"];
+    let mut days = vec![];
+    for i in 0..d["time"].as_array().map(|a| a.len()).unwrap_or(0) {
+        let date = d["time"][i].as_str().unwrap_or("");
+        days.push((weekday(date), d["weather_code"][i].as_i64().unwrap_or(0) as i32, f(&d["temperature_2m_max"][i]), f(&d["temperature_2m_min"][i]), d["precipitation_probability_max"][i].as_i64().unwrap_or(0) as i32));
+    }
+    // the hours from this one on ("2026-12-17T15:00" sorts as text)
+    let cur = c["time"].as_str().unwrap_or("").get(..13).unwrap_or("").to_string();
+    let hr = &j["hourly"];
+    let mut hours = vec![];
+    for i in 0..hr["time"].as_array().map(|a| a.len()).unwrap_or(0) {
+        let t = hr["time"][i].as_str().unwrap_or("");
+        if t.get(..13).unwrap_or("") < cur.as_str() {
+            continue;
+        }
+        let label = if hours.is_empty() { "Now".to_string() } else { hour12(t) };
+        hours.push((label, hr["weather_code"][i].as_i64().unwrap_or(0) as i32, f(&hr["temperature_2m"][i]), hr["is_day"][i].as_i64().unwrap_or(1) == 1));
+        if hours.len() >= 8 {
+            break;
+        }
+    }
+    let day = c["is_day"].as_i64().unwrap_or(1) == 1;
+    let sun = (clock_of(d["sunrise"][0].as_str().unwrap_or("")), clock_of(d["sunset"][0].as_str().unwrap_or("")));
+    let uv = f(&d["uv_index_max"][0]);
+    let coords = lat.parse().ok().zip(lon.parse().ok());
+    // Home mode works out Rahu Kalam for the same place
+    if let Some((a, b)) = coords {
+        let _ = std::fs::create_dir_all(saranpod_ui::conf::CACHE);
+        let _ = std::fs::write(saranpod_ui::conf::cache(saranpod_ui::conf::PLACE), format!("coords={a:.4},{b:.4}\n"));
+    }
+    Ok(Weather { place, now, days, hours, day, sun, uv, coords, ..Default::default() })
+}
+
+/// "Mon" from "2026-12-17".
+fn weekday(date: &str) -> String {
+    let v: Vec<i32> = date.split('-').filter_map(|s| s.parse().ok()).collect();
+    if v.len() != 3 {
+        return String::new();
+    }
+    // Sakamoto's method
+    let (mut y, m, d) = (v[0], v[1], v[2]);
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    if m < 3 {
+        y -= 1;
+    }
+    let w = (y + y / 4 - y / 100 + y / 400 + T[(m - 1) as usize] + d) % 7;
+    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][w as usize].into()
+}
+
+/// WMO weather codes, in words.
+fn describe(code: i32) -> &'static str {
+    match code {
+        0 => "Clear",
+        1 => "Mostly clear",
+        2 => "Partly cloudy",
+        3 => "Cloudy",
+        45 | 48 => "Fog",
+        51..=57 => "Drizzle",
+        61..=67 => "Rain",
+        71..=77 => "Snow",
+        80..=82 => "Showers",
+        85 | 86 => "Snow showers",
+        95..=99 => "Thunderstorm",
+        _ => "",
+    }
+}
+
+/// A small drawn weather picture: sun, cloud, rain, storm, snow or fog.
+fn weather_icon(g: &mut Gfx, code: i32, cx: f32, cy: f32, s: f32) {
+    let sun = |g: &mut Gfx, x: f32, y: f32, r: f32| {
+        for k in 0..8 {
+            let a = k as f32 * std::f32::consts::TAU / 8.0;
+            g.line(&[(x + a.cos() * r * 1.35, y + a.sin() * r * 1.35), (x + a.cos() * r * 1.75, y + a.sin() * r * 1.75)], r * 0.18, 0xffffd60a);
+        }
+        g.circle(x, y, r, 0xffffd60a);
+    };
+    let cloud = |g: &mut Gfx, x: f32, y: f32, k: f32, c: u32| {
+        g.circle(x - k * 0.22, y, k * 0.22, c);
+        g.circle(x + k * 0.05, y - k * 0.1, k * 0.28, c);
+        g.circle(x + k * 0.28, y + k * 0.02, k * 0.2, c);
+        g.pill(x - k * 0.44, y, k * 0.92, k * 0.22, k * 0.11, c);
+    };
+    match code {
+        0 | 1 => sun(g, cx, cy, s * 0.26),
+        2 => {
+            sun(g, cx - s * 0.14, cy - s * 0.12, s * 0.2);
+            cloud(g, cx + s * 0.06, cy + s * 0.08, s * 0.8, 0xffffffff);
+        }
+        3 | 45 | 48 => {
+            cloud(g, cx, cy - s * 0.04, s * 0.9, 0xffd1d1d6);
+            if code != 3 {
+                for i in 0..2 {
+                    let y = cy + s * 0.26 + i as f32 * s * 0.12;
+                    g.pill(cx - s * 0.36, y, s * 0.72, s * 0.06, s * 0.03, 0x99ffffff);
+                }
+            }
+        }
+        _ => {
+            let storm = code >= 95;
+            let snow = (71..=77).contains(&code) || code == 85 || code == 86;
+            cloud(g, cx, cy - s * 0.14, s * 0.9, if storm { 0xff8e8e93 } else { 0xffd1d1d6 });
+            for i in 0..3 {
+                let x = cx - s * 0.22 + i as f32 * s * 0.22;
+                let y = cy + s * 0.2;
+                if snow {
+                    g.circle(x, y + s * 0.06, s * 0.05, 0xffffffff);
+                } else {
+                    g.line(&[(x + s * 0.04, y), (x - s * 0.04, y + s * 0.18)], s * 0.05, 0xff64d2ff);
+                }
+            }
+            if storm {
+                g.line(&[(cx + s * 0.04, cy + s * 0.08), (cx - s * 0.06, cy + s * 0.26), (cx + s * 0.06, cy + s * 0.26), (cx - s * 0.04, cy + s * 0.44)], s * 0.06, 0xffffd60a);
+            }
+        }
+    }
+}
+
+/// An app option (settings/apps.cfg, else Saran's default), or an account value
+/// (private/accounts.cfg) for the account keys. Empty counts as unset.
+pub fn app_cfg(key: &str) -> Option<String> {
+    use saranpod_ui::conf;
+    if conf::ACCOUNT_KEYS.contains(&key) { conf::account(key) } else { conf::get(conf::APPS, key) }
+}
+
+impl Stock {
+    /// The apps' widgets (Home and the Widgets page). A opens the app.
+    pub fn tile(&self, g: &mut Gfx, key: &str, x: f32, y: f32, w: f32, h: f32) {
+        let pad = 22.0;
+        let head = |g: &mut Gfx, glyph: &str, name: &str, c: u32| {
+            g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, c);
+            g.glyph(glyph, x + pad + 16.0, y + pad + 16.0, 17.0, 0xffffffff);
+            g.text(F::Semi, 20.0, name, x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+        };
+        match key {
+            "weather" => {
+                let wt = &self.weather;
+                match wt.now {
+                    Some((t, _, code, _, _)) => {
+                        let place = g.fit(F::Semi, 20.0, &wt.place, w * 0.5);
+                        g.text(F::Semi, 20.0, &place, x + pad, y + pad + 20.0, 0xffffffff, Align::Left);
+                        g.text(F::Bold, (h * 0.34).min(64.0), &format!("{}°", t.round() as i32), x + pad, y + h * 0.62, 0xffffffff, Align::Left);
+                        let today = wt.days.first().map(|d| format!("H {}°  L {}°", d.2.round() as i32, d.3.round() as i32)).unwrap_or_default();
+                        g.text(F::Med, 18.0, describe(code), x + pad, y + h - 44.0, 0xccffffff, Align::Left);
+                        g.text(F::Med, 18.0, &today, x + pad, y + h - 20.0, 0x99ffffff, Align::Left);
+                        let s = (h * 0.5).min(w * 0.3);
+                        weather_icon(g, code, x + w - pad - s * 0.55, y + h * 0.42, s);
+                    }
+                    None => {
+                        head(g, "sun", "Weather", 0xff0a84ff);
+                        let msg = if wt.loading { "Updating…" } else if wt.error.is_some() { "No connection" } else { "Open to look" };
+                        g.text(F::Med, 19.0, msg, x + pad, y + h - 24.0, 0x99ffffff, Align::Left);
+                    }
+                }
+            }
+            "clockapp" => {
+                let c = &self.clock;
+                let (label, value) = if let Some(e) = c.t_end {
+                    let s = e.saturating_duration_since(Instant::now()).as_secs() + 1;
+                    ("Timer", format!("{:02}:{:02}", s / 60, s % 60))
+                } else if c.sw_start.is_some() || !c.sw_kept.is_zero() {
+                    let t = c.sw_kept + c.sw_start.map(|s| s.elapsed()).unwrap_or_default();
+                    ("Stopwatch", format!("{:02}:{:02}", t.as_secs() / 60, t.as_secs() % 60))
+                } else if c.t_left.is_some() {
+                    let s = c.t_left.unwrap_or_default().as_secs();
+                    ("Paused", format!("{:02}:{:02}", s / 60, s % 60))
+                } else {
+                    ("Timer", format!("{:02}:00", c.t_set / 60))
+                };
+                head(g, "recent", label, 0xffff9f0a);
+                g.text(F::Bold, (h * 0.26).min(w * 0.24), &value, x + w / 2.0, y + h * 0.68, 0xffffffff, Align::Center);
+                let sub = if c.t_end.is_some() || c.sw_start.is_some() { "Running" } else { "Ready" };
+                g.text(F::Med, 18.0, sub, x + w / 2.0, y + h - 20.0, 0x99ffffff, Align::Center);
+            }
+            "notes" => {
+                head(g, "memo", "Notes", 0xffffb300);
+                let rows = if h > 300.0 { 4 } else { 2 };
+                for (i, m) in self.notes.list.iter().take(rows).enumerate() {
+                    let (t, _, _) = note_parts(&m.content);
+                    let ry = y + pad + 66.0 + i as f32 * 52.0;
+                    let tf = g.fit(F::Semi, 20.0, &t, w - 2.0 * pad);
+                    g.text(F::Semi, 20.0, &tf, x + pad, ry, 0xffffffff, Align::Left);
+                    g.text(F::Med, 16.0, &note_date(m.created), x + pad, ry + 22.0, 0x99ffffff, Align::Left);
+                }
+                if self.notes.list.is_empty() {
+                    g.text(F::Med, 18.0, "Open to read", x + pad, y + h - 24.0, 0x99ffffff, Align::Left);
+                }
+            }
+            "panchang" => {
+                // tithi and nakshatra, and the next Rahu Kalam
+                let d = match &self.pan {
+                    Some((_, d)) => d.clone(),
+                    None => {
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                        let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+                        crate::panchang::compute(now, off, self.weather.coords)
+                    }
+                };
+                let s = (h * 0.32).min(56.0);
+                moon_phase(g, x + w - pad - s * 0.6, y + pad + s * 0.6, s * 0.5, d.lit, d.waxing ^ self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false));
+                g.text(F::Semi, 16.0, &d.paksha.to_uppercase(), x + pad, y + pad + 16.0, 0xffffa53d, Align::Left);
+                g.text(F::Bold, 30.0, &d.tithi.0, x + pad, y + pad + 54.0, 0xffffffff, Align::Left);
+                let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), w - 2.0 * pad);
+                g.text(F::Med, 18.0, &nf, x + pad, y + pad + 82.0, 0xccffffff, Align::Left);
+                if let Some(k) = d.kalam.iter().find(|k| k.0 == "Rahu Kalam") {
+                    g.text(F::Semi, 17.0, &format!("Rahu Kalam {} – {}", at(k.1), at(k.2)), x + pad, y + h - 22.0, 0xffff6961, Align::Left);
+                }
+            }
+            "torch" => {
+                head(g, "sun", "Flashlight", 0xff3a3a3c);
+                g.circle(x + w / 2.0, y + h * 0.6, h * 0.18, 0x33ffffff);
+                g.glyph("power", x + w / 2.0, y + h * 0.6, h * 0.16, 0xffffffff);
+            }
+            "calc" => {
+                head(g, "plus", "Calculator", 0xff8e8e93);
+                match &self.calc.last {
+                    Some((e, r)) => {
+                        let ef = g.fit(F::Med, 18.0, &format!("{e} ="), w - 2.0 * pad);
+                        g.text(F::Med, 18.0, &ef, x + w - pad, y + h - 66.0, 0x99ffffff, Align::Right);
+                        let mut size = (h * 0.24).min(48.0);
+                        while size > 20.0 && g.fonts.width(F::Bold, size, r) > w - 2.0 * pad {
+                            size -= 2.0;
+                        }
+                        g.text(F::Bold, size, r, x + w - pad, y + h - 22.0, 0xffffffff, Align::Right);
+                    }
+                    None => {
+                        g.text(F::Bold, (h * 0.28).min(52.0), "0", x + w - pad, y + h - 22.0, 0x66ffffff, Align::Right);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// "4 PM" from "2026-12-17T16:00".
+fn hour12(t: &str) -> String {
+    let h: i32 = t.get(11..13).and_then(|v| v.parse().ok()).unwrap_or(0);
+    if !saranpod_ui::ampm().is_empty() {
+        format!("{} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" })
+    } else {
+        format!("{h:02}")
+    }
+}
+
+/// "5:12 AM" (or "05:12") from "2026-12-17T05:12".
+fn clock_of(t: &str) -> String {
+    let h: i32 = t.get(11..13).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let m = t.get(14..16).unwrap_or("00");
+    if !saranpod_ui::ampm().is_empty() {
+        format!("{}:{m} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" })
+    } else {
+        format!("{h:02}:{m}")
+    }
+}
+
+fn hm(h: i32, m: i32) -> (String, &'static str) {
+    if !saranpod_ui::ampm().is_empty() {
+        (format!("{}:{m:02}", if h % 12 == 0 { 12 } else { h % 12 }), if h < 12 { "AM" } else { "PM" })
+    } else {
+        (format!("{h:02}:{m:02}"), "")
+    }
+}
+
+const ORANGE: u32 = 0xffff9f0a;
+const GREY_TXT: u32 = 0xff8e8e93;
+const HAIR: u32 = 0x33ffffff;
+
+/// A round iPhone-style button with its label; a white ring when the d-pad is on it.
+fn round_button(g: &mut Gfx, cx: f32, cy: f32, r: f32, fill: u32, label: &str, ink: u32, size: f32, focus: bool) {
+    g.circle(cx, cy, r, fill);
+    // the thin inner ring iOS draws on the Clock buttons
+    g.ring(cx, cy, r - 4.0, 2.0, 0xff000000);
+    if focus {
+        g.ring(cx, cy, r + 5.0, 3.0, 0xffffffff);
+    }
+    g.text(F::Med, size, label, cx, cy + size * 0.36, ink, Align::Center);
+}
+
+/// A small analog face (the World Clock rows).
+fn mini_clock(g: &mut Gfx, cx: f32, cy: f32, r: f32, h: i32, m: i32, day: bool) {
+    let (face, hand) = if day { (0xffffffff, 0xff000000) } else { (0xff1c1c1e, 0xffffffff) };
+    g.circle(cx, cy, r, face);
+    for k in 0..12 {
+        let a = k as f32 / 12.0 * std::f32::consts::TAU;
+        let (c, s) = (a.cos(), a.sin());
+        g.line(&[(cx + c * r * 0.78, cy + s * r * 0.78), (cx + c * r * 0.9, cy + s * r * 0.9)], 1.6, if day { 0x99000000 } else { 0x99ffffff });
+    }
+    let am = (m as f32 / 60.0) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+    let ah = ((h % 12) as f32 + m as f32 / 60.0) / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+    g.line(&[(cx, cy), (cx + ah.cos() * r * 0.5, cy + ah.sin() * r * 0.5)], 3.2, hand);
+    g.line(&[(cx, cy), (cx + am.cos() * r * 0.75, cy + am.sin() * r * 0.75)], 2.2, hand);
+    g.circle(cx, cy, 3.0, ORANGE);
+}
+
+impl Stock {
+    // ---------------------------------------------------------------- Clock (iOS look)
+
+    fn draw_clock(&mut self, g: &mut Gfx) {
+        let c = &self.clock;
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        const TITLES: [&str; 3] = ["World Clock", "Stopwatch", "Timer"];
+        const ICONS: [&str; 3] = ["recent", "now", "bolt"];
+        // the tab bar along the bottom, like iOS
+        let tb = h - 150.0;
+        g.rect(0.0, tb, w, 1.0, HAIR);
+        let tw = 180.0;
+        let tx0 = w / 2.0 - tw * 1.5;
+        for i in 0..3 {
+            let on = i == c.tab;
+            let cx = tx0 + tw * (i as f32 + 0.5);
+            let col = if on { ORANGE } else { GREY_TXT };
+            g.glyph(ICONS[i], cx, tb + 28.0, 28.0, col);
+            g.text(F::Semi, 16.0, TABS[i], cx, tb + 66.0, col, Align::Center);
+        }
+        if c.ringing.is_some() {
+            let pulse = c.ringing.map(|t| (t.elapsed().as_secs_f32() * 3.0).sin() * 0.5 + 0.5).unwrap_or(1.0);
+            g.circle(w / 2.0, h * 0.4, 120.0 + pulse * 18.0, 0x33ff9f0a);
+            g.circle(w / 2.0, h * 0.4, 110.0, ORANGE);
+            g.glyph("bolt", w / 2.0, h * 0.4, 90.0, 0xffffffff);
+            g.text(F::Bold, 54.0, "Timer", w / 2.0, h * 0.4 + 190.0, 0xffffffff, Align::Center);
+            g.text(F::Med, 24.0, "Press A to stop", w / 2.0, h * 0.4 + 230.0, GREY_TXT, Align::Center);
+            return;
+        }
+        if let Some(p) = c.picking {
+            g.text(F::Bold, 44.0, "Choose a City", 48.0, 130.0, 0xffffffff, Align::Left);
+            let zones = crate::settings::ZONES;
+            let (cols, rows) = (3usize, 8usize);
+            let first = (p / (cols * rows)) * cols * rows;
+            let cw = (w - 96.0) / cols as f32;
+            for (k, z) in zones.iter().enumerate().skip(first).take(cols * rows) {
+                let i = k - first;
+                let (cx, cy) = (48.0 + (i / rows) as f32 * cw, 160.0 + (i % rows) as f32 * 54.0);
+                if k == p {
+                    g.pill(cx - 8.0, cy, cw - 16.0, 48.0, 12.0, 0xff2c2c2e);
+                }
+                let l = g.fit(F::Med, 23.0, z.1, cw - 40.0);
+                g.text(F::Med, 23.0, &l, cx + 10.0, cy + 32.0, if k == p { ORANGE } else { 0xffffffff }, Align::Left);
+            }
+            return;
+        }
+        g.text(F::Bold, 44.0, TITLES[c.tab], 48.0, 130.0, 0xffffffff, Align::Left);
+        match c.tab {
+            0 => {
+                let local = crate::settings::zone_now();
+                let mut rows = vec![local.clone()];
+                rows.extend(Self::cities());
+                let here = crate::zone_offset(&local).unwrap_or(0);
+                let (lh, lm, _, _) = crate::time_at(Some(here));
+                let (rh, top) = (100.0, 150.0);
+                let fit = ((tb - top) / rh) as usize;
+                let first = c.sel.saturating_sub(fit.saturating_sub(1));
+                for (i, z) in rows.iter().enumerate().skip(first).take(fit) {
+                    let ry = top + (i - first) as f32 * rh;
+                    let off = crate::zone_offset(z).unwrap_or(0);
+                    let (hh, mm, _, _) = crate::time_at(Some(off));
+                    let name = crate::settings::ZONES.iter().find(|q| q.0 == z).map(|q| q.1.to_string()).unwrap_or_else(|| z.rsplit('/').next().unwrap_or(z).replace('_', " "));
+                    if i == c.sel {
+                        g.pill(24.0, ry + 4.0, w - 48.0, rh - 8.0, 22.0, 0xff1c1c1e);
+                    }
+                    let diff = off - here;
+                    let sub = if i == 0 {
+                        "Today, here".to_string()
+                    } else {
+                        let day = (hh * 60 + mm) - (lh * 60 + lm);
+                        let when = if diff > 0 && day < 0 { "Tomorrow" } else if diff < 0 && day > 0 { "Yesterday" } else { "Today" };
+                        let (a, m) = (diff.abs() / 3600, (diff.abs() % 3600) / 60);
+                        let sign = if diff >= 0 { "+" } else { "−" };
+                        if m > 0 { format!("{when}, {sign}{a}:{m:02} HRS") } else { format!("{when}, {sign}{a} HRS") }
+                    };
+                    let daytime = (6..18).contains(&hh);
+                    mini_clock(g, 84.0, ry + rh / 2.0, 30.0, hh, mm, daytime);
+                    g.text(F::Med, 18.0, &sub, 134.0, ry + 40.0, GREY_TXT, Align::Left);
+                    g.text(F::Semi, 32.0, &name, 134.0, ry + 76.0, 0xffffffff, Align::Left);
+                    let (t, ap) = hm(hh, mm);
+                    let apw = if ap.is_empty() { 0.0 } else { g.fonts.width(F::Med, 26.0, ap) + 8.0 };
+                    g.text(F::Med, 64.0, &t, w - 56.0 - apw, ry + 74.0, 0xffffffff, Align::Right);
+                    if !ap.is_empty() {
+                        g.text(F::Med, 26.0, ap, w - 56.0, ry + 74.0, 0xffffffff, Align::Right);
+                    }
+                    if i + 1 < rows.len() && i != c.sel && i + 1 != c.sel {
+                        g.rect(134.0, ry + rh - 1.0, w - 182.0, 1.0, HAIR);
+                    }
+                }
+            }
+            1 => {
+                let t = c.sw_kept + c.sw_start.map(|s| s.elapsed()).unwrap_or_default();
+                g.text(F::Med, 150.0, &stopwatch(t), w / 2.0, 300.0, 0xffffffff, Align::Center);
+                let running = c.sw_start.is_some();
+                let by = 380.0;
+                let (ll, lf, li) = if running || t.is_zero() { ("Lap", 0xff333333, if t.is_zero() { 0xff8e8e93 } else { 0xffffffff }) } else { ("Reset", 0xff333333, 0xffffffff) };
+                round_button(g, 140.0, by, 52.0, lf, ll, li, 22.0, false);
+                let (rl, rf, ri) = if running { ("Stop", 0xff3a0f0d, 0xffff453a) } else { ("Start", 0xff0b2a12, 0xff30d158) };
+                round_button(g, w - 140.0, by, 52.0, rf, rl, ri, 22.0, false);
+                // laps: each lap's own time; fastest green, slowest red (like iOS)
+                let mut splits: Vec<Duration> = vec![];
+                let mut prev = Duration::ZERO;
+                for l in c.laps.iter().rev() {
+                    splits.push(*l - prev);
+                    prev = *l;
+                }
+                let cur = t - prev;
+                let (fast, slow) = if splits.len() >= 2 { (splits.iter().min().copied(), splits.iter().max().copied()) } else { (None, None) };
+                let mut rows: Vec<(String, Duration, u32)> = vec![];
+                if running || !c.laps.is_empty() {
+                    rows.push((format!("Lap {}", splits.len() + 1), cur, 0xffffffff));
+                }
+                for (n, sp) in splits.iter().enumerate().rev() {
+                    let col = if Some(*sp) == fast { 0xff30d158 } else if Some(*sp) == slow { 0xffff453a } else { 0xffffffff };
+                    rows.push((format!("Lap {}", n + 1), *sp, col));
+                }
+                for (i, (name, d, col)) in rows.iter().take(3).enumerate() {
+                    let ly = 470.0 + i as f32 * 54.0;
+                    g.rect(220.0, ly - 36.0, w - 440.0, 1.0, HAIR);
+                    g.text(F::Med, 24.0, name, 230.0, ly, *col, Align::Left);
+                    g.text(F::Med, 24.0, &stopwatch(*d), w - 230.0, ly, *col, Align::Right);
+                }
+            }
+            _ => {
+                let left = match (c.t_end, c.t_left) {
+                    (Some(e), _) => e.saturating_duration_since(Instant::now()),
+                    (None, Some(l)) => l,
+                    _ => Duration::from_secs(c.t_set),
+                };
+                let set = c.t_end.is_none() && c.t_left.is_none();
+                let (cx, cy, r) = (w / 2.0, 340.0, 170.0);
+                g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 12.0, 0xff2c2c2e);
+                if !set {
+                    let f = (left.as_secs_f32() / c.t_set.max(1) as f32).clamp(0.0, 1.0);
+                    let a0 = -std::f32::consts::FRAC_PI_2;
+                    g.arc(cx, cy, r, a0, a0 + std::f32::consts::TAU * f, 12.0, ORANGE);
+                }
+                let s = left.as_secs() + if left.subsec_millis() > 0 && c.t_end.is_some() { 1 } else { 0 };
+                let txt = if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{:02}:{:02}", s / 60, s % 60) };
+                g.text(F::Med, 96.0, &txt, cx, cy + 32.0, 0xffffffff, Align::Center);
+                if set {
+                    g.glyph("up", cx, cy - 92.0, 30.0, GREY_TXT);
+                    g.glyph("down", cx, cy + 96.0, 30.0, GREY_TXT);
+                } else if let Some(e) = c.t_end {
+                    // when it will ring, in local time
+                    let end = std::time::SystemTime::now() + e.saturating_duration_since(Instant::now());
+                    let secs = end.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                    let here = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+                    let lt = (secs + here).rem_euclid(86400);
+                    let (t, ap) = hm((lt / 3600) as i32, (lt / 60 % 60) as i32);
+                    g.text(F::Med, 24.0, &format!("Ends {t} {ap}").trim().to_string(), cx, cy + 80.0, GREY_TXT, Align::Center);
+                }
+                let by = cy;
+                round_button(g, 120.0, by, 52.0, 0xff333333, "Cancel", if set { 0xff8e8e93 } else { 0xffffffff }, 20.0, false);
+                let (rl, rf, ri) = if c.t_end.is_some() { ("Pause", 0xff3a2600, ORANGE) } else if c.t_left.is_some() { ("Resume", 0xff0b2a12, 0xff30d158) } else { ("Start", 0xff0b2a12, 0xff30d158) };
+                round_button(g, w - 120.0, by, 52.0, rf, rl, ri, 20.0, false);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Calculator (iOS look)
+
+    fn draw_calc(&mut self, g: &mut Gfx) {
+        let c = &self.calc;
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        // keypad on the right, round keys
+        let (cols, rows) = (4.0f32, 5.0f32);
+        let kx0 = w - 48.0 - cols * 112.0;
+        let ky0 = 116.0;
+        let pitch_y = (h - 70.0 - ky0) / rows;
+        let r = (pitch_y / 2.0 - 6.0).min(50.0);
+        for (i, k) in Self::KEYS.iter().enumerate() {
+            let (cx, cy) = (kx0 + (i % 4) as f32 * 112.0 + 56.0, ky0 + (i / 4) as f32 * pitch_y + pitch_y / 2.0);
+            let op = i % 4 == 3 || *k == "=";
+            let func = i < 3;
+            let focus = i == c.key;
+            let (fill, ink) = if op {
+                if focus { (0xffffffff, ORANGE) } else { (ORANGE, 0xffffffff) }
+            } else if func {
+                (if focus { 0xffd4d4d2 } else { 0xffa5a5a5 }, 0xff000000)
+            } else {
+                (if focus { 0xff737373 } else { 0xff333333 }, 0xffffffff)
+            };
+            g.circle(cx, cy, r, fill);
+            if focus {
+                g.ring(cx, cy, r + 5.0, 3.0, 0xccffffff);
+            }
+            let label = if *k == "C" && c.expr.is_empty() && c.result.is_none() { "AC" } else { k };
+            let size = if label.len() > 2 { 26.0 } else { 38.0 };
+            g.text(F::Med, size, label, cx, cy + size * 0.36, ink, Align::Center);
+        }
+        // the display on the left: the answer big, the sum above it, and the tape
+        let dx1 = kx0 - 36.0;
+        let dw = dx1 - 48.0;
+        let big = c.result.clone().unwrap_or_else(|| if c.expr.is_empty() { "0".into() } else { c.expr.clone() });
+        let mut size = 110.0;
+        while size > 36.0 && g.fonts.width(F::Med, size, &big) > dw {
+            size -= 4.0;
+        }
+        let shown = g.fit(F::Med, size, &big, dw);
+        if c.result.is_some() {
+            let e = g.fit(F::Med, 30.0, &format!("{} =", c.expr), dw);
+            g.text(F::Med, 30.0, &e, dx1, 196.0, GREY_TXT, Align::Right);
+        }
+        g.text(F::Med, size, &shown, dx1, 300.0, 0xffffffff, Align::Right);
+        if !c.hist.is_empty() {
+            g.text(F::Semi, 16.0, "HISTORY", 48.0, 382.0, GREY_TXT, Align::Left);
+            g.rect(48.0, 394.0, dw, 1.0, HAIR);
+            for (i, (e, r)) in c.hist.iter().take(5).enumerate() {
+                let y = 432.0 + i as f32 * 56.0;
+                let ef = g.fit(F::Med, 20.0, e, dw * 0.55);
+                g.text(F::Med, 20.0, &ef, 48.0, y, GREY_TXT, Align::Left);
+                let rf = g.fit(F::Semi, 26.0, r, dw * 0.45);
+                g.text(F::Semi, 26.0, &rf, dx1, y, 0xffffffff, Align::Right);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Weather (iOS look)
+
+    fn draw_weather(&mut self, g: &mut Gfx) {
+        let wt = &self.weather;
+        let (w, h) = (W as f32, H as f32);
+        let code = wt.now.map(|n| n.2).unwrap_or(2);
+        // the sky: colour by the weather and the time of day
+        let (top, bottom) = if !wt.day {
+            (0xff0b1026, 0xff2b3a67)
+        } else {
+            match code {
+                0 | 1 => (0xff1f6fc5, 0xff6fb1e6),
+                2 => (0xff3a78b8, 0xff8bb4d8),
+                3 | 45 | 48 => (0xff4f5d6e, 0xff8a98a8),
+                95..=99 => (0xff23262f, 0xff4a4e63),
+                _ => (0xff364354, 0xff667589),
+            }
+        };
+        g.vgradient(0.0, 0.0, w, h, top, bottom);
+        let Some((t, feels, code, hum, wind)) = wt.now else {
+            let msg = if wt.loading { "Updating…" } else if let Some(e) = &wt.error { e.as_str() } else { "Press A to look" };
+            g.text(F::Semi, 30.0, msg, w / 2.0, h / 2.0, 0xffffffff, Align::Center);
+            return;
+        };
+        // the big hero on the left
+        let lx = 230.0;
+        g.text(F::Semi, 40.0, &wt.place, lx, 160.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, 0xffffffff, Align::Center);
+        g.text(F::Semi, 26.0, describe(code), lx, 336.0, 0xe6ffffff, Align::Center);
+        if let Some(d) = wt.days.first() {
+            g.text(F::Semi, 24.0, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, 0xffffffff, Align::Center);
+        }
+        // detail tiles under it (2 × 2)
+        let tiles = [
+            ("FEELS LIKE", format!("{}°", feels.round() as i32)),
+            ("HUMIDITY", format!("{hum}%")),
+            ("WIND", format!("{} km/h", wind.round() as i32)),
+            (if wt.day { "SUNSET" } else { "SUNRISE" }, if wt.day { wt.sun.1.clone() } else { wt.sun.0.clone() }),
+        ];
+        let (tx0, ty0, tw, th) = (40.0, 410.0, 184.0, 118.0);
+        for (i, (k, v)) in tiles.iter().enumerate() {
+            let (x, y) = (tx0 + (i % 2) as f32 * (tw + 14.0), ty0 + (i / 2) as f32 * (th + 14.0));
+            g.pill(x, y, tw, th, 22.0, 0x2bffffff);
+            g.text(F::Semi, 15.0, k, x + 18.0, y + 32.0, 0x99ffffff, Align::Left);
+            let vf = g.fit(F::Semi, 32.0, v, tw - 36.0);
+            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 84.0, 0xffffffff, Align::Left);
+        }
+        // right column: hourly card, then the week
+        let (cx0, cw) = (462.0, w - 462.0 - 40.0);
+        g.pill(cx0, 76.0, cw, 170.0, 24.0, 0x2bffffff);
+        let line = if wt.uv >= 6.0 { format!("UV index high today ({:.0}). Rain chance {}%.", wt.uv, wt.days.first().map(|d| d.4).unwrap_or(0)) } else { format!("{} now. Rain chance today {}%.", describe(code), wt.days.first().map(|d| d.4).unwrap_or(0)) };
+        let lf = g.fit(F::Med, 17.0, &line, cw - 40.0);
+        g.text(F::Med, 17.0, &lf, cx0 + 20.0, 106.0, 0xe6ffffff, Align::Left);
+        g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, 0x33ffffff);
+        let n = wt.hours.len().min(7);
+        for (i, (lab, hc, ht, _)) in wt.hours.iter().take(n).enumerate() {
+            let x = cx0 + 20.0 + (cw - 40.0) / n as f32 * (i as f32 + 0.5);
+            g.text(F::Semi, 17.0, lab, x, 150.0, 0xffffffff, Align::Center);
+            weather_icon(g, *hc, x, 182.0, 40.0);
+            g.text(F::Semi, 21.0, &format!("{}°", ht.round() as i32), x, 230.0, 0xffffffff, Align::Center);
+        }
+        // the week with temperature bars spanning the week's lowest to highest
+        let (wy, wh) = (260.0, h - 70.0 - 260.0);
+        g.pill(cx0, wy, cw, wh, 24.0, 0x2bffffff);
+        g.text(F::Semi, 15.0, "7-DAY FORECAST", cx0 + 20.0, wy + 30.0, 0x99ffffff, Align::Left);
+        g.rect(cx0 + 20.0, wy + 42.0, cw - 40.0, 1.0, 0x33ffffff);
+        let lo = wt.days.iter().map(|d| d.3).fold(f32::MAX, f32::min);
+        let hi = wt.days.iter().map(|d| d.2).fold(f32::MIN, f32::max);
+        let span = (hi - lo).max(1.0);
+        let rows = wt.days.len().min(7);
+        let rh = (wh - 50.0) / rows.max(1) as f32;
+        let (bx, bw) = (cx0 + 270.0, cw - 270.0 - 90.0);
+        for (i, (day, dc, dhi, dlo, rain)) in wt.days.iter().take(rows).enumerate() {
+            let y = wy + 50.0 + i as f32 * rh + rh / 2.0;
+            g.text(F::Semi, 22.0, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, 0xffffffff, Align::Left);
+            weather_icon(g, *dc, cx0 + 128.0, y, 34.0);
+            if *rain >= 20 {
+                g.text(F::Semi, 17.0, &format!("{rain}%"), cx0 + 156.0, y + 7.0, 0xff9fe0ff, Align::Left);
+            }
+            g.text(F::Semi, 21.0, &format!("{}°", dlo.round() as i32), bx - 14.0, y + 8.0, 0x99ffffff, Align::Right);
+            g.pill(bx, y - 3.0, bw, 6.0, 3.0, 0x33000000);
+            let (a, b) = ((dlo - lo) / span, (dhi - lo) / span);
+            g.hgradient(bx + bw * a, y - 3.0, (bw * (b - a)).max(6.0), 6.0, 0xff5ac8fa, 0xffff9f0a);
+            if i == 0 {
+                let tx = bx + bw * ((t - lo) / span).clamp(0.0, 1.0);
+                g.circle(tx, y, 6.0, 0xffffffff);
+            }
+            g.text(F::Semi, 21.0, &format!("{}°", dhi.round() as i32), bx + bw + 14.0, y + 8.0, 0xffffffff, Align::Left);
+        }
+        if wt.loading {
+            g.text(F::Med, 16.0, "Updating…", w / 2.0, h - 54.0, 0xccffffff, Align::Center);
+        }
+    }
+}
+
+// ==================================================================== Notes, Panchang, Flashlight
+
+pub enum NotesMsg {
+    List(Result<Vec<crate::apps::Memo>, String>),
+    Posted(bool),
+}
+
+#[derive(Default)]
+pub struct Notes {
+    pub list: Vec<crate::apps::Memo>,
+    sel: usize,
+    view: Option<usize>, // reading a note: lines scrolled
+    kb: Option<saranpod_ui::keyboard::Keyboard>,
+    loading: bool,
+    error: Option<String>,
+    when: Option<Instant>,
+    status: Option<(String, Instant)>,
+}
+
+/// Flashlight colours: (name, screen colour, light colour).
+const TORCH: [(&str, u32, &str); 3] = [("White", 0xffffffff, "FFFFFF"), ("Warm", 0xffffd29a, "FF9A40"), ("Night red", 0xffff2a14, "FF0000")];
+
+#[derive(Default)]
+pub struct Torch {
+    level: i32, // 1..10
+    color: usize,
+    pub leds: bool,
+    saved: Option<i32>, // the screen brightness before it opened
+    since: Option<Instant>,
+}
+
+impl Torch {
+    fn on(&mut self) {
+        if self.saved.is_none() {
+            self.saved = Some(saranpod_hw::load().brightness);
+        }
+        self.since = Some(Instant::now());
+        self.apply();
+    }
+    fn apply(&self) {
+        let lv = self.level;
+        saranpod_hw::update(|s| s.brightness = lv.clamp(1, saranpod_hw::BRIGHTNESS_MAX));
+        leds(if self.leds { Some((TORCH[self.color].2, (lv * 6) as u32)) } else { None });
+    }
+    fn off(&mut self) {
+        if let Some(b) = self.saved.take() {
+            saranpod_hw::update(|s| s.brightness = b);
+        }
+        leds(None);
+    }
+}
+
+/// The Brick's lights: all on in one colour at a strength (0..60), or all off. The Brick has
+/// 14 (the top bar's 8, F1/F2, and 4 on the shoulders): a whole frame lights every one
+/// (the way LED'oh! does it), where the effect channels reach only some.
+fn leds(on: Option<(&str, u32)>) {
+    let on = on.map(|(h, s)| (h.to_string(), s));
+    std::thread::spawn(move || {
+        let l = "/sys/class/led_anim";
+        let put = |k: &str, v: &str| {
+            let _ = std::fs::write(format!("{l}/{k}"), v);
+        };
+        for k in ["l", "r", "m", "lr", "f1", "f2"] {
+            put(&format!("effect_{k}"), "0");
+        }
+        match on {
+            Some((hex, scale)) => {
+                let sc = scale.min(60).to_string();
+                for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                    put(k, &sc);
+                }
+                put("effect_enable", "0");
+                put("frame_hex", &format!("{} ", vec![hex.as_str(); 14].join(" ")));
+                std::thread::sleep(Duration::from_millis(120));
+                put("effect_enable", "1");
+                put("effect_enable", "0");
+            }
+            None => {
+                put("effect_enable", "0");
+                put("frame_hex", &format!("{} ", vec!["000000"; 14].join(" ")));
+                std::thread::sleep(Duration::from_millis(120));
+                put("effect_enable", "1");
+                put("effect_enable", "0");
+                for k in ["max_scale", "max_scale_lr", "max_scale_f1f2"] {
+                    put(k, "0");
+                }
+            }
+        }
+    });
+}
+
+/// A note's title (first line, tags and markdown marks taken off) and its tags.
+fn note_parts(text: &str) -> (String, String, Vec<String>) {
+    let tags: Vec<String> = text.split_whitespace().filter(|w| w.starts_with('#') && w.len() > 1 && !w[1..].starts_with('#')).map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '-').to_string()).take(3).collect();
+    let clean = |l: &str| l.split_whitespace().filter(|w| !(w.starts_with('#') && w.len() > 1)).collect::<Vec<_>>().join(" ").trim_start_matches(['#', '*', '-', ' ']).to_string();
+    let mut lines = text.lines().map(clean).filter(|l| !l.trim().is_empty());
+    let title = lines.next().unwrap_or_else(|| "New Note".into());
+    let rest = lines.collect::<Vec<_>>().join(" ");
+    (title, rest, tags)
+}
+
+/// "3:40 PM", "Yesterday", "Monday", "12 Dec" — like Notes' list.
+fn note_date(unix: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (d0, d1) = ((now + off).div_euclid(86400), (unix + off).div_euclid(86400));
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let tt = (unix + off) as libc::time_t;
+    unsafe { libc::gmtime_r(&tt, &mut tm) };
+    match d0 - d1 {
+        0 => {
+            let (t, ap) = hm(tm.tm_hour, tm.tm_min);
+            format!("{t} {ap}").trim().to_string()
+        }
+        1 => "Yesterday".into(),
+        2..=6 => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][tm.tm_wday as usize % 7].into(),
+        _ => format!("{} {}", tm.tm_mday, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][tm.tm_mon as usize % 12]),
+    }
+}
+
+/// A clock time for a unix moment, in local time.
+fn at(unix: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let s = (unix + off).rem_euclid(86400);
+    let (t, ap) = hm((s / 3600) as i32, (s / 60 % 60) as i32);
+    format!("{t} {ap}").trim().to_string()
+}
+
+/// "until 3:57 AM" — with "tomorrow" when it runs past midnight.
+fn until(end: i64) -> String {
+    let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let days = (end + off).div_euclid(86400) - (now + off).div_euclid(86400);
+    match days {
+        0 => format!("until {}", at(end)),
+        1 => format!("until {} tomorrow", at(end)),
+        _ => format!("until {} +{days}d", at(end)),
+    }
+}
+
+/// "in 1 h 20 min" / "in 12 min".
+fn in_time(secs: i64) -> String {
+    let m = (secs + 59) / 60;
+    if m >= 60 { format!("in {} h {} min", m / 60, m % 60) } else { format!("in {m} min") }
+}
+
+const YELLOW: u32 = 0xffffd60a;
+
+impl Stock {
+    // ---------------------------------------------------------------- Notes
+
+    fn fetch_notes(&mut self) {
+        let (Some(url), Some(tok)) = (app_cfg("memos_url"), app_cfg("memos_token")) else {
+            self.notes.error = Some("Add your Memos server in Settings › Accounts".into());
+            return;
+        };
+        self.notes.loading = true;
+        let tx = self.ntx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(NotesMsg::List(crate::apps::memos_list(url.trim_end_matches('/'), &tok)));
+        });
+    }
+
+    fn post_note(&mut self, text: String) {
+        let (Some(url), Some(tok)) = (app_cfg("memos_url"), app_cfg("memos_token")) else { return };
+        self.notes.status = Some(("Saving…".into(), Instant::now()));
+        let tx = self.ntx.clone();
+        std::thread::spawn(move || {
+            let body = serde_json::json!({ "content": text, "visibility": "PRIVATE" });
+            let ok = ureq::post(&format!("{}/api/v1/memos", url.trim_end_matches('/'))).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).send_json(body).is_ok();
+            let _ = tx.send(NotesMsg::Posted(ok));
+        });
+    }
+
+    fn notes_button(&mut self, b: u8) -> bool {
+        use saranpod_ui::keyboard::Kb;
+        if let Some(kb) = self.notes.kb.as_mut() {
+            let r = match b {
+                B_A => kb.press(),
+                B_B => {
+                    kb.backspace();
+                    Kb::Typing
+                }
+                B_X => {
+                    kb.space();
+                    Kb::Typing
+                }
+                B_Y => {
+                    kb.shift();
+                    Kb::Typing
+                }
+                B_L1 => {
+                    kb.left();
+                    Kb::Typing
+                }
+                B_R1 => {
+                    kb.right();
+                    Kb::Typing
+                }
+                B_START => kb.done(),
+                B_MENU => {
+                    self.notes.kb = None;
+                    return false;
+                }
+                _ => Kb::Typing,
+            };
+            if let Kb::Done(t) = r {
+                self.notes.kb = None;
+                if !t.trim().is_empty() {
+                    self.post_note(t);
+                }
+            }
+            return false;
+        }
+        let n = &mut self.notes;
+        if n.view.is_some() {
+            if matches!(b, B_B | B_MENU) {
+                n.view = None;
+            }
+            return false;
+        }
+        match b {
+            B_B | B_MENU => return true,
+            B_A if !n.list.is_empty() => n.view = Some(0),
+            B_X => n.kb = Some(saranpod_ui::keyboard::Keyboard::new("New Note", "", 1000)),
+            B_Y => self.fetch_notes(),
+            _ => {}
+        }
+        false
+    }
+
+    fn notes_hat(&mut self, dx: i32, dy: i32) {
+        let n = &mut self.notes;
+        if let Some(kb) = n.kb.as_mut() {
+            kb.hat(dx, dy);
+            return;
+        }
+        match n.view.as_mut() {
+            Some(v) => *v = (*v as i32 + dy * 3).max(0) as usize,
+            None if !n.list.is_empty() => n.sel = (n.sel as i32 + dy).clamp(0, n.list.len() as i32 - 1) as usize,
+            None => {}
+        }
+    }
+
+    fn draw_notes(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let n = &self.notes;
+        if let Some(scroll) = n.view {
+            let Some(m) = n.list.get(n.sel) else { return };
+            g.text(F::Semi, 24.0, "‹ Notes", 40.0, 120.0, YELLOW, Align::Left);
+            g.text(F::Med, 18.0, &note_date(m.created), w / 2.0, 120.0, GREY_TXT, Align::Center);
+            let (title, _, tags) = note_parts(&m.content);
+            // the body: wrapped, scrolled by lines
+            let body: String = m.content.lines().map(|l| l.split_whitespace().filter(|w| !(w.starts_with('#') && w.len() > 1)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+            let mut lines = vec![];
+            for para in body.split('\n') {
+                let mut v = wd::wrap(g, F::Med, 26.0, para, w - 120.0, 200);
+                if v.is_empty() {
+                    v.push(String::new());
+                }
+                lines.extend(v);
+            }
+            if lines.first().map(|l| l.trim_start_matches(['#', ' ']) == title.as_str()).unwrap_or(false) {
+                lines.remove(0);
+            }
+            let mut y = 200.0 - scroll as f32 * 38.0;
+            if scroll == 0 {
+                let tl = wd::wrap(g, F::Bold, 40.0, &title, w - 120.0, 3);
+                for l in tl {
+                    g.text(F::Bold, 40.0, &l, 60.0, y, 0xffffffff, Align::Left);
+                    y += 50.0;
+                }
+                let mut x = 60.0;
+                for t in &tags {
+                    let tw = g.fonts.width(F::Semi, 17.0, t) + 24.0;
+                    g.pill(x, y - 18.0, tw, 30.0, 15.0, 0x33ffd60a);
+                    g.text(F::Semi, 17.0, t, x + 12.0, y + 3.0, YELLOW, Align::Left);
+                    x += tw + 8.0;
+                }
+                y += if tags.is_empty() { 10.0 } else { 46.0 };
+            } else {
+                y = 160.0;
+            }
+            for l in lines.iter().skip(if scroll == 0 { 0 } else { scroll }) {
+                if y > h - 70.0 {
+                    break;
+                }
+                g.text(F::Med, 26.0, l, 60.0, y, 0xf2ffffff, Align::Left);
+                y += 38.0;
+            }
+            return;
+        }
+        g.text(F::Bold, 52.0, "Notes", 48.0, 140.0, 0xffffffff, Align::Left);
+        let sub = if n.loading && n.list.is_empty() {
+            "Loading…".to_string()
+        } else if let Some(e) = &n.error {
+            e.clone()
+        } else {
+            format!("{} Notes · Memos", n.list.len())
+        };
+        let sub = match &n.status {
+            Some((s, t)) if t.elapsed() < Duration::from_secs(4) => s.clone(),
+            _ => sub,
+        };
+        g.text(F::Med, 20.0, &sub, w - 48.0, 140.0, GREY_TXT, Align::Right);
+        // the list: a rounded card of rows
+        let (x0, y0, cw, rh) = (40.0, 168.0, w - 80.0, 88.0);
+        let fit = ((h - 76.0 - y0) / rh) as usize;
+        let first = n.sel.saturating_sub(fit.saturating_sub(1));
+        let shown = n.list.len().saturating_sub(first).min(fit);
+        if shown > 0 {
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+        }
+        for (i, m) in n.list.iter().enumerate().skip(first).take(fit) {
+            let y = y0 + (i - first) as f32 * rh;
+            if i == n.sel {
+                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+            }
+            let (title, rest, tags) = note_parts(&m.content);
+            let pin = if m.pinned { "• " } else { "" };
+            let tf = g.fit(F::Semi, 25.0, &format!("{pin}{title}"), cw - 60.0);
+            g.text(F::Semi, 25.0, &tf, x0 + 26.0, y + 38.0, 0xffffffff, Align::Left);
+            let date = note_date(m.created);
+            let dw = g.text(F::Semi, 19.0, &date, x0 + 26.0, y + 68.0, 0xccffffff, Align::Left);
+            let mut tx = x0 + 26.0 + dw + 14.0;
+            for t in tags.iter().take(2) {
+                let w2 = g.fonts.width(F::Semi, 15.0, t) + 18.0;
+                g.pill(tx, y + 52.0, w2, 24.0, 12.0, 0x33ffd60a);
+                g.text(F::Semi, 15.0, t, tx + 9.0, y + 69.0, YELLOW, Align::Left);
+                tx += w2 + 6.0;
+            }
+            let pf = g.fit(F::Med, 19.0, if rest.is_empty() { "No additional text" } else { &rest }, x0 + cw - 30.0 - tx);
+            g.text(F::Med, 19.0, &pf, tx + 4.0, y + 68.0, GREY_TXT, Align::Left);
+            if i + 1 < first + shown && i != n.sel && i + 1 != n.sel {
+                g.rect(x0 + 26.0, y + rh - 1.0, cw - 52.0, 1.0, HAIR);
+            }
+        }
+        if n.list.is_empty() && !n.loading && n.error.is_none() {
+            g.text(F::Med, 24.0, "No notes yet · X writes one", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+        }
+    }
+
+    // ---------------------------------------------------------------- Panchang
+
+    /// Today's panchang, worked out at most once a minute.
+    pub fn panchang(&mut self) -> &crate::panchang::Day {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let min = now / 60;
+        let stale = self.pan.as_ref().is_none_or(|(m, d)| *m != min || (d.sun.is_none() && self.weather.coords.is_some()));
+        if stale {
+            let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
+            self.pan = Some((min, crate::panchang::compute(now, off, self.weather.coords)));
+        }
+        &self.pan.as_ref().unwrap().1
+    }
+
+    fn draw_panchang(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        let south = self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false);
+        let place = self.weather.place.clone();
+        let d = self.panchang().clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        g.vgradient(0.0, 0.0, w, h, 0xff120a24, 0xff3a1424);
+        const SAFFRON: u32 = 0xffffa53d;
+        // left: the moon, the tithi, the year and month
+        let (lx, mx, my, r) = (48.0, 230.0, 236.0, 92.0);
+        moon_phase(g, mx, my, r, d.lit, d.waxing ^ south);
+        g.text(F::Semi, 17.0, &format!("{} · {}", d.vara.to_uppercase(), place.to_uppercase()).trim_end_matches(" · ").to_string(), mx, 116.0, 0x99ffffff, Align::Center);
+        g.text(F::Bold, 44.0, &d.tithi.0, mx, my + r + 66.0, 0xffffffff, Align::Center);
+        g.text(F::Semi, 21.0, &d.paksha, mx, my + r + 100.0, SAFFRON, Align::Center);
+        g.text(F::Med, 19.0, &until(d.tithi.1), mx, my + r + 128.0, 0xb3ffffff, Align::Center);
+        g.pill(lx, my + r + 152.0, 364.0, 106.0, 22.0, 0x1fffffff);
+        g.text(F::Semi, 15.0, "SAMVATSARA", lx + 20.0, my + r + 182.0, 0x99ffffff, Align::Left);
+        g.text(F::Semi, 24.0, &d.samvatsara, lx + 20.0, my + r + 220.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 15.0, "MASA", lx + 176.0, my + r + 182.0, 0x99ffffff, Align::Left);
+        let mf = g.fit(F::Semi, 24.0, &d.masa, 180.0);
+        g.text(F::Semi, 24.0, &mf, lx + 176.0, my + r + 220.0, 0xffffffff, Align::Left);
+        // right: the other limbs
+        let (cx0, cw) = (440.0, w - 440.0 - 40.0);
+        g.pill(cx0, 76.0, cw, 196.0, 24.0, 0x1fffffff);
+        let cells = [("NAKSHATRA", &d.nakshatra), ("YOGA", &d.yoga), ("KARANA", &d.karana)];
+        let colw = cw / 3.0;
+        for (i, (k, (name, end))) in cells.iter().enumerate() {
+            let x = cx0 + 22.0 + colw * i as f32;
+            g.text(F::Semi, 15.0, k, x, 110.0, 0x99ffffff, Align::Left);
+            let lines = wd::wrap(g, F::Semi, 24.0, name, colw - 24.0, 2);
+            for (j, l) in lines.iter().enumerate() {
+                g.text(F::Semi, 24.0, l, x, 148.0 + j as f32 * 30.0, 0xffffffff, Align::Left);
+            }
+            let u = until(*end).replace("until ", "till ").replace(" tomorrow", " ›");
+            let uf = g.fit(F::Med, 17.0, &u, colw - 26.0);
+            g.text(F::Med, 17.0, &uf, x, 246.0, 0xb3ffffff, Align::Left);
+        }
+        // the sun's day: an arc from sunrise to sunset with the sun on it
+        let sy = 288.0;
+        g.pill(cx0, sy, cw, 130.0, 24.0, 0x1fffffff);
+        match d.sun {
+            Some((rise, set)) => {
+                let (ax0, ax1, base) = (cx0 + 150.0, cx0 + cw - 150.0, sy + 104.0);
+                let (acx, ar) = ((ax0 + ax1) / 2.0, (ax1 - ax0) / 2.0);
+                g.rect(cx0 + 24.0, base, cw - 48.0, 1.0, 0x33ffffff);
+                let mut pts = vec![];
+                for k in 0..=40 {
+                    let a = std::f32::consts::PI * k as f32 / 40.0;
+                    pts.push((acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4));
+                }
+                g.line(&pts, 2.0, 0x55ffffff);
+                let f = ((now - rise) as f32 / (set - rise).max(1) as f32).clamp(0.0, 1.0);
+                let a = std::f32::consts::PI * f;
+                let (sx, syy) = (acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4);
+                if now > rise && now < set {
+                    g.circle(sx, syy, 16.0, 0x44ffd60a);
+                    g.circle(sx, syy, 10.0, 0xffffd60a);
+                }
+                g.text(F::Semi, 15.0, "SUNRISE", cx0 + 24.0, sy + 34.0, 0x99ffffff, Align::Left);
+                g.text(F::Semi, 26.0, &at(rise), cx0 + 24.0, sy + 72.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 15.0, "SUNSET", cx0 + cw - 24.0, sy + 34.0, 0x99ffffff, Align::Right);
+                g.text(F::Semi, 26.0, &at(set), cx0 + cw - 24.0, sy + 72.0, 0xffffffff, Align::Right);
+            }
+            None => {
+                g.text(F::Med, 20.0, "Sunrise needs your place: open Weather once", cx0 + cw / 2.0, sy + 72.0, 0xb3ffffff, Align::Center);
+            }
+        }
+        // the day's times, with what's on now
+        let ky = sy + 146.0;
+        let rows = d.kalam.len().max(1);
+        let rh = 50.0;
+        g.pill(cx0, ky, cw, 18.0 + rows as f32 * rh, 24.0, 0x1fffffff);
+        for (i, (name, a, b, good)) in d.kalam.iter().enumerate() {
+            let y = ky + 9.0 + i as f32 * rh;
+            let dot = if *good { 0xff30d158 } else { 0xffff453a };
+            g.circle(cx0 + 30.0, y + rh / 2.0, 6.0, dot);
+            g.text(F::Semi, 22.0, name, cx0 + 48.0, y + 33.0, 0xffffffff, Align::Left);
+            g.text(F::Med, 20.0, &format!("{} – {}", at(*a), at(*b)), cx0 + cw * 0.44, y + 33.0, 0xd9ffffff, Align::Left);
+            let (chip, col) = if now >= *a && now < *b {
+                ("Now".to_string(), dot)
+            } else if now < *a {
+                (in_time(*a - now), 0x99ffffff)
+            } else {
+                ("Done".to_string(), 0x55ffffff)
+            };
+            g.text(F::Semi, 18.0, &chip, cx0 + cw - 24.0, y + 32.0, col, Align::Right);
+            if i + 1 < rows {
+                g.rect(cx0 + 48.0, y + rh, cw - 72.0, 1.0, 0x22ffffff);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Flashlight
+
+    fn torch_button(&mut self, b: u8) -> bool {
+        match b {
+            B_B | B_MENU => true,
+            B_A => {
+                self.torch.leds = !self.torch.leds;
+                crate::settings::cfg_set(crate::settings::APPS_CFG, "torch_leds", if self.torch.leds { "1" } else { "0" });
+                self.torch.apply();
+                false
+            }
+            B_X | B_Y | B_SELECT => {
+                self.torch.color = (self.torch.color + 1) % TORCH.len();
+                self.torch.apply();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn draw_torch(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        let t = &self.torch;
+        g.rect(0.0, 0.0, w, h, TORCH[t.color].1);
+        // a quiet label that fades after a few seconds
+        if t.since.is_some_and(|s| s.elapsed() < Duration::from_secs(4)) {
+            let ink = if t.color == 2 { 0x99000000 } else { 0x80000000 };
+            g.text(F::Semi, 26.0, &format!("{} · {}0%{}", TORCH[t.color].0, t.level, if t.leds { " · lights on" } else { "" }), w / 2.0, h / 2.0, ink, Align::Center);
+            g.text(F::Med, 19.0, "Up/down brightness · left/right colour", w / 2.0, h / 2.0 + 36.0, ink, Align::Center);
+        }
+    }
+}
+
+/// The Moon as it looks tonight: lit part from the phase, terminator as an ellipse.
+fn moon_phase(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, right: bool) {
+    g.circle(cx, cy, r + 18.0, 0x14ffe9c2);
+    g.circle(cx, cy, r, 0xff2a2638);
+    let side = if right { 1.0 } else { -1.0 };
+    let k = 1.0 - 2.0 * lit; // 1 = new, -1 = full
+    let mut pts = vec![];
+    for i in 0..=48 {
+        let th = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / 48.0;
+        pts.push((cx + side * r * th.cos(), cy + r * th.sin()));
+    }
+    for i in (0..=48).rev() {
+        let th = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / 48.0;
+        pts.push((cx + side * k * r * th.cos(), cy + r * th.sin()));
+    }
+    g.polygon(&pts, 0xfff3e7c6);
+}
+
+// ==================================================================== Calendar, Battery, Files
+
+const RED: u32 = 0xffff453a;
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+fn local_off() -> i64 {
+    crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0)
+}
+/// Days since 1970-01-01 → (year, month 1-12, day)
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+/// (year, month, day) → days since 1970-01-01
+fn days_of(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+#[derive(Default)]
+pub struct Cal {
+    day: u64,  // the highlighted day (days since 1970); 0 = today
+    pick: bool,
+    cache: Option<(i64, Vec<i32>)>, // month start day → tithi of each day of the grid
+}
+
+impl Stock {
+    fn today() -> i64 {
+        (unix_now() + local_off()).div_euclid(86400)
+    }
+
+    fn cal_day(&mut self) -> i64 {
+        if self.cal.day == 0 {
+            self.cal.day = Self::today() as u64;
+        }
+        self.cal.day as i64
+    }
+
+    fn cal_button(&mut self, b: u8) -> bool {
+        let d = self.cal_day();
+        let (y, m, dd) = civil(d);
+        match b {
+            B_B | B_MENU => return true,
+            B_L1 | B_R1 => {
+                let (ny, nm) = if b == B_R1 { if m == 12 { (y + 1, 1) } else { (y, m + 1) } } else if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+                let last = civil(days_of(if nm == 12 { ny + 1 } else { ny }, if nm == 12 { 1 } else { nm + 1 }, 1) - 1).2;
+                self.cal.day = days_of(ny, nm, dd.min(last)) as u64;
+            }
+            B_X => self.cal.day = Self::today() as u64,
+            _ => {}
+        }
+        false
+    }
+
+    fn draw_calendar(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let sel = self.cal_day();
+        let today = Self::today();
+        let (y, m, _) = civil(sel);
+        let first = days_of(y, m, 1);
+        let start = first - (first + 4).rem_euclid(7); // the Sunday on or before the 1st
+        // the tithi of each day in the grid (worked out once per month)
+        let coords = self.weather.coords;
+        let off = local_off();
+        if self.cal.cache.as_ref().is_none_or(|c| c.0 != start) {
+            let v = (0..42).map(|i| crate::panchang::day_tithi((start + i) * 86400 - off, coords)).collect();
+            self.cal.cache = Some((start, v));
+        }
+        let tithis = self.cal.cache.as_ref().unwrap().1.clone();
+        g.text(F::Bold, 44.0, MONTHS[(m - 1) as usize], 40.0, 130.0, 0xffffffff, Align::Left);
+        let mw = g.fonts.width(F::Bold, 44.0, MONTHS[(m - 1) as usize]);
+        g.text(F::Bold, 44.0, &y.to_string(), 52.0 + mw, 130.0, RED, Align::Left);
+        let (gx, gy, cw, ch) = (32.0, 186.0, 88.0, 78.0);
+        for (i, dn) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
+            g.text(F::Semi, 17.0, dn, gx + cw * (i as f32 + 0.5), gy - 14.0, GREY_TXT, Align::Center);
+        }
+        g.rect(gx, gy - 4.0, cw * 7.0, 1.0, HAIR);
+        for i in 0..42i64 {
+            let day = start + i;
+            let (_, dm, dd) = civil(day);
+            let (cx, cy) = (gx + cw * ((i % 7) as f32 + 0.5), gy + ch * (i / 7) as f32 + 30.0);
+            let inmonth = dm == m;
+            if day == sel {
+                g.circle(cx, cy, 24.0, if day == today { RED } else { 0xffffffff });
+            } else if day == today {
+                g.circle(cx, cy, 24.0, 0x33ff453a);
+            }
+            let ink = if day == sel { if day == today { 0xffffffff } else { 0xff000000 } } else if day == today { RED } else if inmonth { 0xffffffff } else { 0x55ffffff };
+            g.text(F::Semi, 24.0, &dd.to_string(), cx, cy + 9.0, ink, Align::Center);
+            let t = tithis[i as usize];
+            // Ekadashi, Purnima and Amavasya marked under the date
+            let (mark, col) = match t {
+                10 | 25 => ("Ekadashi", 0xffffa53d),
+                14 => ("Purnima", 0xfff3e7c6),
+                29 => ("Amavasya", 0xff8e8ec8),
+                _ => ("", 0),
+            };
+            if !mark.is_empty() && inmonth {
+                g.circle(cx, cy + 34.0, 3.5, col);
+            }
+        }
+        // the day panel on the right
+        let (px, pw) = (668.0, w - 668.0 - 32.0);
+        g.pill(px, 96.0, pw, h - 96.0 - 70.0, 26.0, 0xff1c1c1e);
+        let (yy, mm, dd) = civil(sel);
+        let wd = ((sel + 4).rem_euclid(7)) as usize;
+        let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
+        g.text(F::Semi, 18.0, &wname.to_uppercase(), px + 24.0, 138.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
+        g.text(F::Bold, 40.0, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 184.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 18.0, &yy.to_string(), px + 24.0, 212.0, GREY_TXT, Align::Left);
+        // that day's panchang at sunrise
+        let d = crate::panchang::compute(sel * 86400 - off + 6 * 3600, off, coords);
+        let rows: [(&str, String); 4] = [
+            ("Tithi", format!("{} · {}", d.tithi.0, d.paksha.replace(" Paksha", ""))),
+            ("Nakshatra", d.nakshatra.0.clone()),
+            ("Masa", d.masa.clone()),
+            ("Rahu Kalam", d.kalam.iter().find(|k| k.0 == "Rahu Kalam").map(|k| format!("{} – {}", at(k.1), at(k.2))).unwrap_or_else(|| "—".into())),
+        ];
+        for (i, (k, v)) in rows.iter().enumerate() {
+            let ry = 262.0 + i as f32 * 76.0;
+            g.rect(px + 24.0, ry - 30.0, pw - 48.0, 1.0, HAIR);
+            g.text(F::Semi, 15.0, &k.to_uppercase(), px + 24.0, ry, GREY_TXT, Align::Left);
+            let vf = g.fit(F::Semi, 23.0, v, pw - 48.0);
+            g.text(F::Semi, 23.0, &vf, px + 24.0, ry + 30.0, 0xffffffff, Align::Left);
+        }
+        let t = tithis[(sel - start).clamp(0, 41) as usize];
+        let note = match t {
+            10 | 25 => "Ekadashi fast",
+            14 => "Purnima · full moon",
+            29 => "Amavasya · new moon",
+            _ => "",
+        };
+        if !note.is_empty() {
+            g.pill(px + 24.0, h - 140.0, pw - 48.0, 44.0, 22.0, 0x26ffa53d);
+            g.text(F::Semi, 19.0, note, px + pw / 2.0, h - 111.0, 0xffffa53d, Align::Center);
+        }
+    }
+
+    // ---------------------------------------------------------------- Battery
+
+    fn draw_battery(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).unwrap_or_default().trim().to_string();
+        let pct: i32 = rd("capacity").parse().unwrap_or(0);
+        let chg = std::fs::read_to_string("/sys/class/power_supply/axp2202-usb/online").map(|s| s.trim() == "1").unwrap_or(false);
+        let temp = rd("temp").parse::<f32>().map(|t| t / 10.0).ok();
+        let volt = rd("voltage_now").parse::<f32>().map(|v| v / 1e6).ok();
+        let health = rd("health");
+        let now = unix_now();
+        let log = std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::BATTERY_LOG)).unwrap_or_default();
+        let pts: Vec<(i64, i32, bool)> = log
+            .lines()
+            .filter_map(|l| {
+                let v: Vec<&str> = l.split(' ').collect();
+                Some((v.first()?.parse().ok()?, v.get(1)?.parse().ok()?, v.get(2) == Some(&"1")))
+            })
+            .filter(|p: &(i64, i32, bool)| p.0 > now - 86400)
+            .collect();
+        // the colour of the moment: green, amber under 30, red under 15 (charging: green)
+        let col = if chg { 0xff30d158 } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { 0xff30d158 };
+        g.vgradient(0.0, 0.0, w, h, 0xff05120a, 0xff000000);
+        // the ring: level all the way round, a glow behind it
+        let (rx, ry, rr) = (220.0, 330.0, 150.0);
+        g.circle(rx, ry, rr + 30.0, (col & 0x00ffffff) | 0x14000000);
+        g.arc(rx, ry, rr, 0.0, std::f32::consts::TAU, 26.0, 0xff1f1f22);
+        let a0 = -std::f32::consts::FRAC_PI_2;
+        g.arc(rx, ry, rr, a0, a0 + std::f32::consts::TAU * pct.clamp(1, 100) as f32 / 100.0, 26.0, col);
+        g.text(F::Bold, 92.0, &pct.to_string(), rx - 14.0, ry + 30.0, 0xffffffff, Align::Center);
+        let nw = g.fonts.width(F::Bold, 92.0, &pct.to_string());
+        g.text(F::Semi, 34.0, "%", rx - 14.0 + nw / 2.0 + 4.0, ry + 30.0, 0x99ffffff, Align::Left);
+        if chg {
+            g.glyph("bolt", rx, ry - 72.0, 34.0, col);
+        }
+        // how long: from the last few hours of the log
+        let recent: Vec<&(i64, i32, bool)> = pts.iter().filter(|p| p.0 > now - 3 * 3600 && p.2 == chg).collect();
+        let est = match (recent.first(), recent.last()) {
+            (Some(a), Some(b)) if b.0 - a.0 >= 1800 => {
+                let rate = (b.1 - a.1) as f32 / (b.0 - a.0) as f32; // % per second
+                if chg && rate > 0.0 {
+                    Some(format!("Full in about {}", dur(((100 - pct) as f32 / rate) as i64)))
+                } else if !chg && rate < 0.0 {
+                    Some(format!("About {} left", dur((pct as f32 / -rate) as i64)))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let state = if chg { "Charging" } else { "On battery" };
+        g.text(F::Bold, 30.0, state, rx, ry + rr + 76.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 20.0, est.as_deref().unwrap_or("Learning how you use it…"), rx, ry + rr + 108.0, 0xb3ffffff, Align::Center);
+        // the day: a filled curve, plug-ins marked
+        let (cx, cy, cw2, ch) = (440.0, 86.0, w - 440.0 - 36.0, 300.0);
+        g.pill(cx, cy, cw2, ch, 30.0, 0x0fffffff);
+        g.text(F::Semi, 22.0, "Today's energy", cx + 26.0, cy + 42.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 16.0, "last 24 hours", cx + cw2 - 26.0, cy + 42.0, 0x80ffffff, Align::Right);
+        let (gx0, gy0, gw, gh) = (cx + 26.0, cy + 70.0, cw2 - 52.0, ch - 120.0);
+        let xy = |p: &(i64, i32, bool)| (gx0 + gw * ((p.0 - (now - 86400)) as f32 / 86400.0), gy0 + gh * (1.0 - p.1.clamp(0, 100) as f32 / 100.0));
+        if pts.len() >= 2 {
+            let line: Vec<(f32, f32)> = pts.iter().map(xy).collect();
+            let mut area = line.clone();
+            area.push((line.last().unwrap().0, gy0 + gh));
+            area.push((line[0].0, gy0 + gh));
+            g.polygon(&area, (col & 0x00ffffff) | 0x33000000);
+            g.line(&line, 3.0, col);
+            // a lightning mark where it was plugged in
+            for win in pts.windows(2) {
+                if win[1].2 && !win[0].2 {
+                    let (x, _) = xy(&win[1]);
+                    g.glyph("bolt", x, gy0 + gh + 22.0, 18.0, 0xff30d158);
+                }
+            }
+            let (lx, ly) = *line.last().unwrap();
+            g.circle(lx, ly, 7.0, 0xffffffff);
+        } else {
+            g.text(F::Med, 19.0, "Your day appears here as you use the Brick", gx0 + gw / 2.0, gy0 + gh / 2.0, 0x80ffffff, Align::Center);
+        }
+        g.rect(gx0, gy0 + gh, gw, 1.0, 0x33ffffff);
+        g.text(F::Med, 15.0, "yesterday", gx0, gy0 + gh + 46.0, 0x66ffffff, Align::Left);
+        g.text(F::Med, 15.0, "now", gx0 + gw, gy0 + gh + 46.0, 0x66ffffff, Align::Right);
+        // recent moments: plugged in / unplugged
+        let mut evs: Vec<String> = vec![];
+        for win in pts.windows(2).rev() {
+            if win[1].2 != win[0].2 {
+                evs.push(if win[1].2 { format!("Plugged in at {} · {}%", at(win[1].0), win[1].1) } else { format!("Unplugged at {} · {}%", at(win[1].0), win[1].1) });
+            }
+            if evs.len() == 2 {
+                break;
+            }
+        }
+        let ey = cy + ch + 20.0;
+        for (i, e) in evs.iter().enumerate() {
+            g.circle(cx + 14.0, ey + 16.0 + i as f32 * 34.0, 5.0, if e.starts_with("Plugged") { 0xff30d158 } else { 0x99ffffff });
+            g.text(F::Med, 19.0, e, cx + 30.0, ey + 23.0 + i as f32 * 34.0, 0xccffffff, Align::Left);
+        }
+        // health, one strip
+        let hy = h - 168.0;
+        g.pill(cx, hy, cw2, 92.0, 24.0, 0x0fffffff);
+        let cycles = std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::BATTERY_CYCLES)).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("percent=")).and_then(|v| v.trim().parse::<f32>().ok())).map(|p| format!("{:.1}", p / 100.0)).unwrap_or_else(|| "—".into());
+        let cells = [
+            ("Health", if health.is_empty() { "—".to_string() } else { health }),
+            ("Cycles", cycles),
+            ("Temp", temp.map(|t| format!("{t:.0}°C")).unwrap_or_else(|| "—".into())),
+            ("Voltage", volt.map(|v| format!("{v:.2} V")).unwrap_or_else(|| "—".into())),
+        ];
+        let cwid = cw2 / 4.0;
+        for (i, (k, v)) in cells.iter().enumerate() {
+            let x = cx + cwid * (i as f32 + 0.5);
+            g.text(F::Bold, 26.0, v, x, hy + 46.0, 0xffffffff, Align::Center);
+            g.text(F::Med, 15.0, k, x, hy + 72.0, 0x80ffffff, Align::Center);
+            if i > 0 {
+                g.rect(cx + cwid * i as f32, hy + 22.0, 1.0, 48.0, 0x22ffffff);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Files
+
+#[derive(Default)]
+pub struct Files {
+    dir: Option<std::path::PathBuf>, // None = the locations list
+    list: Vec<(String, bool, u64, i64)>, // name, folder, size, modified
+    sel: usize,
+    sort: u8, // 0 name, 1 size, 2 date
+    confirm: Option<Instant>,
+    view: Option<(Vec<String>, usize)>, // a text file open: lines, scroll
+    msg: Option<(String, Instant)>,
+}
+
+const LOCATIONS: [(&str, &str); 2] = [("SD Card", "/mnt/SDCARD"), ("On My Brick", "/mnt/UDISK")];
+
+impl Files {
+    fn load(&mut self) {
+        self.list.clear();
+        let Some(d) = &self.dir else { return };
+        if let Ok(rd) = std::fs::read_dir(d) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let md = e.metadata().ok();
+                let folder = md.as_ref().is_some_and(|m| m.is_dir());
+                let size = md.as_ref().map(|m| m.len()).unwrap_or(0);
+                let mt = md.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+                self.list.push((name, folder, size, mt));
+            }
+        }
+        match self.sort {
+            1 => self.list.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2))),
+            2 => self.list.sort_by(|a, b| b.3.cmp(&a.3)),
+            _ => self.list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase()))),
+        }
+        self.sel = self.sel.min(self.list.len().saturating_sub(1));
+    }
+}
+
+fn human(n: u64) -> String {
+    let f = n as f64;
+    if f >= 1e9 { format!("{:.1} GB", f / 1e9) } else if f >= 1e6 { format!("{:.1} MB", f / 1e6) } else if f >= 1e3 { format!("{:.0} KB", f / 1e3) } else { format!("{n} bytes") }
+}
+
+fn file_kind(name: &str) -> (&'static str, u32) {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "flac" | "mp3" | "m4a" | "ogg" | "wav" | "opus" => ("♪", 0xffff2d55),
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => ("IMG", 0xff30d158),
+        "txt" | "md" | "cfg" | "log" | "ini" | "json" | "sh" | "conf" | "xml" => ("TXT", 0xff8e8e93),
+        "zip" | "7z" | "gz" | "tar" => ("ZIP", 0xffbf5af2),
+        "pdf" | "epub" | "cbz" => ("DOC", 0xffff9f0a),
+        _ if name.contains(".") => ("ROM", 0xff5e5ce6),
+        _ => ("FILE", 0xff636366),
+    }
+}
+
+impl Stock {
+    fn files_hat(&mut self, dy: i32) {
+        let f = &mut self.files;
+        if let Some((_, sc)) = f.view.as_mut() {
+            *sc = (*sc as i32 + dy * 5).max(0) as usize;
+            return;
+        }
+        let n = if f.dir.is_some() { f.list.len() } else { LOCATIONS.len() };
+        if n > 0 {
+            f.sel = (f.sel as i32 + dy).clamp(0, n as i32 - 1) as usize;
+        }
+        f.confirm = None;
+    }
+
+    fn files_button(&mut self, b: u8) -> bool {
+        let f = &mut self.files;
+        if f.view.is_some() {
+            if matches!(b, B_B | B_MENU) {
+                f.view = None;
+            }
+            return false;
+        }
+        match b {
+            B_MENU => return true,
+            B_B => match f.dir.clone() {
+                None => return true,
+                Some(d) => {
+                    let up = d.parent().map(|p| p.to_path_buf());
+                    let at_root = LOCATIONS.iter().any(|l| std::path::Path::new(l.1) == d);
+                    let name = d.file_name().map(|n| n.to_string_lossy().into_owned());
+                    f.dir = if at_root { None } else { up };
+                    f.load();
+                    // land on the folder we came out of
+                    f.sel = match (&f.dir, name) {
+                        (None, _) => LOCATIONS.iter().position(|l| std::path::Path::new(l.1) == d).unwrap_or(0),
+                        (Some(_), Some(n)) => f.list.iter().position(|e| e.0 == n).unwrap_or(0),
+                        _ => 0,
+                    };
+                }
+            },
+            B_A => match f.dir.clone() {
+                None => {
+                    f.dir = Some(LOCATIONS[f.sel.min(1)].1.into());
+                    f.sel = 0;
+                    f.load();
+                }
+                Some(d) => {
+                    if let Some((name, folder, size, _)) = f.list.get(f.sel).cloned() {
+                        let p = d.join(&name);
+                        if folder {
+                            f.dir = Some(p);
+                            f.sel = 0;
+                            f.load();
+                        } else if file_kind(&name).0 == "TXT" && size < 512 * 1024 {
+                            let t = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                            f.view = Some((t.lines().map(|l| l.chars().take(300).collect()).collect(), 0));
+                        } else {
+                            f.msg = Some(("Open it from its app".into(), Instant::now()));
+                        }
+                    }
+                }
+            },
+            B_Y if f.dir.is_some() => {
+                f.sort = (f.sort + 1) % 3;
+                f.load();
+                f.msg = Some((["Sorted by name", "Sorted by size", "Sorted by date"][f.sort as usize].into(), Instant::now()));
+            }
+            B_X if f.dir.is_some() => {
+                // files only, and only on a second press
+                let Some((name, folder, _, _)) = f.list.get(f.sel).cloned() else { return false };
+                if folder {
+                    f.msg = Some(("Folders can't be deleted here".into(), Instant::now()));
+                } else if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                    let p = f.dir.as_ref().unwrap().join(&name);
+                    let ok = std::fs::remove_file(&p).is_ok();
+                    f.confirm = None;
+                    f.msg = Some((if ok { format!("Deleted {name}") } else { "Couldn't delete it".into() }, Instant::now()));
+                    f.load();
+                } else {
+                    f.confirm = Some(Instant::now());
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn draw_files(&mut self, g: &mut Gfx) {
+        let (w, h) = (W as f32, H as f32);
+        g.rect(0.0, 0.0, w, h, 0xff000000);
+        const BLUE: u32 = 0xff0a84ff;
+        let f = &self.files;
+        if let Some((lines, sc)) = &f.view {
+            let name = f.list.get(f.sel).map(|e| e.0.clone()).unwrap_or_default();
+            g.text(F::Semi, 22.0, "‹ Back", 40.0, 120.0, BLUE, Align::Left);
+            let nf = g.fit(F::Semi, 22.0, &name, w * 0.6);
+            g.text(F::Semi, 22.0, &nf, w / 2.0, 120.0, 0xffffffff, Align::Center);
+            for (i, l) in lines.iter().skip(*sc).take(17).enumerate() {
+                let lf = g.fit(F::Med, 20.0, l, w - 100.0);
+                g.text(F::Med, 20.0, &lf, 50.0, 168.0 + i as f32 * 31.0, 0xe6ffffff, Align::Left);
+            }
+            return;
+        }
+        let title = match &f.dir {
+            None => "Browse".to_string(),
+            Some(d) => {
+                let root = LOCATIONS.iter().find(|l| std::path::Path::new(l.1) == d.as_path());
+                root.map(|l| l.0.to_string()).unwrap_or_else(|| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            }
+        };
+        let tf = g.fit(F::Bold, 44.0, &title, w - 300.0);
+        g.text(F::Bold, 44.0, &tf, 40.0, 130.0, 0xffffffff, Align::Left);
+        let sub = match &f.msg {
+            Some((m, t)) if t.elapsed() < Duration::from_secs(3) => m.clone(),
+            _ if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) => "Press X again to delete".into(),
+            _ => f.dir.as_ref().map(|_| format!("{} items", f.list.len())).unwrap_or_default(),
+        };
+        g.text(F::Med, 20.0, &sub, w - 40.0, 130.0, if f.confirm.is_some() { RED } else { GREY_TXT }, Align::Right);
+        let (x0, y0, cw, rh) = (40.0, 160.0, w - 80.0, 76.0);
+        if f.dir.is_none() {
+            g.text(F::Semi, 17.0, "LOCATIONS", x0 + 8.0, y0 + 6.0, GREY_TXT, Align::Left);
+            g.pill(x0, y0 + 20.0, cw, rh * 2.0, 22.0, 0xff1c1c1e);
+            for (i, (name, path)) in LOCATIONS.iter().enumerate() {
+                let y = y0 + 20.0 + i as f32 * rh;
+                if i == f.sel {
+                    g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+                }
+                g.pill(x0 + 22.0, y + 16.0, 44.0, 44.0, 11.0, BLUE);
+                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 38.0, 26.0, 0xffffffff);
+                g.text(F::Semi, 25.0, name, x0 + 84.0, y + 46.0, 0xffffffff, Align::Left);
+                // free space, as a thin bar
+                let st = unsafe {
+                    let c = std::ffi::CString::new(*path).unwrap();
+                    let mut s: libc::statvfs = std::mem::zeroed();
+                    (libc::statvfs(c.as_ptr(), &mut s) == 0).then(|| (s.f_blocks as f64 * s.f_frsize as f64, s.f_bavail as f64 * s.f_frsize as f64))
+                };
+                if let Some((tot, free)) = st.filter(|s| s.0 > 0.0) {
+                    let txt = format!("{:.1} GB free of {:.0} GB", free / 1e9, tot / 1e9);
+                    g.text(F::Med, 19.0, &txt, x0 + cw - 70.0, y + 36.0, GREY_TXT, Align::Right);
+                    let (bx, bw) = (x0 + cw - 330.0, 260.0);
+                    g.pill(bx, y + 48.0, bw, 6.0, 3.0, 0xff3a3a3c);
+                    g.pill(bx, y + 48.0, bw * ((tot - free) / tot) as f32, 6.0, 3.0, BLUE);
+                }
+                g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
+            }
+            return;
+        }
+        let fit = ((h - 76.0 - y0) / rh) as usize;
+        let first = f.sel.saturating_sub(fit.saturating_sub(1));
+        let shown = f.list.len().saturating_sub(first).min(fit);
+        if shown > 0 {
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+        } else {
+            g.text(F::Med, 22.0, "Empty folder", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+        }
+        for (i, (name, folder, size, mt)) in f.list.iter().enumerate().skip(first).take(fit) {
+            let y = y0 + (i - first) as f32 * rh;
+            if i == f.sel {
+                let col = if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { 0x66ff453a } else { 0xff3a3a3c };
+                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, col);
+            }
+            if *folder {
+                g.pill(x0 + 22.0, y + 22.0, 44.0, 34.0, 7.0, 0xff4aa3ff);
+                g.pill(x0 + 22.0, y + 17.0, 20.0, 10.0, 4.0, 0xff4aa3ff);
+            } else {
+                let (lab, col) = file_kind(name);
+                g.pill(x0 + 26.0, y + 14.0, 36.0, 48.0, 7.0, col);
+                g.text(F::Bold, 12.0, lab, x0 + 44.0, y + 46.0, 0xffffffff, Align::Center);
+            }
+            let nf = g.fit(F::Semi, 23.0, name, cw - 360.0);
+            g.text(F::Semi, 23.0, &nf, x0 + 84.0, y + 34.0, 0xffffffff, Align::Left);
+            let meta = format!("{}{}", note_date(*mt), if *folder { String::new() } else { format!(" · {}", human(*size)) });
+            g.text(F::Med, 17.0, &meta, x0 + 84.0, y + 60.0, GREY_TXT, Align::Left);
+            if *folder {
+                g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
+            }
+            if i + 1 < first + shown && i != f.sel && i + 1 != f.sel {
+                g.rect(x0 + 84.0, y + rh - 1.0, cw - 108.0, 1.0, HAIR);
+            }
+        }
+    }
+}
+
+/// "3 h 20 min" / "45 min".
+fn dur(secs: i64) -> String {
+    let m = (secs.max(0) + 59) / 60;
+    if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+}

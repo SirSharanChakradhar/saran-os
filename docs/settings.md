@@ -1,0 +1,147 @@
+# Where Saran keeps things
+
+Everything Saran stores belongs to one of five kinds. Each kind has its own folder,
+so it's clear what a reset, a backup or an update does to it. The code declares every
+file in one place, `hw/src/conf.rs`; this page is the same list in words.
+
+| Kind | Folder | What's in it | Install / update | Reset |
+|---|---|---|---|---|
+| **Defaults** | `/usr/saranpod/defaults/` | Saran's value for every setting. Same for everyone. | Replaced whole | — |
+| **Settings** | `/usr/saranpod/data/settings/` | The choices a person makes in Settings and Control Centre | Never touched | Deleted: everything goes back to the defaults |
+| **Private** | `/usr/saranpod/data/private/` | Accounts, passwords and keys. Owner-only (700/600), never logged, never copied to the card | Never touched | Kept, unless the person signs out |
+| **State** | `/usr/saranpod/data/state/` | What Saran records by itself | Never touched | Kept |
+| **Cache** | `/usr/saranpod/data/cache/` | Things Saran can work out again | Never touched | Safe to delete at any time |
+
+How a setting is read: **the person's value from `settings/`, else Saran's value from
+`defaults/`** (same file name), else a last-resort value in the code. Deleting a file in
+`settings/` puts those settings back to Saran's defaults.
+
+Content that ships with Saran lives in `/mnt/UDISK/saranpod/` (internal memory): the
+fonts, the wallpapers, and the Cuscon icons downloaded on first start. Apps people
+install live on the SD card (`Tools/tg5040`, `Saran/Apps`). Each Saran app keeps its own
+data on the card in `Saran/Data`.
+
+Saran up to 1.0.1 kept settings, accounts and records together in `data/`. `boot.sh` moves
+them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cfg`).
+
+## Settings — `data/settings/` (defaults in `defaults/`)
+
+### `theme.cfg` — Home (Settings › Home Screen, Display, Clock)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `title` | `Saran` | Name on Home's title card |
+| `wallpaper` | `1` | Show the wallpaper |
+| `wp` | *(empty: Saran's)* | Wallpaper file chosen |
+| `follow_theme` | `0` | Take the accent colour from a theme on the SD card |
+| `clock12` | `0` | 12-hour clock |
+| `clocks` | `0` | Show the world clock on Home |
+| `world` | `Asia/Kolkata` | World Clock city |
+| `datefmt` | `0` | Date format (index) |
+| `tiles` | `0` | Home menu as tiles instead of a list |
+| `home` | `battery,calendar` | The two widgets on Home |
+| `pins` | *(empty)* | Apps pinned to the dock |
+| `led` | `0,1` | Left and right light buttons: Recent apps, Now Playing |
+| `autolock` | `2` | Auto-Lock after (index: 2 = 2 minutes) |
+| `standby` | `1` | StandBy while charging |
+| `standby_off` | `1` | Screen off in StandBy after (index) |
+
+### `hw.cfg` — brightness, sound, colour, radios (Settings › Display, Sound; Control Centre)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `brightness` | `5` | 0–10 |
+| `colortemp` | `20` | Warmth, 0–40 (20 = neutral) |
+| `contrast` / `saturation` / `exposure` | `0` | Picture adjustments |
+| `speaker` / `headphones` | `8` / `4` | Volume, 0–20 |
+| `mute_volume` | `0` | Volume while the side switch is on |
+| `cal` | `1,100,92,58` | Screen colour calibration: on, red/green/blue gain % |
+| `wifi` / `bluetooth` | `1` / `1` | Radios on |
+
+If the SD card already holds saved brightness, volumes and colour from another system, those
+are used once, in place of these defaults.
+
+### `apps.cfg` — the built-in apps (Settings › Apps)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `weather_place` | *(empty: from the time zone)* | Weather place by name |
+| `weather` | *(empty)* | Weather place as `lat,lon,name` |
+| `weather_units` | `c` | `c` or `f` |
+| `calc_decimals` | *(empty: as needed)* | Calculator decimal places |
+| `torch_leds` | `1` | Flashlight also lights the LEDs |
+| `clocks` | `Asia/Kolkata,Europe/London,America/New_York` | Clock app's cities |
+| `store_url` | *(empty: Saran's catalogue)* | Saran Store catalogue address |
+| `speed_lan` | *(empty)* | Speed test's home-network server |
+
+### One-value files
+
+| File | Default | Meaning |
+|---|---|---|
+| `look` | `glass` | `glass`, `noir` or `liquid` |
+| `accent` | `red` | Accent colour |
+| `font` | `figtree` | Font family (folder name under fonts) |
+| `textsize` | `1` | Text size scale (0.9, 1, 1.12, 1.25) |
+| `music-app` | `Saran Music` | App that opens for Music |
+| `hidden-apps` | *(none)* | Apps hidden from the App Library, one per line |
+| `bt-icons` | *(none)* | Icon chosen per Bluetooth device, `address=icon` |
+| `ssh-off` | *(absent)* | Present: Saran's SSH server stays off |
+
+### `shape` — glass shape (Settings › Appearance)
+
+`radius=12`, `smooth=15`, `tint=0`, `edge=7`, `bend=20`, `fringe=20`, `shine=20`, `blur=0`
+(steps; Settings shows each one's range).
+
+### `style.cfg` — Now Playing (long-press in Music)
+
+`nowplaying=0` (Classic), `widget=0` (Cover).
+
+### `homemode.cfg` — Home mode (Control Centre)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `on` | `0` | Home mode on |
+| `wifi` | *(empty: Navidrome's home Wi-Fi)* | The home network |
+| `speaker` | `bluetooth` | Speak only through a Bluetooth speaker, or `any` |
+| `quiet` | `22-7` | Quiet hours |
+| `hourly` / `rahu` | `1` / `1` | Say the hour; warn before Rahu Kalam |
+| `todo` | `9,18` | Hours to read the Memos to-dos |
+| `time_voice` / `say_voice` | `te_IN-padmavathi-medium` / `en_US-lessac-medium` | Piper voices |
+
+## Private — `data/private/` (no defaults: each person's own)
+
+| File | Holds |
+|---|---|
+| `accounts.cfg` | `memos_url`, `memos_token`, `bridge`, `bridge_key` (Claude), `tv` (TV address) |
+| `navidrome.cfg` | Navidrome server addresses, user, password, quality, home Wi-Fi (UIPod's format) |
+| `adbkey` | Saran's key for the TV remote |
+| `claude-approvals` | Present: Claude approvals switched on |
+
+## State — `data/state/` (Saran writes these)
+
+| File | Holds |
+|---|---|
+| `battery-log` | Battery level every 10 minutes, last two days |
+| `battery-cycles` | Charge cycles Saran has counted |
+| `recents.cfg` | Recently used apps |
+| `hw-live.cfg` | Side switch, headphones plugged in, sound output |
+| `tz-auto` | The time zone first start set, or `kept` |
+| `homemode-said.txt` | What Home mode has said today |
+
+## Cache — `data/cache/`
+
+| File | Holds |
+|---|---|
+| `place.cfg` | Where the Brick is, from Weather (for Rahu Kalam) |
+
+## Kept by the firmware, not Saran
+
+Wi-Fi networks (`/etc/wifi`), Bluetooth pairings (`/etc/bluetooth`),
+the time zone (`uci` system settings), SSH keys (`/root/.ssh`).
+
+## Other places
+
+- `data/disable`: present = don't start Saran's home screen (safe mode).
+- `/mnt/SDCARD/saranpod-off`: the same, from the laptop with the card out.
+- The uninstaller copies `settings/` and `state/` to `SaranOS/saved-settings` on the card.
+  `private/` is left out, so passwords never land on the card.

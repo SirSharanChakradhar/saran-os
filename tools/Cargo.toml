@@ -1,0 +1,35 @@
+[package]
+name = "saranpod-tools"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Build-time helpers for SaranPod (run on your PC, not the device)"
+
+[[bin]]
+name = "cuscon"
+path = "src/cuscon.rs"
+
+[dependencies]
+image = { workspace = true, features = ["png", "webp"] }
+serde_json = { workspace = true }
+tiny_http = "0.12"
+tiny-skia = { workspace = true }
+fontdue = { workspace = true }
+sha2 = "0.10"
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+[[bin]]
+name = "saranpod-bridge"
+path = "src/bridge.rs"
+
+[[bin]]
+name = "mkstore"
+path = "src/mkstore.rs"
+
+[[bin]]
+name = "mkconsoles"
+path = "src/mkconsoles.rs"
+
+[[bin]]
+name = "mkrelease"
+path = "src/mkrelease.rs"

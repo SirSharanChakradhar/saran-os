@@ -1,0 +1,18 @@
+[package]
+name = "saran-video"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Video playback for Saran apps, on the Brick's own FFmpeg 6.1 (kept out of saran-apps so other apps build without it)"
+
+[dependencies]
+saranpod-ui = { path = "../ui" }
+saran-apps = { path = "../apps" }
+sdl2.workspace = true
+tiny-skia.workspace = true
+serde_json = { workspace = true }
+url = "2"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+
+[build-dependencies]
+cc = "1"

@@ -1,0 +1,15 @@
+#!/bin/sh
+# pkill, for firmware without one: pkill [-SIGNAL] [-f] PATTERN (pgrep finds them, kill signals)
+sig=TERM full=
+while [ $# -gt 1 ]; do
+	case $1 in
+		-f) full=-f ;;
+		-[A-Za-z0-9]*) sig=${1#-} ;;
+		*) break ;;
+	esac
+	shift
+done
+# (never this script itself, whose own command line holds the pattern)
+pids=$(pgrep $full "$1" | grep -vx "$$")
+[ -n "$pids" ] || exit 1
+kill -"$sig" $pids

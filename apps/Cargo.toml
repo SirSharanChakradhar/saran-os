@@ -1,0 +1,12 @@
+[package]
+name = "saran-apps"
+version = "0.1.0"
+edition = "2024"
+description = "Apps for the Saran Store: each is a small binary packed as a Saran app."
+
+[dependencies]
+saranpod-ui = { path = "../ui" }
+tiny-skia.workspace = true
+serde_json.workspace = true
+url = "2"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }

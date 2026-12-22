@@ -1,0 +1,3 @@
+#!/bin/sh
+# bash, for firmware without one: the system shell (ash) runs most scripts written for bash
+exec /bin/sh "$@"
