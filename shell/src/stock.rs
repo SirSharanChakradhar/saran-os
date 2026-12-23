@@ -1429,8 +1429,7 @@ impl Stock {
         self.notes.status = Some(("Saving…".into(), Instant::now()));
         let tx = self.ntx.clone();
         std::thread::spawn(move || {
-            let body = serde_json::json!({ "content": text, "visibility": "PRIVATE" });
-            let ok = ureq::post(&format!("{}/api/v1/memos", url.trim_end_matches('/'))).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).send_json(body).is_ok();
+            let ok = crate::apps::memos_post(&url, &tok, &text).is_ok();
             let _ = tx.send(NotesMsg::Posted(ok));
         });
     }

@@ -186,8 +186,7 @@ impl Apps {
         self.memos.posted = Some("Posting…".into());
         std::thread::spawn(move || {
             let mut m = keep;
-            let body = serde_json::json!({ "content": text, "visibility": "PRIVATE" });
-            let r = ureq::post(&format!("{url}/api/v1/memos")).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).send_json(body);
+            let r = memos_post(&url, &tok, &text);
             m.posted = Some(match r {
                 Ok(_) => "Posted to Memos".into(),
                 Err(e) => format!("Couldn't post: {}", short_err(&e.to_string())),
@@ -922,13 +921,30 @@ fn rel_time(s: i64) -> String {
     }
 }
 
+/// Memos moved its REST API from /api/v1/memos to /api/memos (version 26.10, Oct 2026): try
+/// the new place, and the old one for servers older than that (404 there).
+fn memos_try<T>(url: &str, f: impl Fn(String) -> Result<T, ureq::Error>) -> Result<T, ureq::Error> {
+    let base = url.trim_end_matches('/');
+    match f(format!("{base}/api/memos")) {
+        Err(ureq::Error::Status(404 | 405, _)) => f(format!("{base}/api/v1/memos")),
+        r => r,
+    }
+}
+
+/// Posts a private memo; works with old and new Memos servers.
+pub fn memos_post(url: &str, tok: &str, text: &str) -> Result<(), ureq::Error> {
+    let body = serde_json::json!({ "content": text, "visibility": "PRIVATE" });
+    memos_try(url, |u| ureq::post(&u).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).send_json(body.clone())).map(|_| ())
+}
+
 pub fn memos_list(url: &str, tok: &str) -> Result<Vec<Memo>, String> {
-    let r = ureq::get(&format!("{url}/api/v1/memos?pageSize=20"))
-        .set("Authorization", &format!("Bearer {tok}"))
-        .timeout(Duration::from_secs(10))
-        .call()
-        .map_err(|e| short_err(&e.to_string()))?;
-    let v: serde_json::Value = r.into_json().map_err(|e| e.to_string())?;
+    let get = |u: String| ureq::get(&format!("{u}?pageSize=20")).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(10)).call();
+    let r = memos_try(url, get).map_err(|e| short_err(&e.to_string()))?;
+    // an older server may answer the new address with its web page: then ask the old one
+    let v: serde_json::Value = match r.into_json::<serde_json::Value>() {
+        Ok(v) if v["memos"].is_array() => v,
+        _ => get(format!("{}/api/v1/memos", url.trim_end_matches('/'))).map_err(|e| short_err(&e.to_string()))?.into_json().map_err(|e| e.to_string())?,
+    };
     let list = v["memos"].as_array().cloned().unwrap_or_default();
     Ok(list
         .iter()

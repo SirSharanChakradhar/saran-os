@@ -181,12 +181,18 @@ fn memos() -> Result<Vec<Memo>, String> {
     let (Some(url), Some(tok)) = (conf::account("memos_url"), conf::account("memos_token")) else {
         return Ok(vec![]);
     };
-    let r = ureq::get(&format!("{}/api/v1/memos?pageSize=100", url.trim_end_matches('/')))
-        .set("Authorization", &format!("Bearer {tok}"))
-        .timeout(Duration::from_secs(15))
-        .call()
-        .map_err(|e| e.to_string().chars().take(80).collect::<String>())?;
-    let v: serde_json::Value = r.into_json().map_err(|e| e.to_string())?;
+    // Memos 26.10+ serves /api/memos; older servers /api/v1/memos
+    let get = |path: &str| ureq::get(&format!("{}{path}?pageSize=100", url.trim_end_matches('/'))).set("Authorization", &format!("Bearer {tok}")).timeout(Duration::from_secs(15)).call();
+    let r = match get("/api/memos") {
+        Err(ureq::Error::Status(404 | 405, _)) => get("/api/v1/memos"),
+        r => r,
+    }
+    .map_err(|e| e.to_string().chars().take(80).collect::<String>())?;
+    // an older server may answer the new address with its web page: then ask the old one
+    let v: serde_json::Value = match r.into_json::<serde_json::Value>() {
+        Ok(v) if v["memos"].is_array() => v,
+        _ => get("/api/v1/memos").map_err(|e| e.to_string().chars().take(80).collect::<String>())?.into_json().map_err(|e| e.to_string())?,
+    };
     Ok(v["memos"]
         .as_array()
         .into_iter()
