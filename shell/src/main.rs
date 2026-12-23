@@ -397,6 +397,9 @@ const HIDDEN: [&str; 17] = [
 
 /// Paks whose name is the same as a Saran app: shown under their own name instead.
 pub fn display_name_of(pak: &str) -> String {
+    if let Some(dir) = pak.strip_prefix('%') {
+        return FIRMWARE_SHOWN.iter().find(|f| f.0 == dir).map(|f| f.1.to_string()).unwrap_or_else(|| dir.to_string());
+    }
     if let Some(id) = pak.strip_prefix('@') {
         return store_manifest(id).and_then(|m| m["name"].as_str().map(String::from)).unwrap_or_else(|| id.to_string());
     }
@@ -415,6 +418,20 @@ const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
 /// config.json (label, icontop, launch, description, and Saran's own "saran" section: id,
 /// version, category, developer, exec), launch.sh and icon.png. The stock menu lists them too.
 pub const STORE_APPS: &str = "/mnt/SDCARD/Apps";
+
+/// The firmware's own apps (built into the Brick): the ones worth having in the App Library,
+/// as (folder, shown name, Cuscon icon). Left out on purpose: the SD card formatter (one press
+/// from wiping the card) and the firmware's "Saran OS" entry (it restarts into Saran).
+const FIRMWARE_APPS: &str = "/usr/trimui/apps";
+const FIRMWARE_SHOWN: [(&str, &str, &str); 7] = [
+    ("bookreader", "Reader", "book_reader"),
+    ("musicplayer", "Brick Music", "music_player"),
+    ("photoviewer", "Pictures", "gallery"),
+    ("player", "Video Player", "mx_player"),
+    ("moonlight", "Moonlight", "moonlight"),
+    ("usb_storage", "USB Storage", ""),
+    ("fn_editor", "Fn Keys", "key_mapper"),
+];
 
 /// A Saran app's details: its config.json's "saran" section, with "name" (label) and
 /// "summary" (description) added. None for a folder that isn't a Saran app.
@@ -474,6 +491,13 @@ fn apps() -> Vec<(String, String)> {
             }
         }
     }
+    // the firmware's own apps
+    for (dir, name, _) in FIRMWARE_SHOWN {
+        let launch = format!("{FIRMWARE_APPS}/{dir}/launch.sh");
+        if std::path::Path::new(&launch).exists() {
+            v.push((name.to_string(), launch));
+        }
+    }
     v.sort_by_key(|a| a.0.to_lowercase());
     v
 }
@@ -486,13 +510,13 @@ const CATS: [(&str, &[&str]); 7] = [
     ("Music & Media", &[
         "ClassicPod", "Navidrome", "Plex Music", "UIPod", "Trimpod Classic", "Rockbox", "Mono", "SideB",
         "Audiobookshelf", "Storiies", "Ambience", "Musicdisk", "Media Player", "Kino", "Tuner", "WiliWili",
-        "Gallery", "Screenshots", "Immich Sync", "Kodi",
+        "Gallery", "Screenshots", "Immich Sync", "Kodi", "Brick Music", "Pictures", "Video Player",
     ]),
-    ("Reading", &["SDLReader", "RetroRead", "WeRead", "NextFeed", "RepeatNow"]),
+    ("Reading", &["Reader", "SDLReader", "RetroRead", "WeRead", "NextFeed", "RepeatNow"]),
     ("Create", &["LGPT", "ChooChooTracker", "ThorTracker", "Twill Studio", "Grampus", "BRIXEQ", "EUCLIDTRACK", "Dronage Terminal", "Dronage Zero"]),
     ("Utilities", &[
         "NextCommander", "Speed", "Swap", "MeshClient", "Nimbus", "8bit-Numera", "Paws", "NothingClock", "Fireplace", "BMO",
-        "RaceSlate", "YouTube Subs", "Auto Power Off", "DotClean", "LED'oh!",
+        "RaceSlate", "YouTube Subs", "Auto Power Off", "DotClean", "LED'oh!", "USB Storage", "Fn Keys",
     ]),
     ("Connect", &["Syncthing", "FTP Server", "HTTP Server", "HTTP Filebrowser", "Cloud Backups", "Tailscale", "Pak Store"]),
     ("Developer", &["Developer", "Remote Terminal", "Terminal", "Report", "Screenshot Monitor"]),
@@ -855,6 +879,10 @@ pub fn pak_launch(name: &str) -> Option<String> {
 /// The pak folder name ("Files") from its launch.sh path, for icons: the shown name can differ.
 pub fn pak_name(launch: &str) -> String {
     let dir = std::path::Path::new(launch).parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    // a firmware app: "%<folder>"
+    if std::path::Path::new(launch).parent().and_then(|d| d.parent()) == Some(std::path::Path::new(FIRMWARE_APPS)) {
+        return format!("%{dir}");
+    }
     // a Saran app: "@<id>"
     if std::path::Path::new(launch).parent().and_then(|d| d.parent()) == Some(std::path::Path::new(STORE_APPS)) && store_manifest(&dir).is_some() {
         return format!("@{dir}");
@@ -865,6 +893,13 @@ pub fn pak_name(launch: &str) -> String {
 /// App icon: res/icons/app/<name>.png, then res/app-icons.txt, then an exact Cuscon name,
 /// then the pak's own icon, then a Cuscon word match.
 fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
+    if let Some(dir) = name.strip_prefix('%') {
+        let cus = FIRMWARE_SHOWN.iter().find(|f| f.0 == dir).map(|f| f.2).unwrap_or("");
+        let own = std::fs::read_to_string(format!("{FIRMWARE_APPS}/{dir}/config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["icontop"].as_str().map(String::from));
+        return (if cus.is_empty() { None } else { app.theme.file(&format!("res/cuscon/{cus}.png"), 144) })
+            .or_else(|| own.and_then(|f| app.theme.file(&format!("{FIRMWARE_APPS}/{dir}/{f}"), 144)))
+            .or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
+    }
     if let Some(id) = name.strip_prefix('@') {
         return app.theme.file(&format!("{STORE_APPS}/{id}/icon.png"), 144).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
     }
@@ -1035,12 +1070,13 @@ impl App {
         self.cfg.save();
         // through saranpod-paks: the pak's menus and messages are drawn in Saran's style
         let sh = format!("'{}'", launch_sh.replace('\'', "'\\''"));
-        let store_app = launch_sh.starts_with(STORE_APPS);
+        // Saran's own apps and the firmware's run as they are; .pak apps go through saranpod-paks
+        let store_app = launch_sh.starts_with(STORE_APPS) || launch_sh.starts_with(FIRMWARE_APPS);
         let run = if std::path::Path::new(PAKS).exists() && !store_app { format!("{PAKS} run ") } else { String::new() };
         // a music or video app: first stop music apps left playing in the background
         // (other music apps), or two songs play at once
         let media = CATS[1].1.contains(&display_name_of(&pak_name(launch_sh)).as_str());
-        let stop = if media && !run.is_empty() { format!("{PAKS} stop-background; ") } else { String::new() };
+        let stop = if media && std::path::Path::new(PAKS).exists() { format!("{PAKS} stop-background; ") } else { String::new() };
         let pn = pak_name(launch_sh);
         self.opening = Some(("app", pn.clone(), display_name_of(&pn)));
         self.launch(format!("{stop}{run}{sh}"));

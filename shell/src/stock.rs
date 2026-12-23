@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
 pub const STOCK: [(&str, &str, &str); 10] = [
+    ("storeapp", "Store", "galaxy_store"), // first: the folder's preview shows it
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
     ("weather", "Weather", "weather_google"),
@@ -19,7 +20,6 @@ pub const STOCK: [(&str, &str, &str); 10] = [
     ("calapp", "Calendar", "calendar"),
     ("batteryapp", "Battery", "accubattery"),
     ("files", "Files", "files"),
-    ("storeapp", "Store", "galaxy_store"),
 ];
 
 pub fn is_stock(key: &str) -> bool {
