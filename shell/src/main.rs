@@ -1077,9 +1077,17 @@ impl App {
         // (other music apps), or two songs play at once
         let media = CATS[1].1.contains(&display_name_of(&pak_name(launch_sh)).as_str());
         let stop = if media && std::path::Path::new(PAKS).exists() { format!("{PAKS} stop-background; ") } else { String::new() };
+        // the firmware's music player needs its music server, which the stock home screen
+        // starts and Saran doesn't: start it first, and stop it after (the player's own
+        // launch.sh already tells it to stop playing when it closes; this frees its memory)
+        let (prep, after) = if launch_sh == &format!("{FIRMWARE_APPS}/musicplayer/launch.sh") {
+            ("pidof musicserver >/dev/null || { LD_LIBRARY_PATH=/usr/trimui/lib /usr/trimui/bin/musicserver </dev/null >/dev/null 2>&1 & sleep 1; }; ", "; [ -f /tmp/stay_alive ] || killall musicserver 2>/dev/null")
+        } else {
+            ("", "")
+        };
         let pn = pak_name(launch_sh);
         self.opening = Some(("app", pn.clone(), display_name_of(&pn)));
-        self.launch(format!("{stop}{run}{sh}"));
+        self.launch(format!("{stop}{prep}{run}{sh}{after}"));
     }
 
     fn launch_rom(&mut self, r: &Rom) {

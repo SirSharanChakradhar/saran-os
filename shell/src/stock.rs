@@ -109,9 +109,12 @@ impl Stock {
             self.weather = w;
             redraw = true;
         }
-        // the widget keeps itself fresh: every 30 minutes (5 after a failure)
+        // the widget keeps itself fresh: every 30 minutes (5 after a failure). Until the first
+        // success it tries every 20 s: right after boot Wi-Fi isn't up yet, and the widget would
+        // say "No connection" for 5 minutes
         let stale = self.weather.when.is_none_or(|t| t.elapsed() > Duration::from_secs(1800));
-        if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(300)) {
+        let wait = if self.weather.now.is_none() { 20 } else { 300 };
+        if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(wait)) {
             self.fetch_weather(&Default::default());
         }
         while let Ok(m) = self.nrx.try_recv() {
