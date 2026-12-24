@@ -28,7 +28,7 @@ const MAP: &[(&str, &str)] = &[
     ("ui/recent", "clock"),
     ("ui/collections", "my_game_collection"),
     ("ui/games", "my_games"),
-    ("ui/apps", "galaxy_store"),
+    ("ui/apps", "app_launcher"), // not the Store's bag: that means Store
     ("ui/music", "apple_music"),
     ("ui/settings", "settings"),
     ("ui/restart", "sync"),
