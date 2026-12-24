@@ -713,6 +713,14 @@ fn dock_apps() -> Vec<usize> {
     vec![]
 }
 
+/// A dock entry's name: a Saran app ("app:<key>") by its stock name, a pak by its own.
+fn dock_name(p: &str) -> String {
+    match p.strip_prefix("app:") {
+        Some(k) => stock::STOCK.iter().find(|s| s.0 == k).map(|s| s.1.to_string()).unwrap_or_else(|| k.to_string()),
+        None => display_name_of(&pak_name(p)),
+    }
+}
+
 /// Most apps the dock shows: pins first, then the most recent others.
 const DOCK_MAX: usize = 5;
 
@@ -1191,7 +1199,11 @@ impl App {
 
     fn activate_dock(&mut self) {
         if let Some(launch) = self.dock_sel.checked_sub(self.dock.len()).and_then(|k| self.cfg.dock_list().get(k).cloned()) {
-            self.launch_pak(&launch);
+            // a Saran app ("app:<key>") opens in place; anything else is a pak
+            match launch.strip_prefix("app:") {
+                Some(k) => self.apps.open(k),
+                None => self.launch_pak(&launch),
+            }
             return;
         }
         let Some(&i) = self.dock.get(self.dock_sel) else { return };
@@ -1569,7 +1581,10 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             }
             None => {
                 if let Some(p) = pins.get(k - app.dock.len()) {
-                    draw_app_icon(g, app, "app", &pak_name(p), x, y, isz);
+                    match p.strip_prefix("app:") {
+                        Some(key) => draw_app_icon(g, app, "stock", key, x, y, isz),
+                        None => draw_app_icon(g, app, "app", &pak_name(p), x, y, isz),
+                    }
                 }
             }
         }
@@ -1578,7 +1593,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         if let Some(&(x, y, _, _)) = icons.get(app.dock_sel) {
             let label = match app.dock.get(app.dock_sel) {
                 Some(&i) => DOCK[i].0.to_string(),
-                None => pins.get(app.dock_sel - app.dock.len()).map(|p| display_name_of(&pak_name(p))).unwrap_or_default(),
+                None => pins.get(app.dock_sel - app.dock.len()).map(|p| dock_name(p)).unwrap_or_default(),
             };
             let label = label.as_str();
             let cx = x + isz / 2.0;
@@ -3290,7 +3305,7 @@ fn main() {
                             }
                             B_Y => {
                                 // pin or unpin the highlighted app in the dock
-                                let cmd = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a).cloned()).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:"));
+                                let cmd = lib.open.and_then(|(c, a)| lib.cats[c].1.get(a).cloned()).filter(|(_, c)| !c.starts_with("sys:"));
                                 if let Some((name, cmd)) = cmd {
                                     if let Some(k) = app.cfg.pins.iter().position(|p| *p == cmd) {
                                         app.cfg.pins.remove(k);
