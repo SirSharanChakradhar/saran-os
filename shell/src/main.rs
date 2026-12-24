@@ -1198,6 +1198,12 @@ impl App {
     }
 
     fn activate_dock(&mut self) {
+        // past the dock's apps: the side rail's Settings and Power buttons
+        let n = self.dock.len() + self.cfg.dock_list().len();
+        if has_rail(self) && self.dock_sel >= n {
+            self.act(MENU[if self.dock_sel == n { 4 } else { 5 }].2.clone());
+            return;
+        }
         if let Some(launch) = self.dock_sel.checked_sub(self.dock.len()).and_then(|k| self.cfg.dock_list().get(k).cloned()) {
             // a Saran app ("app:<key>") opens in place; anything else is a pak
             match launch.strip_prefix("app:") {
@@ -1531,6 +1537,10 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     pmark(&mut pt, "menu");
     // the music card: drawn last over a saved copy of the rest, so a tick of the
     // progress bar can redraw just the card (see home_partial)
+    // the side rail first: the card's quick redraw copies whole rows back, the rail's too
+    if has_rail(app) {
+        draw_rail(g, app);
+    }
     match app.pre_music.as_mut() {
         Some(p) => p.data_mut().copy_from_slice(g.px.data()),
         None => app.pre_music = Some(g.px.clone()),
@@ -1538,7 +1548,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     home_music(g, app, mx, my, mw, mh);
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
-    let uw = W as f32 - 32.0 - ux;
+    let uw = home_right(app) - ux;
     let uh = if pinned.is_empty() { mh } else { 320.0 };
     pmark(&mut pt, "music");
     // ---- pinned widgets (chosen on the Widgets page); none pinned = no boxes
@@ -1558,8 +1568,9 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     page_dots(g, 1);
 
     pmark(&mut pt, "pinned");
-    // ---- dock: Music as a round glass button, the other apps in a pill beside it
-    let docked = app.cfg.dock_list();
+    // ---- dock: Music as a round glass button, the other apps in a pill beside it (when
+    // there is no side rail)
+    let docked = if has_rail(app) { vec![] } else { app.cfg.dock_list() };
     let (round, pill, icons) = dock_layout(&app.dock, docked.len());
     if let Some((x, y, w, h)) = round {
         g.glass(x, y, w, h, w / 2.0);
@@ -1602,6 +1613,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, 0xffffffff, Align::Center);
         }
     }
+    rail_tag(g, app);
     pmark(&mut pt, "dock");
     if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && pt.1.len() > 0 {
         log(&format!("home ms:{}", pt.1));
@@ -1614,7 +1626,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
     // ---- music widget: fills the column when no widgets are pinned
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
-    let uw = W as f32 - 32.0 - ux;
+    let uw = home_right(app) - ux;
     let uh = if pinned.is_empty() { mh } else { 320.0 };
     let xl = uh > 400.0;
     let card_focused = app.zone == Zone::Music;
@@ -1781,6 +1793,7 @@ fn draw_home_partial(g: &mut Gfx, app: &mut App) -> bool {
         dst[a..b].copy_from_slice(&src[a..b]);
     }
     home_music(g, app, mx, my, mw, mh);
+    rail_tag(g, app);
     true
 }
 
@@ -1801,7 +1814,98 @@ fn menu_icon(g: &mut Gfx, app: &mut App, icon: &str, glyph: &str, x: f32, y: f32
 /// a 2×2 grid; Control Centre (a pill) and Power (round) in the card below.
 /// Height of Home's two columns: down to the dock, or to the bottom edge when there is none.
 fn home_h(app: &App) -> f32 {
-    if app.cfg.dock_list().is_empty() { H as f32 - 76.0 - 32.0 } else { 536.0 }
+    if has_rail(app) || app.cfg.dock_list().is_empty() { H as f32 - 76.0 - 32.0 } else { 536.0 }
+}
+
+/// The side rail (List style): the dock standing up on the right edge, round Settings and
+/// Power buttons at its foot. Tiles has its own Settings and Power, and no dock.
+const RAIL_W: f32 = 74.0;
+const RAIL_X: f32 = W as f32 - 24.0 - RAIL_W;
+
+fn has_rail(app: &App) -> bool {
+    !app.cfg.tiles
+}
+
+/// Where Home's right-hand column ends: before the rail, or at the edge.
+fn home_right(app: &App) -> f32 {
+    if has_rail(app) { RAIL_X - 20.0 } else { W as f32 - 32.0 }
+}
+
+/// The rail's glass capsule and its targets: the dock's apps, then Settings, then Power
+/// (dock_sel counts through all of them).
+fn rail_layout(app: &App) -> (Rect4, Vec<Rect4>) {
+    let n = app.dock.len() + app.cfg.dock_list().len();
+    let (isz, step, y0) = (48.0f32, 62.0f32, 76.0f32);
+    let cx = RAIL_X + RAIL_W / 2.0;
+    let mut v: Vec<Rect4> = (0..n).map(|k| (cx - isz / 2.0, y0 + 13.0 + k as f32 * step, isz, isz)).collect();
+    let b = 62.0;
+    let bottom = y0 + home_h(app);
+    v.push((cx - b / 2.0, bottom - 2.0 * b - 14.0, b, b));
+    v.push((cx - b / 2.0, bottom - b, b, b));
+    ((RAIL_X, y0, RAIL_W, if n == 0 { 0.0 } else { n as f32 * step + 12.0 }), v)
+}
+
+fn draw_rail(g: &mut Gfx, app: &mut App) {
+    let ((bx, by, bw, bh), items) = rail_layout(app);
+    let n = items.len() - 2;
+    if n > 0 {
+        g.glass(bx, by, bw, bh, bw / 2.0);
+    }
+    let pins = app.cfg.dock_list();
+    for (k, &(x, y, s, _)) in items.iter().enumerate() {
+        let on = app.zone == Zone::Dock && app.dock_sel == k;
+        let name = if k < n {
+            if on {
+                g.circle(x + s / 2.0, y + s / 2.0, s / 2.0 + 6.0, 0x40ffffff);
+            }
+            match app.dock.get(k) {
+                Some(&i) => {
+                    let (t, _, kind, icon) = DOCK[i];
+                    draw_app_icon(g, app, kind, icon, x, y, s);
+                    t.to_string()
+                }
+                None => {
+                    let p = &pins[k - app.dock.len()];
+                    match p.strip_prefix("app:") {
+                        Some(key) => draw_app_icon(g, app, "stock", key, x, y, s),
+                        None => draw_app_icon(g, app, "app", &pak_name(p), x, y, s),
+                    }
+                    dock_name(p)
+                }
+            }
+        } else {
+            let i = if k == n { 4 } else { 5 };
+            if on {
+                g.focus_card(x, y, s, s, s / 2.0);
+            }
+            g.glass(x, y, s, s, s / 2.0);
+            g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 28.0, 0xffffffff);
+            MENU[i].0.to_string()
+        };
+        let _ = name;
+    }
+}
+
+/// The highlighted rail item's name, in a small tag to its left: drawn last, over the cards.
+fn rail_tag(g: &mut Gfx, app: &mut App) {
+    if !has_rail(app) || app.zone != Zone::Dock {
+        return;
+    }
+    let (_, items) = rail_layout(app);
+    let n = items.len() - 2;
+    let Some(&(_, y, s, _)) = items.get(app.dock_sel) else { return };
+    let name = if app.dock_sel < n {
+        match app.dock.get(app.dock_sel) {
+            Some(&i) => DOCK[i].0.to_string(),
+            None => app.cfg.dock_list().get(app.dock_sel - app.dock.len()).map(|p| dock_name(p)).unwrap_or_default(),
+        }
+    } else {
+        MENU[if app.dock_sel == n { 4 } else { 5 }].0.to_string()
+    };
+    let w = g.fonts.width(F::Semi, 20.0, &name) + 30.0;
+    let tx = RAIL_X - 12.0 - w;
+    g.pill(tx, y + s / 2.0 - 19.0, w, 38.0, 19.0, 0xe6202024);
+    g.text(F::Semi, 20.0, &name, tx + w / 2.0, y + s / 2.0 + 7.0, 0xffffffff, Align::Center);
 }
 
 /// Tiles style: height of the tiles card for columns `mh` tall (the actions card is under it).
@@ -2602,7 +2706,7 @@ fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
     let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(app.cfg.tiles, mh).iter().enumerate().map(|(i, &r)| (Zone::Menu, i, r)).collect();
     let (ux, uy) = (mx + mw + 20.0, my);
     let uh = if app.cfg.home.is_empty() { mh } else { 320.0 };
-    let uw = W as f32 - 32.0 - ux;
+    let uw = home_right(app) - ux;
     t.push((Zone::Music, 0, (ux, uy, uw, uh)));
     let pinned: Vec<&String> = app.cfg.home.iter().take(2).collect();
     if !pinned.is_empty() {
@@ -2614,7 +2718,8 @@ fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
             t.push((Zone::Pin, k, (ux + k as f32 * (sw + 20.0), sy, sw, sh)));
         }
     }
-    for (k, r) in dock_layout(&app.dock, app.cfg.dock_list().len()).2.into_iter().enumerate() {
+    let dock = if has_rail(app) { rail_layout(app).1 } else { dock_layout(&app.dock, app.cfg.dock_list().len()).2 };
+    for (k, r) in dock.into_iter().enumerate() {
         t.push((Zone::Dock, k, r));
     }
     t
