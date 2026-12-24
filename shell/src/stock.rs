@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 10] = [
+pub const STOCK: [(&str, &str, &str); 11] = [
     ("storeapp", "Store", "galaxy_store"), // first: the folder's preview shows it
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
@@ -20,6 +20,7 @@ pub const STOCK: [(&str, &str, &str); 10] = [
     ("calapp", "Calendar", "calendar"),
     ("batteryapp", "Battery", "accubattery"),
     ("files", "Files", "files"),
+    ("fitapp", "Fitness", "samsung_health"), // its own program (saran-fit), not a sheet
 ];
 
 pub fn is_stock(key: &str) -> bool {

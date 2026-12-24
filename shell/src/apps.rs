@@ -21,7 +21,7 @@ fn green() -> u32 {
 
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 15] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp"];
+pub const APPS: [&str; 16] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp", "fitapp"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)
@@ -129,12 +129,14 @@ pub struct Apps {
     pub stock: crate::stock::Stock,
     /// START in a stock app: open its settings (Settings › Apps)
     pub want_settings: bool,
+    /// a stock app that is its own program: the shell hands over to it (Fitness)
+    pub launch: Option<String>,
 }
 
 impl Apps {
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false };
+        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None };
         a.fetch_memos(); // so the widget has something to show
         a
     }
@@ -225,6 +227,10 @@ impl Apps {
 
     pub fn open(&mut self, key: &str) {
         let Some(&k) = APPS.iter().find(|a| **a == key) else { return };
+        if k == "fitapp" {
+            self.launch = Some("/usr/saranpod/bin/saran-fit".into());
+            return;
+        }
         self.cfg = load_cfg();
         self.open = Some(k);
         self.sel = 0;

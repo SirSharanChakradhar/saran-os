@@ -1,0 +1,197 @@
+{
+  "about": "Saran Fitness exercise library. Shared by the Saran OS app and the TV app. A pose starts from standing tall and changes only what it names. Angles are degrees from pointing straight down: 90 = forward (side view) or out to the side (front view), 180 = straight up. arms/legs = both sides [upper, lower]; arm0/leg0 = the near limb (side view) or the screen-left limb (front view).",
+  "categories": [
+    {"id": "lymph", "name": "Lymph Flow", "color": "#64D2FF", "about": "Gentle moves that help lymph flow back home: deep breathing, pumping muscles and drainage towards the collarbones."},
+    {"id": "bell", "name": "Kettlebell", "color": "#FF9F0A", "about": "Strength and power with one bell: hinges, squats, presses and swings."},
+    {"id": "warm", "name": "Warm-up", "color": "#30D158", "about": "Wake the body up and practise the shapes before the bell."}
+  ],
+  "moves": [
+    {"id": "breath", "cat": "lymph", "name": "Belly Breathing", "view": "front", "tempo": 8, "beats": 1, "breath": true, "met": 1.5,
+     "muscles": "Diaphragm · deep core",
+     "steps": ["Stand tall, shoulders soft, one hand on your belly.", "Breathe in through your nose for four. Feel your belly rise.", "Breathe out slowly for four. Belly falls."],
+     "cue": "Breathe deep into your belly. Your breath is the main pump for your lymph.",
+     "frames": [{"arms": [10, 14]}, {"arms": [34, 50], "shrug": 1.5}]},
+
+    {"id": "neck", "cat": "lymph", "name": "Neck Release", "view": "front", "tempo": 6, "beats": 1, "met": 1.5,
+     "muscles": "Neck · upper shoulders",
+     "steps": ["Stand tall and relax your shoulders.", "Let one ear drift towards its shoulder. Breathe.", "Come back to the middle, then the other side."],
+     "cue": "Slow and easy, ear towards shoulder. Never force your neck.",
+     "frames": [{}, {"head": 32}, {}, {"head": -32}]},
+
+    {"id": "shrug", "cat": "lymph", "name": "Shoulder Rolls", "view": "side", "tempo": 3, "beats": 1, "met": 2,
+     "muscles": "Shoulders · upper back",
+     "steps": ["Arms loose by your sides.", "Lift your shoulders up to your ears.", "Roll them back and down, slowly."],
+     "cue": "Up, back and down. Big slow circles with your shoulders.",
+     "frames": [{}, {"shrug": 6, "arms": [9, 12]}, {"shrug": 4, "arms": [-10, -6]}, {"arms": [0, 4]}]},
+
+    {"id": "pump", "cat": "lymph", "name": "Overhead Arm Pumps", "view": "front", "tempo": 2.2, "beats": 1, "met": 2.5,
+     "muscles": "Shoulders · arms · armpit nodes",
+     "steps": ["Arms in a goalpost: elbows at shoulder height.", "Reach both arms up tall.", "Pull the elbows back down and squeeze."],
+     "cue": "Reach up tall, then pull your elbows down. Each squeeze pumps lymph to your armpits.",
+     "frames": [{"arms": [92, 178]}, {"arms": [172, 178]}]},
+
+    {"id": "taps", "cat": "lymph", "name": "Collarbone Taps", "view": "front", "tempo": 0.7, "beats": 1, "met": 1.5,
+     "muscles": "Neck nodes · collarbone",
+     "steps": ["Rest your fingertips just above your collarbones.", "Tap gently, light as rain.", "Breathe slowly while you tap."],
+     "cue": "Gently tap just above your collarbones. This is where lymph drains home.",
+     "frames": [{"arms": [20, -145]}, {"arms": [24, -125]}]},
+
+    {"id": "sidebend", "cat": "lymph", "name": "Side Reach", "view": "front", "tempo": 4, "beats": 1, "sided": true, "met": 2,
+     "muscles": "Waist · ribs · armpits",
+     "steps": ["Stand with feet hip width apart.", "Reach one arm up and over, lean the other way.", "Breathe into the long side, then come back up."],
+     "cue": "Reach up and over. Feel the long stretch down your side.",
+     "frames": [{}, {"lean": 16, "arm0": [195, 205], "arm1": [10, 14]}]},
+
+    {"id": "twist", "cat": "lymph", "name": "Gentle Twist", "view": "front", "tempo": 3, "beats": 2, "met": 2,
+     "muscles": "Spine · belly",
+     "steps": ["Stand tall, knees soft.", "Turn from your waist and let your arms swing loose.", "Swing to the other side, easy rhythm."],
+     "cue": "Turn from your waist and let your arms swing like ropes.",
+     "frames": [{"twist": 0.9, "arm0": [55, 115], "arm1": [12, 22]}, {"arms": [14, 26]}, {"twist": -0.9, "arm1": [55, 115], "arm0": [12, 22]}, {"arms": [14, 26]}]},
+
+    {"id": "march", "cat": "lymph", "name": "Marching", "view": "side", "anchor": "hip", "tempo": 1.6, "beats": 2, "met": 3,
+     "muscles": "Legs · hips · groin nodes",
+     "steps": ["Stand tall and lift one knee up.", "Swing the opposite arm forward.", "Switch legs, steady rhythm."],
+     "cue": "Lift your knees and swing your arms. Every step squeezes lymph up your legs.",
+     "frames": [{"leg0": [74, 0], "arm1": [38, 62], "arm0": [-24, -12]}, {}, {"leg1": [74, 0], "arm0": [38, 62], "arm1": [-24, -12]}, {}]},
+
+    {"id": "heels", "cat": "lymph", "name": "Heel Raises", "view": "side", "tempo": 1.8, "beats": 1, "met": 2.5,
+     "muscles": "Calves · ankles",
+     "steps": ["Stand tall, hold a wall if you like.", "Rise up onto your toes.", "Lower your heels slowly."],
+     "cue": "Rise onto your toes and lower slowly. Your calves are your second heart.",
+     "frames": [{}, {"heel": 36}]},
+
+    {"id": "bounce", "cat": "lymph", "name": "Gentle Bounce", "view": "side", "tempo": 0.65, "beats": 1, "met": 3.5,
+     "muscles": "Whole body",
+     "steps": ["Stand with soft knees.", "Bounce lightly, heels just leaving the floor.", "Let your arms hang and jiggle."],
+     "cue": "Little soft bounces. Heels barely leave the floor. Keep it light and rhythmic.",
+     "frames": [{"legs": [8, -8], "arms": [4, 8]}, {"heel": 22, "arms": [9, 14]}]},
+
+    {"id": "circles", "cat": "lymph", "name": "Arm Circles", "view": "side", "tempo": 3, "beats": 1, "met": 2.5,
+     "muscles": "Shoulders · armpit nodes",
+     "steps": ["Arms long by your sides.", "Sweep them forward, up and over.", "Big slow circles, keep breathing."],
+     "cue": "Big slow circles, forward and up and over.",
+     "frames": [{"arms": [0, 0]}, {"arms": [90, 90]}, {"arms": [180, 180]}, {"arms": [270, 270]}]},
+
+    {"id": "wall", "cat": "lymph", "name": "Legs Up the Wall", "view": "side", "anchor": "hip", "tempo": 2.4, "beats": 1, "met": 1.3,
+     "muscles": "Legs · ankles · whole body",
+     "steps": ["Lie on your back with your legs up a wall.", "Point your toes, then pull them back.", "Breathe slowly and let gravity help."],
+     "cue": "Legs up the wall. Point and flex your feet. Gravity helps the lymph flow home.",
+     "frames": [{"lean": -90, "arms": [90, 90], "legs": [180, 180], "heel": 20}, {"lean": -90, "arms": [90, 90], "legs": [180, 180], "heel": 85}]},
+
+    {"id": "jacks", "cat": "warm", "name": "Step Jacks", "view": "front", "tempo": 2.4, "beats": 2, "met": 4,
+     "muscles": "Whole body",
+     "steps": ["Stand with your feet together.", "Step one foot out as both arms rise.", "Step back in and switch sides."],
+     "cue": "Step out as your arms rise. Easy, steady rhythm.",
+     "frames": [{"arms": [10, 14]}, {"leg0": [24, 24], "arms": [150, 160]}, {"arms": [10, 14]}, {"leg1": [24, 24], "arms": [150, 160]}]},
+
+    {"id": "squat", "cat": "warm", "name": "Air Squat", "view": "side", "tempo": 3, "beats": 1, "met": 5,
+     "muscles": "Thighs · glutes",
+     "steps": ["Feet shoulder width, arms forward.", "Sit back and down, chest up.", "Stand up tall through your heels."],
+     "cue": "Sit back like into a chair. Chest up, knees follow your toes.",
+     "frames": [{"arms": [90, 90]}, {"lean": 26, "legs": [82, -28], "arms": [96, 96]}]},
+
+    {"id": "hinge", "cat": "warm", "name": "Hip Hinge Drill", "view": "side", "tempo": 3, "beats": 1, "met": 3,
+     "muscles": "Hamstrings · glutes · back",
+     "steps": ["Arms crossed on your chest, knees soft.", "Push your hips back, flat back.", "Squeeze your glutes to stand tall."],
+     "cue": "Push your hips back like closing a car door with your bum. Flat back, soft knees.",
+     "frames": [{"arms": [25, 160]}, {"lean": 60, "legs": [20, -6], "arms": [85, 220]}]},
+
+    {"id": "kb_deadlift", "cat": "bell", "name": "Kettlebell Deadlift", "view": "side", "bell": "two", "tempo": 3, "beats": 1, "met": 5,
+     "muscles": "Glutes · hamstrings · back",
+     "steps": ["Bell between your feet, hips back, flat back.", "Grip the handle, chest proud.", "Stand tall and squeeze your glutes."],
+     "cue": "Hips back, flat back, bell close. Stand tall and squeeze.",
+     "frames": [{"arms": [0, 0]}, {"lean": 64, "legs": [34, -8], "arms": [0, 0]}]},
+
+    {"id": "kb_swing", "cat": "bell", "name": "Two-Hand Swing", "view": "side", "bell": "two", "tempo": 1.6, "beats": 1, "met": 9.8,
+     "muscles": "Glutes · hamstrings · core · grip",
+     "steps": ["Hike the bell back between your legs.", "Snap your hips forward, stand tall.", "Let it float to chest height, then hike again."],
+     "cue": "Hike it back, snap your hips. The hips do the work, the arms just guide it.",
+     "frames": [{"lean": 70, "legs": [30, -10], "arms": [-26, -32]}, {"lean": 22, "legs": [10, -4], "arms": [32, 42]}, {"lean": -4, "arms": [88, 92]}, {"lean": 30, "legs": [12, -5], "arms": [36, 40]}]},
+
+    {"id": "kb_goblet", "cat": "bell", "name": "Goblet Squat", "view": "side", "bell": "two", "tempo": 3.2, "beats": 1, "met": 6,
+     "muscles": "Thighs · glutes · core",
+     "steps": ["Hold the bell by its horns at your chest.", "Sit down between your heels, elbows inside knees.", "Drive up through your heels."],
+     "cue": "Bell at your chest, elbows in. Sit down between your heels, chest proud.",
+     "frames": [{"arms": [18, 165]}, {"lean": 24, "legs": [82, -28], "arms": [28, 168]}]},
+
+    {"id": "kb_row", "cat": "bell", "name": "Bent-Over Row", "view": "side", "bell": "one", "sided": true, "tempo": 2.4, "beats": 1, "met": 5,
+     "muscles": "Upper back · lats · biceps",
+     "steps": ["Hinge forward, flat back, free hand on your knee.", "Pull the bell to your hip, elbow back.", "Lower it slowly."],
+     "cue": "Flat back. Pull the bell to your hip and squeeze your shoulder blade.",
+     "frames": [{"lean": 58, "legs": [20, -6], "arm0": [0, 0], "arm1": [40, 12]}, {"lean": 58, "legs": [20, -6], "arm0": [-42, 2], "arm1": [40, 12]}]},
+
+    {"id": "kb_press", "cat": "bell", "name": "Overhead Press", "view": "front", "anchor": "hip", "bell": "one", "sided": true, "tempo": 2.6, "beats": 1, "met": 5,
+     "muscles": "Shoulders · triceps · core",
+     "steps": ["Bell racked at your shoulder, wrist straight.", "Brace your belly and press straight up.", "Lower it back to the rack with control."],
+     "cue": "Brace your belly. Press straight up, bicep by your ear.",
+     "frames": [{"arm0": [24, 172], "arm1": [12, 16]}, {"arm0": [176, 180], "arm1": [12, 16]}]},
+
+    {"id": "kb_clean", "cat": "bell", "name": "Kettlebell Clean", "view": "side", "bell": "one", "sided": true, "tempo": 2, "beats": 1, "met": 8,
+     "muscles": "Hips · back · shoulders",
+     "steps": ["Hike the bell back with one hand.", "Drive your hips, keep the elbow close.", "Let the bell roll softly onto your forearm."],
+     "cue": "Drive the hips, elbow close, and let the bell land softly on your forearm.",
+     "frames": [{"lean": 40, "legs": [18, -6], "arm0": [-10, -12]}, {"lean": 4, "arm0": [40, 118]}, {"arm0": [14, 166]}]},
+
+    {"id": "kb_halo", "cat": "bell", "name": "Halo", "view": "front", "anchor": "hip", "bell": "two", "tempo": 3.2, "beats": 1, "met": 4,
+     "muscles": "Shoulders · upper back · core",
+     "steps": ["Hold the bell upside down by its horns at your chest.", "Circle it around your head, close to your neck.", "Switch direction halfway."],
+     "cue": "Circle the bell slowly around your head, close to your neck. Keep your belly tight.",
+     "frames": [{"arm0": [123, 231], "arm1": [202, 247]}, {"arms": [161, 230]}, {"arm1": [123, 231], "arm0": [202, 247]}, {"arms": [20, -150]}]},
+
+    {"id": "kb_highpull", "cat": "bell", "name": "Sumo High Pull", "view": "side", "bell": "two", "tempo": 2.2, "beats": 1, "met": 8,
+     "muscles": "Legs · upper back · shoulders",
+     "steps": ["Wide stance, bell between your feet.", "Drive up and pull the bell to your chin, elbows high.", "Lower it and sit back down."],
+     "cue": "Drive with your legs, then pull. Elbows high and wide.",
+     "frames": [{"lean": 42, "legs": [46, -16], "arms": [0, 0]}, {"arms": [120, -45]}]},
+
+    {"id": "kb_lunge", "cat": "bell", "name": "Goblet Reverse Lunge", "view": "side", "bell": "two", "sided": true, "tempo": 3.2, "beats": 1, "met": 6,
+     "muscles": "Thighs · glutes · balance",
+     "steps": ["Bell at your chest, stand tall.", "Step back and lower the back knee softly.", "Drive up through the front heel."],
+     "cue": "Step back, back knee down softly, front knee over the ankle. Drive up through the front heel.",
+     "frames": [{"arms": [18, 165]}, {"lean": 5, "leg0": [74, 0], "leg1": [-16, -88], "arms": [18, 165]}]},
+
+    {"id": "kb_suitcase", "cat": "bell", "name": "Suitcase March", "view": "side", "anchor": "hip", "bell": "one", "sided": true, "tempo": 1.8, "beats": 2, "met": 4,
+     "muscles": "Core · grip · hips",
+     "steps": ["Bell in one hand by your side.", "Stand tall, don't lean towards the bell.", "March slowly, knees up."],
+     "cue": "Bell in one hand. Stand tall, don't lean. March slow and proud.",
+     "frames": [{"leg0": [70, 0], "arm0": [0, 0], "arm1": [-20, -8]}, {"arm0": [0, 0]}, {"leg1": [70, 0], "arm0": [0, 0], "arm1": [34, 56]}, {"arm0": [0, 0]}]},
+
+    {"id": "kb_snatch", "cat": "bell", "name": "Kettlebell Snatch", "view": "side", "bell": "one", "sided": true, "tempo": 2.2, "beats": 1, "met": 10, "hard": true,
+     "muscles": "Whole body power",
+     "steps": ["Hike the bell back with one hand.", "Explode with your hips, bell close to your body.", "Punch through to lock out overhead."],
+     "cue": "Hike, explode with the hips, punch through at the top. Master the swing first.",
+     "frames": [{"lean": 70, "legs": [30, -10], "arm0": [-26, -32]}, {"lean": 10, "legs": [5, 0], "arm0": [110, 140]}, {"arm0": [178, 180]}, {"lean": 30, "legs": [12, -5], "arm0": [40, 30]}]}
+  ],
+  "routines": [
+    {"id": "morning_lymph", "name": "Morning Lymph Flow", "cat": "lymph", "tagline": "Wake up the flow, gently",
+     "steps": [
+       {"move": "breath", "secs": 60, "rest": 8}, {"move": "neck", "secs": 36, "rest": 8}, {"move": "shrug", "reps": 10, "rest": 8},
+       {"move": "taps", "secs": 30, "rest": 8}, {"move": "pump", "reps": 12, "rest": 8}, {"move": "sidebend", "reps": 5, "rest": 8},
+       {"move": "twist", "reps": 16, "rest": 8}, {"move": "march", "reps": 30, "rest": 8}, {"move": "heels", "reps": 20, "rest": 8},
+       {"move": "bounce", "secs": 60, "rest": 8}, {"move": "breath", "secs": 40}]},
+    {"id": "evening_lymph", "name": "Bedtime Lymph Unwind", "cat": "lymph", "tagline": "Slow, quiet, lying down to finish",
+     "steps": [
+       {"move": "breath", "secs": 60, "rest": 8}, {"move": "neck", "secs": 36, "rest": 8}, {"move": "circles", "reps": 8, "rest": 8},
+       {"move": "taps", "secs": 30, "rest": 8}, {"move": "wall", "secs": 120, "rest": 8}, {"move": "breath", "secs": 60}]},
+    {"id": "bell_basics", "name": "Kettlebell Basics", "cat": "bell", "tagline": "The five moves everything is built on",
+     "steps": [
+       {"move": "hinge", "reps": 10, "rest": 15}, {"move": "kb_deadlift", "reps": 10, "sets": 2, "rest": 45},
+       {"move": "kb_goblet", "reps": 8, "sets": 2, "rest": 45}, {"move": "kb_swing", "reps": 12, "sets": 3, "rest": 45},
+       {"move": "kb_row", "reps": 8, "sets": 2, "rest": 40}, {"move": "kb_press", "reps": 6, "sets": 2, "rest": 40}]},
+    {"id": "swing_squat", "name": "Swing & Squat 15", "cat": "bell", "tagline": "Short, sweaty, done in fifteen",
+     "steps": [
+       {"move": "jacks", "reps": 20, "rest": 15}, {"move": "kb_swing", "reps": 15, "sets": 4, "rest": 30},
+       {"move": "kb_goblet", "reps": 10, "sets": 3, "rest": 30}, {"move": "kb_highpull", "reps": 10, "sets": 2, "rest": 30},
+       {"move": "breath", "secs": 40}]},
+    {"id": "power_bell", "name": "Power Bell", "cat": "bell", "tagline": "Cleans, presses and snatches. Advanced",
+     "steps": [
+       {"move": "kb_halo", "reps": 6, "rest": 15}, {"move": "kb_swing", "reps": 15, "sets": 3, "rest": 30},
+       {"move": "kb_clean", "reps": 5, "sets": 2, "rest": 30}, {"move": "kb_press", "reps": 5, "sets": 3, "rest": 40},
+       {"move": "kb_snatch", "reps": 5, "sets": 2, "rest": 45}, {"move": "kb_lunge", "reps": 6, "sets": 2, "rest": 40},
+       {"move": "kb_suitcase", "reps": 20, "rest": 20}, {"move": "breath", "secs": 40}]},
+    {"id": "reset5", "name": "Five-Minute Reset", "cat": "warm", "tagline": "No bell needed. Anywhere, anytime",
+     "steps": [
+       {"move": "jacks", "reps": 20, "rest": 8}, {"move": "squat", "reps": 12, "rest": 8}, {"move": "hinge", "reps": 10, "rest": 8},
+       {"move": "circles", "reps": 8, "rest": 8}, {"move": "march", "reps": 30, "rest": 8}, {"move": "breath", "secs": 40}]}
+  ]
+}

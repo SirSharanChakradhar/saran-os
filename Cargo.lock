@@ -2151,6 +2151,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "saran-fit"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "saranpod-ui",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
 name = "saran-video"
 version = "0.1.0"
 dependencies = [

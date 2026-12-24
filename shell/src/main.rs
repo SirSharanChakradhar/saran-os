@@ -1378,6 +1378,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "batteryapp" => (0xff2fbf55, "bolt"),
         "files" => (0xff1a8cff, ""),
         "storeapp" => (0xff0a6cff, "apps"),
+        "fitapp" => (0xff30d158, "bolt"),
         _ => return false,
     };
     let r = s * 0.225;
@@ -2979,6 +2980,11 @@ fn main() {
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
+        if let Some(cmd) = app.apps.launch.take() {
+            // music keeps playing: the coach talks over it
+            let _ = std::fs::write("/tmp/next", cmd);
+            app.quit = true;
+        }
         if let Some(sp) = app.spot.as_mut() {
             if sp.tick() {
                 dirty = true;
