@@ -217,6 +217,30 @@ Saran's current map stays; apps never redefine the system keys.
 - Indian art only where it belongs (Panchang), the rest monochrome.
 - No Apple logo or Apple product names in Saran's own names or art.
 
+## 18. App chrome, from a real iPhone (iOS 27, Dec 2026)
+
+Patterns seen across Apple's own apps, and what each means on the Brick (buttons, no touch):
+
+- **Floating tab bar**: a glass capsule floating above the bottom edge, never full width;
+  the chosen tab sits in a darker inner capsule with a tinted icon and label (Clock, Files,
+  Shazam, Measure). On the Brick: L1/R1 move the inner capsule.
+- **Round glass buttons in the top corners**: Back is a circle on the left; actions are a
+  circle (…) or a capsule ("Select", "… 🔍" pair) on the right. Nothing else in a top bar.
+- **Big bold title** under those buttons, left-aligned, then a capsule search field with a
+  mic at its end.
+- **Grouped lists**: rounded dark panels, rows with an icon, a label and a chevron, hairlines
+  inset to the text; section headers big and bold with a collapse chevron (Files Browse).
+- **One main action floats**: a single round button centred at the bottom (Voice Memos red
+  record, Shortcuts +), or bottom right (To Do +). On the Brick: Y or X.
+- **Search**: suggestions panel (4 × 2 apps in a glass card), then app shortcuts as a list,
+  search capsule just above the keyboard.
+- **App Library folders**: a glass rounded square per category, 3 big icons + a 2 × 2 of small
+  ones in the last corner, name below.
+- **Now Playing**: background coloured from the cover, big cover with a soft shadow, title
+  scrolls, quality line in the middle of the time row ("Streaming • FLAC • 1653 kbps"), a row
+  of capsule toggles (shuffle, repeat, infinity, lyrics, history) on the queue page.
+- **Detail views**: content edge to edge; tools float as two glass capsules at the bottom.
+
 ## Sources
 
 Apple Human Interface Guidelines (developer.apple.com/design/human-interface-guidelines),
