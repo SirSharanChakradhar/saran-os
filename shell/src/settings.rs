@@ -44,7 +44,7 @@ fn file_path(f: &str) -> String {
 }
 
 /// Text settings kept in config files: (row key, file, config key, shown as, secret, max length).
-const FIELDS: [(&str, &str, &str, &str, bool, usize); 11] = [
+const FIELDS: [(&str, &str, &str, &str, bool, usize); 13] = [
     ("nd-local", ND_CFG, "url_local", "Home address", false, 120),
     ("nd-wifi", ND_CFG, "home_wifi", "Home Wi-Fi", false, 32),
     ("nd-public", ND_CFG, "url_public", "Internet address", false, 120),
@@ -55,6 +55,8 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 11] = [
     ("memos-url", ACCT, "memos_url", "Address", false, 120),
     ("memos-token", ACCT, "memos_token", "Access token", true, 256),
     ("tv", ACCT, "tv", "TV address", false, 64),
+    ("ha-url", ACCT, "ha_url", "Address", false, 120),
+    ("ha-token", ACCT, "ha_token", "Long-lived token", true, 400),
     ("wx-place", APPS_CFG, "weather_place", "Place", false, 60),
 ];
 
@@ -683,6 +685,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 },
                 Group { title: "Memos · notes widget", rows: vec![field_row("memos-url"), field_row("memos-token")] },
                 Group { title: "TV remote · Android TV with ADB over Wi-Fi", rows: vec![field_row("tv")] },
+                Group { title: "Home Assistant · Smart Home app", rows: vec![field_row("ha-url"), field_row("ha-token")] },
                 Group { title: "", rows: vec![info("Keys", "Kept on this Brick only")] },
             ]
         }

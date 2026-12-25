@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 12] = [
+pub const STOCK: [(&str, &str, &str); 13] = [
     ("storeapp", "Store", "galaxy_store"), // first: the folder's preview shows it
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
@@ -22,6 +22,7 @@ pub const STOCK: [(&str, &str, &str); 12] = [
     ("files", "Files", "files"),
     ("fitapp", "Fitness", "samsung_health"), // its own program (saran-fit), not a sheet
     ("notifs", "Notifications", "autonotification"),
+    ("homeapp", "Smart Home", "home_assistant"),
 ];
 
 pub fn is_stock(key: &str) -> bool {
@@ -72,6 +73,7 @@ pub struct Weather {
 
 pub struct Stock {
     pub store: crate::store::Store,
+    pub home: crate::homeapp::HomeApp,
     cal: Cal,
     files: Files,
     pub notes: Notes,
@@ -97,6 +99,7 @@ impl Stock {
         let (ntx, nrx) = channel();
         Stock {
             store: crate::store::Store::default(),
+            home: crate::homeapp::HomeApp::default(),
             cal: Cal::default(),
             files: Files::default(),
             notes: Notes::default(),
@@ -113,6 +116,7 @@ impl Stock {
     /// Returns (redraw, open this app).
     pub fn poll(&mut self, open: Option<&str>) -> (bool, Option<&'static str>) {
         let mut redraw = self.store.poll() && open == Some("storeapp");
+        redraw |= self.home.poll(open == Some("homeapp"));
         while let Ok(w) = self.rx.try_recv() {
             self.weather = w;
             redraw = true;
@@ -195,6 +199,9 @@ impl Stock {
         if key == "calapp" {
             self.cal = Cal::default();
         }
+        if key == "homeapp" {
+            self.home.open();
+        }
         if key == "storeapp" {
             self.store.open();
         }
@@ -244,6 +251,7 @@ impl Stock {
             "calapp" => self.cal_button(b),
             "files" => self.files_button(b),
             "storeapp" => self.store.button(b),
+            "homeapp" => self.home.button(b),
             "notifs" => match b {
                 B_B | B_MENU => true,
                 B_X if !self.notifs.is_empty() => {
@@ -283,6 +291,7 @@ impl Stock {
             }
             "files" => self.files_hat(dy),
             "storeapp" => self.store.hat(dx, dy),
+            "homeapp" => self.home.hat(dx, dy),
             "notifs" if !self.notifs.is_empty() => {
                 self.nsel = (self.nsel as i32 + dy).clamp(0, self.notifs.len() as i32 - 1) as usize;
                 self.nclear = None;
@@ -309,7 +318,7 @@ impl Stock {
         if self.notes.kb.is_some() && key == "notes" {
             return (vec![("X", "Space"), ("Y", "Shift")], vec![("B", "Delete"), ("START", "Save")]);
         }
-        if key != "storeapp" && self.clock.ringing.is_none() && self.clock.picking.is_none() {
+        if key != "storeapp" && key != "homeapp" && self.clock.ringing.is_none() && self.clock.picking.is_none() {
             l.insert(0, ("START", "Settings"));
         }
         (l, r)
@@ -341,6 +350,7 @@ impl Stock {
             }
             "calc" => (vec![("X", "Clear"), ("Y", "=")], vec![("B", "Delete"), ("A", "Press")]),
             "storeapp" => self.store.hints(),
+            "homeapp" => self.home.hints(),
             "notifs" if self.notifs.is_empty() => (vec![], vec![("B", "Close")]),
             "notifs" => {
                 let clear = if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Again" } else { "Clear all" };
@@ -373,6 +383,7 @@ impl Stock {
             "batteryapp" => self.draw_battery(g),
             "files" => self.draw_files(g),
             "storeapp" => self.store.draw(g),
+            "homeapp" => self.home.draw(g),
             "notifs" => self.draw_notifs(g),
             "torch" => {
                 self.draw_torch(g);

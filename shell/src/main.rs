@@ -12,6 +12,7 @@ mod spotlight;
 pub use saranpod_ui::panchang;
 mod stock;
 mod store;
+mod homeapp;
 mod tasks;
 mod wallpick;
 
@@ -1424,6 +1425,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "storeapp" => (0xff0a6cff, "apps"),
         "fitapp" => (0xff30d158, "bolt"),
         "notifs" => (0xffff3b30, "info"),
+        "homeapp" => (0xff18bcf2, "house"),
         _ => return false,
     };
     let r = s * 0.225;
