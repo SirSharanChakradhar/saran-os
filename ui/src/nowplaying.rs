@@ -1769,9 +1769,9 @@ impl NpUi {
             let sub = match (d.airplay, d.paired) {
                 (true, true) => "AirPlay",
                 (true, false) => "AirPlay · enter the TV's code once",
-                _ => "TV or speaker · Wi-Fi",
+                _ => "Direct · plays from your music server",
             };
-            rows.push((d.name.clone(), sub.into(), if d.airplay { "airplay" } else { "tv" }, np.st.route == d.name));
+            rows.push((d.name.clone(), sub.into(), if d.airplay { "airplay" } else { "tv" }, np.st.route == d.name && np.st.route_air == d.airplay));
         }
         let (w, row) = (540.0f32, 74.0f32);
         let extra = if devs.as_ref().is_none_or(|v| v.is_empty()) { 74.0 } else { 0.0 };

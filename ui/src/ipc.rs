@@ -65,6 +65,7 @@ pub struct State {
     pub art: String, // cover image file (in /tmp) of the current song
     pub repeat: u8,  // 0 off, 1 all, 2 one
     pub route: String, // casting: the TV or speaker playing it ("" = this Brick)
+    pub route_air: bool, // …over AirPlay (else DLNA: the TV fetches the music itself)
 }
 
 impl State {
@@ -85,6 +86,7 @@ impl State {
             level: v["level"].as_f64().unwrap_or(0.0) as f32,
             repeat: v["repeat"].as_u64().unwrap_or(0) as u8,
             route: v["route"].as_str().unwrap_or_default().to_string(),
+            route_air: v["route_kind"].as_str() == Some("airplay"),
             art: v["art"].as_str().unwrap_or_default().to_string(),
         }
     }

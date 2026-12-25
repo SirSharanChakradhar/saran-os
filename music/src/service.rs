@@ -87,9 +87,9 @@ pub fn run(srv: Server) {
                         let ap = std::thread::spawn(|| saran_airplay2::discover(Duration::from_millis(3000)));
                         let list = crate::cast::discover(Duration::from_millis(3500));
                         let aps = ap.join().unwrap_or_default();
-                        // AirPlay first; the same TV's DLNA entry is left out (AirPlay is the better way)
+                        // AirPlay first (the Brick sends the sound), then DLNA (the TV fetches it itself)
                         let mut v: Vec<Value> = aps.iter().map(|d| json!({"id": format!("air:{}", d.id), "name": d.name, "kind": "airplay", "paired": air_keys(&d.id).is_some()})).collect();
-                        v.extend(list.iter().filter(|r| !aps.iter().any(|d| r.av.contains(&format!("//{}:", d.addr.ip())))).map(|r| json!({"id": r.id, "name": r.name, "kind": "dlna", "paired": true})));
+                        v.extend(list.iter().map(|r| json!({"id": r.id, "name": r.name, "kind": "dlna", "paired": true})));
                         *found.lock().unwrap() = list;
                         *air_found.lock().unwrap() = aps;
                         let _ = rtx.send(json!({"devices": v}));
@@ -302,9 +302,11 @@ pub fn run(srv: Server) {
             v["art"] = json!(art.lock().unwrap().clone());
             if let Some((name, _)) = &air {
                 v["route"] = json!(name);
+                v["route_kind"] = json!("airplay");
             }
             if let Some(c) = &casting {
                 v["route"] = json!(c.name);
+                v["route_kind"] = json!("dlna");
                 v["playing"] = json!(!c.paused);
                 v["position"] = json!(c.pos);
                 if c.dur > 1.0 {
