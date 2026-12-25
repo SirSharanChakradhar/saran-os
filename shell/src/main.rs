@@ -2083,13 +2083,14 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
     let items = app.stack.last().unwrap().items.clone();
     let rows: Vec<wd::Row> = items.iter().map(|it| item_row(app, it)).collect();
     let mut card = wd::card_rect();
+    card.2 = wd::RAIL_EDGE - card.0; // the list ends where the side rail begins
     if side_art {
         card.2 = 560.0;
         // big console art for the selected system
         let sel = app.stack.last().unwrap().st.sel;
         if let Some(Item::System(s)) = items.get(sel) {
             if let Some(img) = app.theme.icon(&format!("{SD}/Roms"), s) {
-                let (ax, ay, aw, ah) = (card.0 + card.2 + 24.0, card.1, W as f32 - 32.0 - (card.0 + card.2 + 24.0), card.3);
+                let (ax, ay, aw, ah) = (card.0 + card.2 + 24.0, card.1, wd::RAIL_EDGE - (card.0 + card.2 + 24.0), card.3);
                 let k = (aw / img.width() as f32).min(ah / img.height() as f32);
                 let (iw, ih) = (img.width() as f32 * k, img.height() as f32 * k);
                 g.image(&img, ax + (aw - iw) / 2.0, ay + (ah - ih) / 2.0, iw, ih, 0.0, 1.0);
@@ -2103,7 +2104,7 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
     };
     let st = &mut app.stack.last_mut().unwrap().st;
     wd::list(g, accent, &rows, st, card, empty);
-    wd::hints(g, &[("MENU", "Home"), ("SELECT", "Control")], &[("B", "Back"), ("A", "Open")]);
+    wd::rail_hints(g, &[("SELECT", "Control")], &[("B", "Back"), ("A", "Open")]);
 }
 
 /// App Library: category folders (2×2 icon previews), or the icon grid of one category.
@@ -2631,7 +2632,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     }
     app.wscroll = app.wscroll.min(rows.saturating_sub(2));
     let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (W as f32 - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32;
+    let cell = (wd::RAIL_EDGE + m - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // beside the side rail
     let top = 76.0 + (628.0 - 76.0 - (2.0 * cell + gap)) / 2.0;
     for &(i, r, c, span) in &slots {
         if r < app.wscroll || r > app.wscroll + 1 {
@@ -2657,14 +2658,14 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     if rows > 2 {
         for r in 0..rows - 1 {
             let on = r == app.wscroll;
-            g.pill(W as f32 - 13.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
+            g.pill(wd::RAIL_EDGE + 8.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
         }
     }
     let add = if sel < NW && app.cfg.home.iter().any(|h| h == WIDGETS[sel].0) { "Remove from Home" } else { "Add to Home" };
     if sel < NW && apps::is_app(WIDGETS[sel].0) {
-        wd::hints(g, &[("Y", add)], &[("B", "Back"), ("A", "Open")]);
+        wd::rail_hints(g, &[("Y", add)], &[("B", "Back"), ("A", "Open")]);
     } else {
-        wd::hints(g, &[("▶", "Home")], &[("B", "Back"), ("A", add)]);
+        wd::rail_hints(g, &[("▶", "Home")], &[("B", "Back"), ("A", add)]);
     }
 }
 
@@ -2675,7 +2676,8 @@ const CC_GAP: f32 = 24.0;
 
 /// Control Centre tiles: (id, x, y, w, h) on a 6-column grid of 120 px units.
 fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
-    let x0 = (W as f32 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
+    // centred in the room left of the side rail
+    let x0 = (wd::RAIL_EDGE + 26.0 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
     let y0 = 150.0;
     let col = |c: f32| x0 + c * (CC_U + CC_GAP);
     let big = 2.0 * CC_U + CC_GAP;
@@ -2769,7 +2771,7 @@ fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
 fn widget_targets(clocks: bool) -> Vec<(usize, Rect4)> {
     let slots = wslots(clocks);
     let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (W as f32 - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32;
+    let cell = (wd::RAIL_EDGE + m - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // beside the side rail
     slots
         .iter()
         .map(|&(i, r, c, span)| (i, (m + c as f32 * (cell + gap), r as f32 * (cell + gap), cell * span as f32 + gap * (span as f32 - 1.0), cell)))
@@ -2940,8 +2942,8 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         _ => Some("Open"),
     };
     match a {
-        Some(a) => wd::hints(g, left, &[("B", "Close"), ("A", a)]),
-        None => wd::hints(g, left, &[("B", "Close")]),
+        Some(a) => wd::rail_hints(g, left, &[("B", "Close"), ("A", a)]),
+        None => wd::rail_hints(g, left, &[("B", "Close")]),
     }
 }
 

@@ -487,6 +487,8 @@ pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
             "reset" | "clear" | "refresh" | "test again" | "scan again" | "restart" => "restart",
             "options" | "settings" | "more" => "sliders",
             "search" => "search",
+            _ if lo.starts_with("add") || lo.starts_with("pin") => "plus",
+            _ if lo.starts_with("remove") || lo.starts_with("unpin") => "xmark",
             "lap" => "txt:Lap",
             "=" => "txt:=",
             _ if k == "B" => "back",
