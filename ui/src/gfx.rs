@@ -1697,6 +1697,26 @@ impl Gfx {
         }
     }
 
+/// A rounded rectangle outline.
+    pub fn ring_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, argb: u32) {
+        if let Some(p) = rrect(x + width / 2.0, y + width / 2.0, w - width, h - width, (r - width / 2.0).max(0.0)) {
+            self.px.stroke_path(&p, &paint(argb), &Stroke { width, ..Default::default() }, Transform::identity(), None);
+        }
+    }
+
+    /// A rounded card filled top to bottom with a gradient (the colour widgets).
+    pub fn pill_gradient(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, top: u32, bottom: u32) {
+        if let (Some(path), Some(sh)) = (
+            rrect(x, y, w, h, r),
+            LinearGradient::new(Point::from_xy(x, y), Point::from_xy(x, y + h), vec![GradientStop::new(0.0, col(top)), GradientStop::new(1.0, col(bottom))], SpreadMode::Pad, Transform::identity()),
+        ) {
+            let mut p = Paint::default();
+            p.shader = sh;
+            p.anti_alias = true;
+            self.px.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
     pub fn hgradient(&mut self, x: f32, y: f32, w: f32, h: f32, left: u32, right: u32) {
         if let (Some(r), Some(sh)) = (
             Rect::from_xywh(x, y, w, h),

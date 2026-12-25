@@ -75,6 +75,7 @@ struct Cfg {
     title_card: bool,   // List style: the title card at the top of the menu column
     small: [String; 2], // List style: the two small widgets under the menu ("none" = empty)
     music_card: usize,  // 0 big, 1 compact (pinned apps under it), 2 hidden (pinned apps fill)
+    widget_colour: bool, // widgets in full colour (iOS) instead of glass
 }
 
 /// Display › Auto-Lock: (shown as, seconds; 0 = never).
@@ -108,12 +109,12 @@ impl Cfg {
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), title_card: get("title_card", true), small: {
             let v: Vec<String> = raw("small").map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| SMALL_KINDS.iter().any(|s| s.0 == k)).collect()).unwrap_or_default();
             [v.first().cloned().unwrap_or_else(|| "calendar".into()), v.get(1).cloned().unwrap_or_else(|| "battery".into())]
-        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0) }
+        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false) }
     }
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -1648,6 +1649,33 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     }
 }
 
+/// A widget's card: glass, or in Colour mode (Settings › Home Screen) its own colours, like iOS.
+fn widget_bg(g: &mut Gfx, app: &App, kind: &str, x: f32, y: f32, w: f32, h: f32, rr: f32) {
+    if !app.cfg.widget_colour || gfx::noir() {
+        g.glass(x, y, w, h, rr);
+        return;
+    }
+    let (top, bottom) = match kind {
+        "weather" => (0xff2c6fd6, 0xff69a7ef),
+        "panchang" => (0xffc25a1c, 0xff5c1a30),
+        "notes" => (0xffe9a700, 0xffa86f00),
+        "clockapp" | "timer" => (0xffff8a00, 0xffc25400),
+        "torch" => (0xff3a3a3c, 0xff1c1c1e),
+        "calc" => (0xff48484a, 0xff1c1c1e),
+        "calapp" | "calendar" => (0xffd7263d, 0xff7a0d1c),
+        "batteryapp" | "battery" => (0xff1e6b3a, 0xff0c2a17),
+        "speed" => (0xff23a050, 0xff11602d),
+        "lan" | "wifi" => (0xff0a84ff, 0xff0050b8),
+        "memos" => (0xffff9f0a, 0xffb86400),
+        "claude" => (0xffd97757, 0xff8f3f24),
+        "tv" => (0xff5e5ce6, 0xff2e2c9a),
+        "fitapp" => (0xff30b0c7, 0xff14606e),
+        _ => (0xff3a3a3c, 0xff1c1c1e),
+    };
+    g.pill_gradient(x, y, w, h, rr, top, bottom);
+    g.ring_rrect(x, y, w, h, rr, 1.5, 0x33ffffff);
+}
+
 /// Home's app grid (pinned apps, with their names), or how to pin when there are none.
 fn draw_grid(g: &mut Gfx, app: &mut App) {
     if app.cfg.tiles || app.cfg.music_card == 0 || !app.cfg.home.is_empty() {
@@ -2516,7 +2544,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
     // Noir keeps colour only for warnings: everything else is white
     let c = |col: u32| if noir { 0xffffffff } else { col };
     if apps::is_app(kind) {
-        g.glass(x, y, w, h, rr);
+        widget_bg(g, app, kind, x, y, w, h, rr);
         app.apps.tile(g, kind, x, y, w, h);
         return;
     }
@@ -2533,7 +2561,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
         analog_face(g, x, y, w, h);
         return;
     }
-    g.glass(x, y, w, h, rr);
+    widget_bg(g, app, kind, x, y, w, h, rr);
     let cx = x + w / 2.0;
     let st = app.stats.clone();
     match kind {
@@ -2570,6 +2598,14 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
                 format!("{}, {} {}", DAYS[wd_ as usize % 7], d, MONTHS[mo as usize % 12])
             };
             g.text(F::Semi, 20.0, &date, cx, y + h - 26.0, 0xb3ffffff, Align::Center);
+        }
+        "calendar" if app.cfg.widget_colour => {
+            // iOS: a white card, the day in red, the date in black
+            g.pill(x, y, w, h, rr, 0xffffffff);
+            let (wd_, d, mo) = saranpod_ui::date();
+            g.text(F::Bold, 22.0, &DAYS[wd_ as usize % 7].to_uppercase(), cx, y + 44.0, 0xffff3b30, Align::Center);
+            g.text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, 0xff111111, Align::Center);
+            g.text(F::Med, 20.0, MONTHS[mo as usize % 12], cx, y + h - 18.0, 0xff8e8e93, Align::Center);
         }
         "calendar" => {
             let (wd_, d, mo) = saranpod_ui::date();

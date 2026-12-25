@@ -532,6 +532,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("small0", "Small widget, left", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[0]).unwrap_or(0), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
                     row("small1", "Small widget, right", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[1]).unwrap_or(1), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
                     row("musiccard", "Music card", Ctl::Popup(app.cfg.music_card, crate::MUSIC_CARD.to_vec(), vec![])),
+                    row("wcolour", "Widgets", Ctl::Popup(app.cfg.widget_colour as usize, vec!["Glass", "Colour"], vec![])),
                 ],
             },
             Group {
@@ -1004,6 +1005,10 @@ fn choose(app: &mut App, key: &str, i: usize) {
         }
         "musiccard" => {
             app.cfg.music_card = i;
+            app.cfg.save();
+        }
+        "wcolour" => {
+            app.cfg.widget_colour = i == 1;
             app.cfg.save();
         }
         "tz" => {
