@@ -406,8 +406,7 @@ impl Apps {
             wd::rail_hints(g, &l, &r);
             return;
         }
-        let behind = gfx::backdrop(&g.px);
-        g.blit(&behind);
+        g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x59000000);
         let (x, y, w, h) = (40.0f32, 64.0f32, wd::RAIL_EDGE - 40.0, H as f32 - 96.0);
         g.shadow(x, y, w, h, 44.0, 2.0);

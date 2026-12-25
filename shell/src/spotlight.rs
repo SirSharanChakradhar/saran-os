@@ -74,7 +74,7 @@ pub struct Spot {
     music_for: String,                          // the query the music results are for
     asked: String,                              // the query last sent to the service
     typed: Instant,
-    bg: Option<tiny_skia::Pixmap>, // the screen behind, blurred (taken on the first frame)
+    pub bg: Option<tiny_skia::Pixmap>, // the screen behind, blurred (taken on the first frame)
     notes: Vec<String>,            // notes already loaded in Notes (from Memos)
     store: Vec<(String, String, String)>, // Store apps not on the Brick: id, name, summary
 }
@@ -515,10 +515,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let (hits, sel, keys, query, busy) = (sp.hits.clone(), sp.sel, sp.keys, sp.query.clone(), sp.busy());
     let caret = sp.kb.caret();
     match sp.bg.as_ref() {
-        Some(bg) => {
-            g.image(bg, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
-            g.rect(0.0, 0.0, W as f32, H as f32, 0xa60b0b0d);
-        }
+        Some(bg) => g.backdrop_layer(bg, 0xa60b0b0d), // stretched and darkened once, then copied
         None => g.rect(0.0, 0.0, W as f32, H as f32, 0xe60b0b0d),
     }
     // the search bar: a glass capsule, as wide as the page (to the rail when it shows)

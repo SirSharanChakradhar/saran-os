@@ -499,6 +499,9 @@ pub struct Gfx {
     /// Finished liquid-glass cards: what was behind (a hash of every pixel) and the box
     /// give the same pixels again, so they are copied instead of worked out per pixel.
     lens: Vec<(u64, Vec<u8>, Vec<u8>)>, // (key, the box's pixels after, which ones it drew)
+    frost: Option<(u64, Pixmap)>, // the last frosted screen and what it was made from
+    /// The screen behind was not drawn this frame: frost_behind reuses the last frosted copy.
+    pub frost_keep: bool,
 }
 
 /// Memory the scaled-picture cache may use (bytes).
@@ -555,7 +558,7 @@ impl Gfx {
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new(), lens: Vec::new() }
+        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new(), lens: Vec::new(), frost: None, frost_keep: false }
     }
 
     pub fn fill(&mut self, argb: u32) {
@@ -954,6 +957,33 @@ impl Gfx {
 
     /// A full-screen opaque layer (wallpaper + shade), composed once and then copied
     /// straight into the frame: far cheaper than blending a picture every frame.
+    /// True once a frosted screen has been made (and can be reused).
+    pub fn has_frost(&self) -> bool {
+        self.frost.is_some()
+    }
+
+    /// Frost the whole screen as it is now (blurred and darkened, like iOS behind a sheet).
+    /// Remembered: while the screen behind stays the same, the frosted copy is reused, so a
+    /// sheet over Home costs a copy instead of a blur every frame.
+    pub fn frost_behind(&mut self) {
+        if self.frost_keep {
+            if let Some(f) = self.frost.as_ref() {
+                self.px.data_mut().copy_from_slice(f.1.data());
+                return;
+            }
+        }
+        // a quick look at the screen: every 7th pixel (a change anywhere big shows up)
+        let mut key: u64 = 0xcbf29ce484222325;
+        for c in self.px.data().chunks_exact(28) {
+            key = (key ^ u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u64).wrapping_mul(0x100000001b3);
+        }
+        if self.frost.as_ref().is_none_or(|f| f.0 != key) {
+            self.frost = Some((key, backdrop(&self.px)));
+        }
+        let f = &self.frost.as_ref().unwrap().1;
+        self.px.data_mut().copy_from_slice(f.data());
+    }
+
     pub fn backdrop_layer(&mut self, img: &Pixmap, shade: u32) {
         let key = (fingerprint(img), W, H, shade | 0x8000_0000);
         if !self.scaled.contains_key(&key) {

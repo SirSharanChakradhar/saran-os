@@ -488,8 +488,7 @@ impl Store {
         let (w, h) = (W as f32, H as f32);
         match &self.wall {
             Some(p) => {
-                g.image(p, 0.0, 0.0, w, h, 0.0, 1.0);
-                g.rect(0.0, 0.0, w, h, 0x8a000000);
+                g.backdrop_layer(p, 0x8a000000); // darkened once, then copied
             }
             None => g.rect(0.0, 0.0, w, h, BG),
         }

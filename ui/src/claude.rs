@@ -3,7 +3,7 @@
 //! (and wakes the screen). A = Allow, X = Deny, B = leave it to the laptop.
 //!
 //! Settings come from private/accounts.cfg (hw::conf): bridge=, bridge_key=.
-use crate::gfx::{self, Align, F, Gfx, H, W};
+use crate::gfx::{Align, F, Gfx, H, W};
 use crate::widgets as wd;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -152,8 +152,7 @@ impl Watcher {
     /// iOS-style alert over the current screen.
     pub fn draw_alert(&self, g: &mut Gfx) {
         let Some(a) = self.alert().cloned() else { return };
-        let behind = gfx::backdrop(&g.px);
-        g.blit(&behind);
+        g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x66000000);
         let (w, h) = (700.0f32, 420.0f32);
         let (x, y) = (W as f32 / 2.0 - w / 2.0, H as f32 / 2.0 - h / 2.0 - 10.0);

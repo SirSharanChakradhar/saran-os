@@ -574,8 +574,7 @@ fn app_bg(g: &mut Gfx) {
         let p = w.get_or_insert_with(wd::app_wallpaper);
         match p {
             Some(p) => {
-                g.image(p, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
-                g.rect(0.0, 0.0, W as f32, H as f32, 0xb3000000);
+                g.backdrop_layer(p, 0xb3000000); // darkened once, then copied
             }
             None => g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000),
         }

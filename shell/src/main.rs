@@ -2979,8 +2979,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         // Noir: the screen behind fades nearly to black
         g.rect(0.0, 0.0, W as f32, H as f32, 0xfa000000);
     } else {
-        let behind = gfx::backdrop(&g.px);
-        g.blit(&behind);
+        g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x33000000);
     }
     let blue = if noir { 0xffffffff } else { 0xff0a84ff };
@@ -3325,6 +3324,7 @@ fn main() {
     let mut screen_on = true;
     let mut held: Option<(i32, Instant, Instant)> = None;
     let mut last_draw = Instant::now() - Duration::from_secs(10);
+    let mut under_at = Instant::now() - Duration::from_secs(10); // when the screen under a sheet was last drawn
     let mut island = saranpod_ui::island::Island::default();
     let mut dynamic = saranpod_ui::notify::Dyn::default();
     let mut island_was = false;
@@ -4132,7 +4132,20 @@ fn main() {
         } else {
             screen
         };
-        if let Some(t) = app.refresh {
+        // what is under a sheet or an app need not be drawn every frame: full-screen apps
+        // paint their own background, Search keeps its frosted copy, and Control Centre and
+        // the small apps reuse theirs (the screen behind is redrawn once a second, for the clock)
+        let full_app = app.apps.open.is_some_and(stock::is_stock);
+        let spot_ready = app.spot.as_ref().is_some_and(|s| s.bg.is_some());
+        let sheet = app.cc.is_some() || (app.apps.open.is_some() && !full_app);
+        g.frost_keep = sheet && g.has_frost() && under_at.elapsed() < Duration::from_secs(1);
+        let skip_under = !app.standby && app.refresh.is_none() && (full_app || spot_ready || g.frost_keep);
+        if !skip_under && sheet {
+            under_at = Instant::now();
+        }
+        if skip_under {
+            // nothing: the screen on top covers it all
+        } else if let Some(t) = app.refresh {
             draw_refresh(&mut g, t);
         } else if app.standby {
             draw_standby(&mut g, &mut app);
