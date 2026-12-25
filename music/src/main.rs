@@ -534,6 +534,8 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         let p = app.stack.last().unwrap();
         (p.title.clone(), p.cover.clone(), p.st.sel, p.rows.len(), p.songs().len())
     };
+    // an album (not a playlist): its songs are on it, so it can have a moving cover
+    let album_of = app.stack.last().unwrap().songs().first().filter(|sg| sg.album == title).map(|sg| (sg.artist.clone(), sg.album.clone()));
     let cover = app.cover(&cover_id, 600);
     // the room takes the cover's colours
     match &cover {
@@ -553,7 +555,9 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
     wd::status(g, &app.sys, 44.0, W as f32 - 44.0);
     let s = 260.0;
     g.shadow(44.0, 96.0, s, s, 22.0, 1.0);
+    let moving = album_of.as_ref().is_some_and(|(ar, al)| saranpod_ui::motion::draw(g, ar, al, 44.0, 96.0, s, 22.0));
     match &cover {
+        _ if moving => {}
         Some(c) => g.image(c, 44.0, 96.0, s, s, 22.0, 1.0),
         None => {
             g.pill(44.0, 96.0, s, s, 22.0, 0x26ffffff);
@@ -882,6 +886,13 @@ fn main() {
         dl_busy: false,
         dl_stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
+    // tests and links: open an album page at start ("--album <id> <title> <cover>")
+    if let Some(i) = std::env::args().position(|a| a == "--album") {
+        let a: Vec<String> = std::env::args().skip(i + 1).take(3).collect();
+        if a.len() == 3 {
+            app.open(a[1].clone(), a[2].clone(), Load::Album(a[0].clone()), true);
+        }
+    }
 
     let mut events = sdl.event_pump().unwrap();
     let mut screen_on = true;
