@@ -354,6 +354,7 @@ impl Store {
                         match r {
                             Ok(()) => {
                                 self.changed = true;
+                                saranpod_ui::notify::post("Store", "down", &format!("{name} installed"), "It's in your App Library");
                                 format!("{name} is in your App Library")
                             }
                             Err(e) => e,

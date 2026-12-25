@@ -334,6 +334,9 @@ impl App {
                 (g, 0) => format!("Downloaded {g} song{}", if g == 1 { "" } else { "s" }),
                 (g, f) => format!("Downloaded {g}, {f} failed"),
             };
+            if got > 0 {
+                saranpod_ui::notify::post("Music", "down", &msg, "Saved to the Downloaded list");
+            }
             let _ = tx.send(Msg::Dl(msg, true));
         });
     }

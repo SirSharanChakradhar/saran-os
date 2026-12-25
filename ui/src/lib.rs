@@ -8,6 +8,7 @@ pub mod ipc;
 pub mod island;
 pub mod keyboard;
 pub mod media;
+pub mod notify;
 pub mod nowplaying;
 pub mod standby;
 pub mod sys;

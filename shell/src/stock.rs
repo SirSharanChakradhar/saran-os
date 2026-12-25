@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// The stock apps: (key, name, icon in res/cuscon).
-pub const STOCK: [(&str, &str, &str); 11] = [
+pub const STOCK: [(&str, &str, &str); 12] = [
     ("storeapp", "Store", "galaxy_store"), // first: the folder's preview shows it
     ("clockapp", "Clock", "clock"),
     ("calc", "Calculator", "calculator"),
@@ -21,6 +21,7 @@ pub const STOCK: [(&str, &str, &str); 11] = [
     ("batteryapp", "Battery", "accubattery"),
     ("files", "Files", "files"),
     ("fitapp", "Fitness", "samsung_health"), // its own program (saran-fit), not a sheet
+    ("notifs", "Notifications", "autonotification"),
 ];
 
 pub fn is_stock(key: &str) -> bool {
@@ -75,6 +76,9 @@ pub struct Stock {
     files: Files,
     pub notes: Notes,
     pub torch: Torch,
+    notifs: Vec<saranpod_ui::notify::Note>, // the Notifications app: kept ones, newest first
+    nsel: usize,
+    nclear: Option<Instant>, // X pressed once: press again to clear all
     pan: Option<(i64, crate::panchang::Day)>, // worked out once a minute
     ntx: Sender<NotesMsg>,
     nrx: Receiver<NotesMsg>,
@@ -98,6 +102,9 @@ impl Stock {
             notes: Notes::default(),
             torch: Torch { level: 10, leds: app_cfg("torch_leds").as_deref() != Some("0"), ..Default::default() },
             pan: None,
+            notifs: vec![],
+            nsel: 0,
+            nclear: None,
             ntx,
             nrx, clock: Clock { t_set: 300, ..Default::default() }, calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
     }
@@ -152,6 +159,7 @@ impl Stock {
         if c.t_end.is_some_and(|e| Instant::now() >= e) {
             c.t_end = None;
             c.ringing = Some(Instant::now());
+            saranpod_ui::notify::post("Clock", "recent", "Timer done", "Your timer has finished");
             c.tab = 2;
             want = Some("clockapp");
             redraw = true;
@@ -189,6 +197,11 @@ impl Stock {
         }
         if key == "storeapp" {
             self.store.open();
+        }
+        if key == "notifs" {
+            self.notifs = saranpod_ui::notify::history();
+            self.nsel = 0;
+            self.nclear = None;
         }
         if key == "files" && self.files.dir.is_none() {
             self.files = Files::default();
@@ -231,6 +244,20 @@ impl Stock {
             "calapp" => self.cal_button(b),
             "files" => self.files_button(b),
             "storeapp" => self.store.button(b),
+            "notifs" => match b {
+                B_B | B_MENU => true,
+                B_X if !self.notifs.is_empty() => {
+                    if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                        saranpod_ui::notify::clear_history();
+                        self.notifs.clear();
+                        self.nclear = None;
+                    } else {
+                        self.nclear = Some(Instant::now());
+                    }
+                    false
+                }
+                _ => false,
+            },
             "weather" => match b {
                 B_B | B_MENU => true,
                 B_A | B_X | B_Y => {
@@ -256,6 +283,10 @@ impl Stock {
             }
             "files" => self.files_hat(dy),
             "storeapp" => self.store.hat(dx, dy),
+            "notifs" if !self.notifs.is_empty() => {
+                self.nsel = (self.nsel as i32 + dy).clamp(0, self.notifs.len() as i32 - 1) as usize;
+                self.nclear = None;
+            }
             "torch" => {
                 let t = &mut self.torch;
                 t.level = (t.level - dy).clamp(1, 10);
@@ -310,6 +341,11 @@ impl Stock {
             }
             "calc" => (vec![("X", "Clear"), ("Y", "=")], vec![("B", "Delete"), ("A", "Press")]),
             "storeapp" => self.store.hints(),
+            "notifs" if self.notifs.is_empty() => (vec![], vec![("B", "Close")]),
+            "notifs" => {
+                let clear = if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Again" } else { "Clear all" };
+                (vec![("X", clear)], vec![("B", "Close")])
+            }
             "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
             "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
             "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
@@ -337,6 +373,7 @@ impl Stock {
             "batteryapp" => self.draw_battery(g),
             "files" => self.draw_files(g),
             "storeapp" => self.store.draw(g),
+            "notifs" => self.draw_notifs(g),
             "torch" => {
                 self.draw_torch(g);
                 return; // a plain lit screen: no status bar
@@ -1961,6 +1998,62 @@ impl Stock {
     }
 
     // ---------------------------------------------------------------- Battery
+
+    /// Notifications: the kept ones as glass cards, newest first, like Notification Centre.
+    fn draw_notifs(&mut self, g: &mut Gfx) {
+        use saranpod_ui::notify::{ago, colour};
+        app_bg(g);
+        let n = self.notifs.len();
+        let sub = match n {
+            0 => "You're all caught up".to_string(),
+            1 => "1 notification".to_string(),
+            _ => format!("{n} notifications"),
+        };
+        g.text(F::Bold, 56.0, "Notifications", 44.0, 118.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 24.0, &sub, 46.0, 154.0, 0x99ffffff, Align::Left);
+        if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+            g.text(F::Semi, 22.0, "Press X again to clear all", wd::RAIL_EDGE - 10.0, 154.0, 0xffff453a, Align::Right);
+        }
+        let (x, w) = (40.0f32, wd::RAIL_EDGE - 40.0);
+        let top = 180.0f32;
+        let ch = 112.0f32;
+        let step = ch + 12.0;
+        if n == 0 {
+            g.circle((x + w / 2.0), 420.0, 54.0, 0x26ffffff);
+            g.glyph("check", x + w / 2.0, 420.0, 52.0, 0xccffffff);
+            g.text(F::Semi, 28.0, "No notifications", x + w / 2.0, 520.0, 0xccffffff, Align::Center);
+            return;
+        }
+        let vis = ((H as f32 - top - 16.0) / step).floor().max(1.0) as usize;
+        let first = self.nsel.saturating_sub(vis.saturating_sub(1)).min(n.saturating_sub(vis));
+        for (k, i) in (first..n).take(vis).enumerate() {
+            let it = &self.notifs[i];
+            let y = top + k as f32 * step;
+            let on = i == self.nsel;
+            g.glass(x, y, w, ch, 30.0);
+            if on {
+                g.ring_rrect(x, y, w, ch, 30.0, 2.0, 0x8cffffff);
+            }
+            let ic = 64.0;
+            g.pill(x + 20.0, y + (ch - ic) / 2.0, ic, ic, ic * 0.26, colour(&it.app));
+            let gl = if it.glyph.is_empty() { "info" } else { it.glyph.as_str() };
+            if gl == "note" {
+                g.note(x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.55, 0xffffffff);
+            } else {
+                g.glyph(gl, x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.56, 0xffffffff);
+            }
+            let tx = x + 20.0 + ic + 18.0;
+            let tw = x + w - 24.0 - tx;
+            g.text(F::Semi, 18.0, &it.app.to_uppercase(), tx, y + 32.0, 0x99ffffff, Align::Left);
+            g.text(F::Med, 18.0, &ago(it.t), x + w - 24.0, y + 32.0, 0x8cffffff, Align::Right);
+            let t = g.fit(F::Bold, 26.0, &it.title, tw);
+            g.text(F::Bold, 26.0, &t, tx, y + 64.0, 0xffffffff, Align::Left);
+            if !it.body.is_empty() {
+                let b = g.fit(F::Med, 21.0, &it.body, tw);
+                g.text(F::Med, 21.0, &b, tx, y + 92.0, 0xccffffff, Align::Left);
+            }
+        }
+    }
 
     fn draw_battery(&mut self, g: &mut Gfx) {
         let (w, h) = (APP_W, H as f32);

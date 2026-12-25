@@ -1412,6 +1412,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "files" => (0xff1a8cff, ""),
         "storeapp" => (0xff0a6cff, "apps"),
         "fitapp" => (0xff30d158, "bolt"),
+        "notifs" => (0xffff3b30, "info"),
         _ => return false,
     };
     let r = s * 0.225;
@@ -3283,6 +3284,10 @@ fn main() {
     let mut held: Option<(i32, Instant, Instant)> = None;
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut island = saranpod_ui::island::Island::default();
+    let mut dynamic = saranpod_ui::notify::Dyn::default();
+    let mut island_was = false;
+    // the battery watcher: (last checked, charging, the lowest warning given)
+    let mut batt_watch: (Instant, Option<bool>, u32) = (Instant::now(), None, 100);
     let mut last_poll = Instant::now() - Duration::from_secs(10);
     let mut last_stats = Instant::now();
     let mut dirty = true;
@@ -3992,6 +3997,36 @@ fn main() {
             continue;
         }
         let island_live = island.poll();
+        // the system tells you: charger in or out, battery low (20 %, then 10 %)
+        if batt_watch.0.elapsed() > Duration::from_secs(5) {
+            batt_watch.0 = Instant::now();
+            let (pct, chg) = app.sys.battery();
+            if let Some(was) = batt_watch.1 {
+                if chg && !was {
+                    saranpod_ui::notify::post("Battery", "bolt", "Charging", &format!("{pct}% · plugged in"));
+                    batt_watch.2 = 100;
+                } else if !chg && was {
+                    saranpod_ui::notify::post("Battery", "bolt", "Not charging", &format!("{pct}% · unplugged"));
+                }
+            }
+            if !chg {
+                for lim in [20u32, 10] {
+                    if pct <= lim && batt_watch.2 > lim {
+                        batt_watch.2 = lim;
+                        saranpod_ui::notify::post("Battery", "bolt", "Battery low", &format!("{pct}% left · plug in soon"));
+                        break;
+                    }
+                }
+            }
+            batt_watch.1 = Some(chg);
+        }
+        let dyn_live = dynamic.poll();
+        // one full frame after a pop-up goes, so nothing of it stays behind
+        if island_was && !(island_live || dyn_live) {
+            dirty = true;
+        }
+        island_was = island_live || dyn_live;
+        let island_live = island_live || dyn_live;
         let animating = app.lib.is_none() && app.stack.last().map(|s| s.st.animating(s.items.len())).unwrap_or(false);
         let toast_live = (app.now && app.npui.busy()) || app.toast.as_ref().map(|t| t.1.elapsed() < Duration::from_millis(1800)).unwrap_or(false);
         if !toast_live {
@@ -4070,6 +4105,7 @@ fn main() {
             wd::toast(&mut g, &s);
         }
         island.draw(&mut g);
+        dynamic.draw(&mut g);
         g.maybe_shot();
         let t_paint = t_draw.elapsed();
         tex.update(None, g.px.data(), (W * 4) as usize).ok();

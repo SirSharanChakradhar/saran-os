@@ -484,7 +484,7 @@ pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
             "start" | "play" | "resume" => "play",
             "pause" | "stop" => "pause",
             "add" | "add city" | "new" | "new note" => "plus",
-            "remove" | "delete" | "deny" | "forget" => "xmark",
+            "remove" | "delete" | "deny" | "forget" | "clear all" => "xmark",
             "reset" | "clear" | "refresh" | "test again" | "scan again" | "restart" => "restart",
             "options" | "settings" | "more" => "sliders",
             "search" => "search",
