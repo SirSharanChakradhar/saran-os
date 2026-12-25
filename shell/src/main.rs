@@ -1479,28 +1479,28 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
 
     pmark(&mut pt, "backdrop");
     // ---- menu: a title card and the list, or tiles and an actions card
-    let (mx, my, mw, mh) = (32.0f32, 76.0f32, 404.0f32, home_h(app));
+    let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let rects = menu_rects(app.cfg.tiles, mh);
     let date = fmt_date(app.cfg.datefmt);
     if !app.cfg.tiles {
-        g.glass(mx, my, mw, 116.0, 36.0);
+        g.glass(mx, my, mw, TITLE_H, 32.0);
         // shrink a long title (or large text) to fit before cutting it
-        let mut ts = 44.0;
+        let mut ts = 38.0;
         while ts > 30.0 && g.fonts.width(F::Bold, ts, &app.cfg.title) > mw - 60.0 {
             ts -= 2.0;
         }
         let title = g.fit(F::Bold, ts, &app.cfg.title, mw - 60.0);
-        g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 62.0, 0xffffffff, Align::Center);
-        g.text(F::Med, 23.0, &date, mx + mw / 2.0, my + 94.0, 0x99ffffff, Align::Center);
-        g.glass(mx, my + 132.0, mw, mh - 132.0, 36.0);
+        g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 21.0, &date, mx + mw / 2.0, my + 79.0, 0x99ffffff, Align::Center);
+        g.glass(mx, my + LIST_Y, mw, mh - LIST_Y, 32.0);
         for (i, (t, glyph, _, icon)) in MENU.iter().enumerate() {
             let (rx, ry, rw, rh) = rects[i];
             let on = app.zone == Zone::Menu && app.menu_sel == i;
             if on {
                 g.pill(rx, ry + 3.0, rw, rh - 6.0, (rh - 6.0) / 2.0, 0x33ffffff);
             }
-            menu_icon(g, app, icon, glyph, rx + 16.0, ry + rh / 2.0 - 24.0, 48.0, accent);
-            g.text(F::Semi, 29.0, t, rx + 84.0, ry + rh / 2.0 + 10.0, 0xffffffff, Align::Left);
+            menu_icon(g, app, icon, glyph, rx + 14.0, ry + rh / 2.0 - 21.0, 42.0, accent);
+            g.text(F::Semi, 27.0, t, rx + 72.0, ry + rh / 2.0 + 9.0, 0xffffffff, Align::Left);
             if on {
                 g.chevron(rx + rw - 28.0, ry + rh / 2.0, 0xffffffff);
             }
@@ -1776,7 +1776,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
 /// saved picture under the card and redraw just the card, not the whole screen.
 fn draw_home_partial(g: &mut Gfx, app: &mut App) -> bool {
     let Some(pre) = app.pre_music.as_ref() else { return false };
-    let (mx, my, mw, mh) = (32.0f32, 76.0f32, 404.0f32, home_h(app));
+    let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let pinned = app.cfg.home.iter().take(2).count();
     let ux = mx + mw + 20.0;
     let uh = if pinned == 0 { mh } else { 320.0 };
@@ -1928,11 +1928,20 @@ fn tiles_h(mh: f32) -> f32 {
     mh - 132.0
 }
 
+/// Width of Home's menu column: the list is slimmer than the tiles.
+fn menu_w(tiles: bool) -> f32 {
+    if tiles { 404.0 } else { 340.0 }
+}
+
+/// List style: height of the title card, and where the list starts below it.
+const TITLE_H: f32 = 96.0;
+const LIST_Y: f32 = TITLE_H + 14.0;
+
 fn menu_rects(tiles: bool, mh: f32) -> [Rect4; 6] {
-    let (mx, my, mw) = (32.0f32, 76.0f32, 404.0f32);
+    let (mx, my, mw) = (32.0f32, 76.0f32, menu_w(tiles));
     if !tiles {
-        let rh = ((mh - 132.0 - 22.0) / 6.0).floor();
-        let y0 = my + 132.0 + 11.0;
+        let rh = ((mh - LIST_Y - 22.0) / 6.0).floor();
+        let y0 = my + LIST_Y + 11.0;
         std::array::from_fn(|i| (mx + 12.0, y0 + i as f32 * rh, mw - 24.0, rh))
     } else {
         let (t, gap) = (176.0, 20.0);
@@ -2717,7 +2726,7 @@ fn geo_move(rects: &[Rect4], sel: usize, dx: i32, dy: i32) -> Option<usize> {
 
 /// Everything you can select on Home, in screen space: menu rows, the music card, dock icons.
 fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let (mx, my, mw, mh) = (32.0f32, 76.0f32, 404.0f32, home_h(app));
+    let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(app.cfg.tiles, mh).iter().enumerate().map(|(i, &r)| (Zone::Menu, i, r)).collect();
     let (ux, uy) = (mx + mw + 20.0, my);
     let uh = if app.cfg.home.is_empty() { mh } else { 320.0 };
