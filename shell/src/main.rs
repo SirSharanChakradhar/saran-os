@@ -72,10 +72,17 @@ struct Cfg {
     autolock: usize,    // AUTOLOCK index: the screen turns off after this long without a press
     world: String,      // the World Clock widget's time zone ("Asia/Kolkata")
     standby_off: usize, // STANDBY_OFF index: StandBy's screen turns off after this long
+    title_card: bool,   // List style: the title card at the top of the menu column
+    small: [String; 2], // List style: the two small widgets under the menu ("none" = empty)
+    music_card: usize,  // 0 big, 1 compact (pinned apps under it), 2 hidden (pinned apps fill)
 }
 
 /// Display › Auto-Lock: (shown as, seconds; 0 = never).
 /// How long StandBy stays lit while charging (then the screen sleeps; Power wakes it).
+/// The small widgets Home can show under the menu: (key, shown as).
+pub const SMALL_KINDS: [(&str, &str); 7] = [("calendar", "Calendar"), ("battery", "Battery"), ("clock", "Clock"), ("analog", "Analog clock"), ("world", "World clock"), ("glass", "Glass clock"), ("none", "None")];
+pub const MUSIC_CARD: [&str; 3] = ["Big", "Compact", "Hidden"];
+
 pub const STANDBY_OFF: [(&str, u64); 5] = [("Never", 0), ("After 10 minutes", 600), ("After 30 minutes", 1800), ("After 1 hour", 3600), ("After 3 hours", 10800)];
 /// Clearing screen ghosting: a slow full-screen colour cycle for this long (any button stops it).
 pub const REFRESH_SECS: u64 = 600;
@@ -98,12 +105,15 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1) }
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), title_card: get("title_card", true), small: {
+            let v: Vec<String> = raw("small").map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| SMALL_KINDS.iter().any(|s| s.0 == k)).collect()).unwrap_or_default();
+            [v.first().cloned().unwrap_or_else(|| "calendar".into()), v.get(1).cloned().unwrap_or_else(|| "battery".into())]
+        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0) }
     }
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -632,7 +642,7 @@ struct Lib {
 
 /// The app menu's options for an app.
 fn app_menu(pinned: bool) -> [&'static str; 3] {
-    [if pinned { "Unpin from dock" } else { "Pin to dock" }, "Hide", "Delete"]
+    [if pinned { "Unpin from Home" } else { "Pin to Home" }, "Hide", "Delete"]
 }
 
 const LIB_COLS: usize = 4;
@@ -683,7 +693,8 @@ enum Zone {
     Menu,
     Music,
     Dock,
-    Pin, // a widget pinned to Home (pin_sel)
+    Pin,  // a widget pinned to Home (pin_sel)
+    Grid, // a pinned app in Home's app grid (grid_sel)
 }
 
 // (title, fallback glyph, action, Cuscon icon in res/icons/ui)
@@ -705,7 +716,9 @@ const DOCK: [(&str, Act, &str, &str); 4] = [
 ];
 
 /// Apps that can be pinned to the dock, after Saran's own.
-const MAX_PINS: usize = 3;
+const MAX_PINS: usize = 12;
+/// Pinned apps the side rail shows (Home's app grid shows them all).
+const RAIL_PINS: usize = 3;
 
 /// Saran's own apps in the dock: none. Home's menu already has Music, Files, Apps and
 /// Settings, so the dock holds only what the menu doesn't: pinned and recent apps.
@@ -731,7 +744,7 @@ impl Cfg {
         if self.tiles {
             return vec![];
         }
-        let mut v: Vec<String> = self.pins.clone();
+        let mut v: Vec<String> = self.pins.iter().take(RAIL_PINS).cloned().collect();
         for r in &self.recents {
             if v.len() >= DOCK_MAX {
                 break;
@@ -964,6 +977,7 @@ struct App {
     stats: Stats,
     zone: Zone,
     menu_sel: usize,
+    grid_sel: usize,
     dock_sel: usize,
     pin_sel: usize,
     apps: apps::Apps,
@@ -1474,15 +1488,16 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         wd::backdrop(g, wp.as_ref(), accent, 0x40000000);
     }
     // no song: the music card is a big clock, so the small one in the status bar goes
-    wd::status_bar(g, &app.sys, 48.0, W as f32 - 48.0, app.music.song.is_some());
+    wd::status_bar(g, &app.sys, 48.0, W as f32 - 48.0, app.music.song.is_some() || app.cfg.music_card == 2);
     let _ = accent;
 
     pmark(&mut pt, "backdrop");
     // ---- menu: a title card and the list, or tiles and an actions card
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
-    let rects = menu_rects(app.cfg.tiles, mh);
+    let rects = menu_rects(&app.cfg, mh);
     let date = fmt_date(app.cfg.datefmt);
     if !app.cfg.tiles {
+        if app.cfg.title_card {
         g.glass(mx, my, mw, TITLE_H, 32.0);
         // shrink a long title (or large text) to fit before cutting it
         let mut ts = 38.0;
@@ -1492,12 +1507,19 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         let title = g.fit(F::Bold, ts, &app.cfg.title, mw - 60.0);
         g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, 0xffffffff, Align::Center);
         g.text(F::Med, 21.0, &date, mx + mw / 2.0, my + 79.0, 0x99ffffff, Align::Center);
-        let (lb, small) = list_box(mh);
-        g.glass(mx, my + LIST_Y, mw, lb, 32.0);
-        // two small widgets under the list, like an iPhone's small widgets
-        let wy = my + LIST_Y + lb + 14.0;
-        draw_widget(g, app, "calendar", mx, wy, small, small);
-        draw_widget(g, app, "battery", mx + small + 14.0, wy, small, small);
+        }
+        let (lb, small) = list_box(&app.cfg, mh);
+        let top = list_top(&app.cfg);
+        // the list card hugs its rows (rows stop growing past 96 px)
+        let lb = lb.min(4.0 * 96.0 + 22.0);
+        g.glass(mx, my + top, mw, lb, 32.0);
+        // two small widgets under the list, like an iPhone's small widgets (Settings › Home Screen)
+        let wy = my + mh - small;
+        for (k, kind) in app.cfg.small.clone().iter().enumerate() {
+            if kind != "none" {
+                draw_widget(g, app, kind, mx + k as f32 * (small + 14.0), wy, small, small);
+            }
+        }
         for (i, (t, glyph, _, icon)) in MENU.iter().enumerate().take(4) {
             let (rx, ry, rw, rh) = rects[i];
             let on = app.zone == Zone::Menu && app.menu_sel == i;
@@ -1554,7 +1576,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
     let uw = home_right(app) - ux;
-    let uh = if pinned.is_empty() { mh } else { 320.0 };
+    let uh = music_h(app, mh);
     pmark(&mut pt, "music");
     // ---- pinned widgets (chosen on the Widgets page); none pinned = no boxes
     if !pinned.is_empty() {
@@ -1570,6 +1592,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             draw_widget(g, app, w, wx, sy, sw, sh);
         }
     }
+    draw_grid(g, app);
     page_dots(g, 1);
 
     pmark(&mut pt, "pinned");
@@ -1625,6 +1648,39 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     }
 }
 
+/// Home's app grid (pinned apps, with their names), or how to pin when there are none.
+fn draw_grid(g: &mut Gfx, app: &mut App) {
+    if app.cfg.tiles || app.cfg.music_card == 0 || !app.cfg.home.is_empty() {
+        return;
+    }
+    let rects = grid_rects(app);
+    if rects.is_empty() {
+        let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(false), home_h(app));
+        let ux = mx + mw + 20.0;
+        let uw = home_right(app) - ux;
+        let uh = music_h(app, mh);
+        let gy = if uh > 0.0 { my + uh + 20.0 } else { my };
+        let gh = (my + mh - gy).min(200.0);
+        g.glass(ux, gy, uw, gh, 32.0);
+        g.text(F::Semi, 24.0, "Pin your apps here", ux + uw / 2.0, gy + gh / 2.0 - 6.0, 0xffffffff, Align::Center);
+        g.text(F::Med, 19.0, "App Library › X › Pin to Home", ux + uw / 2.0, gy + gh / 2.0 + 26.0, 0x99ffffff, Align::Center);
+        return;
+    }
+    let pins = app.cfg.pins.clone();
+    for (k, &(x, y, w, _)) in rects.iter().enumerate() {
+        let Some(p) = pins.get(k) else { break };
+        if app.zone == Zone::Grid && app.grid_sel == k {
+            g.focus_card(x - 10.0, y - 10.0, w + 20.0, w + 20.0, 26.0);
+        }
+        match p.strip_prefix("app:") {
+            Some(key) => draw_app_icon(g, app, "stock", key, x, y, w),
+            None => draw_app_icon(g, app, "app", &pak_name(p), x, y, w),
+        }
+        let name = g.fit(F::Semi, 18.0, &dock_name(p), w + 36.0);
+        g.text(F::Semi, 18.0, &name, x + w / 2.0, y + w + 26.0, 0xe6ffffff, Align::Center);
+    }
+}
+
 /// Home's music card (Now Playing, or a big clock when nothing plays).
 fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
     let accent = app.theme.accent;
@@ -1632,7 +1688,10 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
     let pinned: Vec<String> = app.cfg.home.iter().take(2).cloned().collect();
     let (ux, uy) = (mx + mw + 20.0, my);
     let uw = home_right(app) - ux;
-    let uh = if pinned.is_empty() { mh } else { 320.0 };
+    let uh = music_h(app, mh);
+    if uh <= 0.0 {
+        return; // hidden in Settings › Home Screen
+    }
     let xl = uh > 400.0;
     let card_focused = app.zone == Zone::Music;
     if card_focused {
@@ -1784,7 +1843,11 @@ fn draw_home_partial(g: &mut Gfx, app: &mut App) -> bool {
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let pinned = app.cfg.home.iter().take(2).count();
     let ux = mx + mw + 20.0;
-    let uh = if pinned == 0 { mh } else { 320.0 };
+    let _ = pinned;
+    let uh = music_h(app, mh);
+    if uh <= 0.0 {
+        return false;
+    }
     // the card plus its shadow and glow; below it only as far as its shadow (the dock
     // or the pinned widgets come next and are not redrawn)
     let x0 = (ux - 24.0).max(0.0) as usize;
@@ -1944,17 +2007,56 @@ const LIST_Y: f32 = TITLE_H + 14.0;
 
 /// List style: Settings and Power live on the rail, so the list shows the first four; two
 /// small square widgets sit under it. (list card height, small widget size)
-fn list_box(mh: f32) -> (f32, f32) {
+fn list_box(cfg: &Cfg, mh: f32) -> (f32, f32) {
     let small = ((menu_w(false) - 14.0) / 2.0).floor();
-    (mh - LIST_Y - small - 14.0, small)
+    let room = mh - list_top(cfg);
+    if cfg.small.iter().all(|k| k == "none") { (room, small) } else { (room - small - 14.0, small) }
 }
 
-fn menu_rects(tiles: bool, mh: f32) -> [Rect4; 6] {
+/// Where the list card starts: under the title card, or at the top when it is hidden.
+fn list_top(cfg: &Cfg) -> f32 {
+    if cfg.title_card { LIST_Y } else { 0.0 }
+}
+
+/// The music card's height: the whole column, compact (320), or none (hidden).
+fn music_h(app: &App, mh: f32) -> f32 {
+    match app.cfg.music_card {
+        2 => 0.0,
+        1 => 320.0,
+        _ if !app.cfg.home.is_empty() => 320.0,
+        _ => mh,
+    }
+}
+
+/// Home's app grid: the pinned apps in the room the music card leaves (compact or hidden,
+/// with no widgets pinned under it). Each icon's square.
+fn grid_rects(app: &App) -> Vec<Rect4> {
+    if app.cfg.tiles || app.cfg.music_card == 0 || !app.cfg.home.is_empty() {
+        return vec![];
+    }
+    let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(false), home_h(app));
+    let ux = mx + mw + 20.0;
+    let uw = home_right(app) - ux;
+    let uh = music_h(app, mh);
+    let gy = if uh > 0.0 { my + uh + 20.0 } else { my };
+    let gh = my + mh - gy;
+    let (isz, cw, ch) = (84.0f32, 124.0f32, 132.0f32);
+    let cols = ((uw / cw) as usize).max(1);
+    let rows = ((gh / ch) as usize).max(1);
+    let n = app.cfg.pins.len().min(cols * rows);
+    let used_w = cols.min(n.max(1)) as f32 * cw;
+    let x0 = ux + (uw - cols as f32 * cw) / 2.0 + (cw - isz) / 2.0;
+    let _ = used_w;
+    (0..n).map(|k| (x0 + (k % cols) as f32 * cw, gy + 10.0 + (k / cols) as f32 * ch, isz, isz)).collect()
+}
+
+fn menu_rects(app_cfg: &Cfg, mh: f32) -> [Rect4; 6] {
+    let tiles = app_cfg.tiles;
     let (mx, my, mw) = (32.0f32, 76.0f32, menu_w(tiles));
     if !tiles {
-        let (lb, _) = list_box(mh);
-        let rh = ((lb - 22.0) / 4.0).floor();
-        let y0 = my + LIST_Y + 11.0;
+        let (lb, _) = list_box(app_cfg, mh);
+        let rh = ((lb - 22.0) / 4.0).floor().min(96.0);
+        let y0 = my + list_top(app_cfg) + 11.0;
         // Settings and Power (4, 5): not in the list, so nowhere to move to
         std::array::from_fn(|i| if i < 4 { (mx + 12.0, y0 + i as f32 * rh, mw - 24.0, rh) } else { (-1000.0, -1000.0, 0.0, 0.0) })
     } else {
@@ -2745,11 +2847,16 @@ fn geo_move(rects: &[Rect4], sel: usize, dx: i32, dy: i32) -> Option<usize> {
 /// Everything you can select on Home, in screen space: menu rows, the music card, dock icons.
 fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
-    let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(app.cfg.tiles, mh).iter().enumerate().filter(|(_, r)| r.2 > 0.0).map(|(i, &r)| (Zone::Menu, i, r)).collect();
+    let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(&app.cfg, mh).iter().enumerate().filter(|(_, r)| r.2 > 0.0).map(|(i, &r)| (Zone::Menu, i, r)).collect();
     let (ux, uy) = (mx + mw + 20.0, my);
-    let uh = if app.cfg.home.is_empty() { mh } else { 320.0 };
+    let uh = music_h(app, mh);
     let uw = home_right(app) - ux;
-    t.push((Zone::Music, 0, (ux, uy, uw, uh)));
+    if uh > 0.0 {
+        t.push((Zone::Music, 0, (ux, uy, uw, uh)));
+    }
+    for (k, r) in grid_rects(app).into_iter().enumerate() {
+        t.push((Zone::Grid, k, r));
+    }
     let pinned: Vec<&String> = app.cfg.home.iter().take(2).collect();
     if !pinned.is_empty() {
         let sy = uy + uh + 20.0;
@@ -3047,6 +3154,7 @@ fn main() {
         stats: Stats::read(),
         zone: Zone::Menu,
         menu_sel: 0,
+        grid_sel: 0,
         dock_sel: 0,
         pin_sel: 0,
         apps: apps::Apps::new(),
@@ -3083,6 +3191,7 @@ fn main() {
         match l.split_once('=') {
             Some(("zone", "music")) => app.zone = Zone::Music,
             Some(("zone", "pin")) => app.zone = Zone::Pin,
+            Some(("zone", "grid")) => app.zone = Zone::Grid,
             Some(("app", v)) => app.apps.open(v),
             Some(("zone", "dock")) if !app.cfg.dock_list().is_empty() => app.zone = Zone::Dock,
             Some(("menu", v)) => app.menu_sel = v.parse().unwrap_or(0).min(if app.cfg.tiles { MENU.len() - 1 } else { 3 }),
@@ -3371,7 +3480,7 @@ fn main() {
                                             app.cfg.pins.remove(k);
                                             app.toast(&format!("{name} unpinned"));
                                         } else if app.cfg.pins.len() >= MAX_PINS {
-                                            app.toast(&format!("The dock holds {MAX_PINS} apps: unpin one first"));
+                                            app.toast(&format!("Home holds {MAX_PINS} pinned apps: unpin one first"));
                                         } else {
                                             app.cfg.pins.push(cmd.clone());
                                             app.toast(&format!("{name} pinned to the dock"));
@@ -3458,7 +3567,7 @@ fn main() {
                                         app.cfg.pins.remove(k);
                                         app.toast(&format!("{name} unpinned"));
                                     } else if app.cfg.pins.len() >= MAX_PINS {
-                                        app.toast(&format!("The dock holds {MAX_PINS} apps: unpin one first"));
+                                        app.toast(&format!("Home holds {MAX_PINS} pinned apps: unpin one first"));
                                     } else {
                                         app.cfg.pins.push(cmd);
                                         app.toast(&format!("{name} pinned to the dock"));
@@ -3496,6 +3605,14 @@ fn main() {
                                         }
                                     }
                                     Zone::Dock => app.activate_dock(),
+                                    Zone::Grid => {
+                                        if let Some(launch) = app.cfg.pins.get(app.grid_sel).cloned() {
+                                            match launch.strip_prefix("app:") {
+                                                Some(k) => app.apps.open(k),
+                                                None => app.launch_pak(&launch),
+                                            }
+                                        }
+                                    }
                                     Zone::Pin => {
                                         if let Some(key) = app.cfg.home.get(app.pin_sel).cloned() {
                                             if apps::is_app(&key) {
@@ -3646,6 +3763,7 @@ fn main() {
                             Zone::Music => 0,
                             Zone::Dock => app.dock_sel,
                             Zone::Pin => app.pin_sel,
+                            Zone::Grid => app.grid_sel,
                         };
                         let cur = t.iter().position(|x| x.0 == app.zone && x.1 == cur_sel).unwrap_or(0);
                         match geo_move(&rects, cur, dx, dy) {
@@ -3656,6 +3774,7 @@ fn main() {
                                     Zone::Menu => app.menu_sel = i,
                                     Zone::Dock => app.dock_sel = i,
                                     Zone::Pin => app.pin_sel = i,
+                                    Zone::Grid => app.grid_sel = i,
                                     Zone::Music => {}
                                 }
                             }
@@ -3923,6 +4042,7 @@ fn main() {
         Zone::Music => "music",
         Zone::Dock => "dock",
         Zone::Pin => "pin",
+        Zone::Grid => "grid",
     };
     let lib = match &app.lib {
         Some(l) => match l.open {

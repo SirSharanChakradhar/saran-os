@@ -526,6 +526,15 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 ],
             },
             Group {
+                title: "Layout",
+                rows: vec![
+                    row("titlecard", "Title card", Ctl::Toggle(app.cfg.title_card)),
+                    row("small0", "Small widget, left", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[0]).unwrap_or(0), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
+                    row("small1", "Small widget, right", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[1]).unwrap_or(1), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
+                    row("musiccard", "Music card", Ctl::Popup(app.cfg.music_card, crate::MUSIC_CARD.to_vec(), vec![])),
+                ],
+            },
+            Group {
                 title: "Music",
                 rows: vec![
                     row("widget", "Music widget", Ctl::Popup(app.widget_style, WIDGET_STYLES.to_vec(), vec![])),
@@ -775,6 +784,10 @@ fn toggle(app: &mut App, key: &str) {
             cfg_set(APPS_CFG, "torch_leds", if on { "1" } else { "0" });
             app.apps.stock.torch.leds = on;
         }
+        "titlecard" => {
+            app.cfg.title_card = !app.cfg.title_card;
+            app.cfg.save();
+        }
         "clock12" => {
             app.cfg.clock12 = !app.cfg.clock12;
             saranpod_ui::set_12h(app.cfg.clock12);
@@ -981,6 +994,16 @@ fn choose(app: &mut App, key: &str, i: usize) {
         }
         "datefmt" => {
             app.cfg.datefmt = i;
+            app.cfg.save();
+        }
+        "small0" | "small1" => {
+            if let Some(k) = crate::SMALL_KINDS.get(i) {
+                app.cfg.small[(key == "small1") as usize] = k.0.to_string();
+                app.cfg.save();
+            }
+        }
+        "musiccard" => {
+            app.cfg.music_card = i;
             app.cfg.save();
         }
         "tz" => {
