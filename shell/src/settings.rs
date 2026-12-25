@@ -1410,11 +1410,16 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
     for (i, (name, glyph, colour)) in CATS.iter().enumerate().skip(first).take(fit) {
         let y = sy + 74.0 + (i - first) as f32 * rh;
         if i == cat {
-            let sel = if right { 0x26ffffff } else if gfx::noir() { 0xffffffff } else { accent };
-            g.pill(sx + 10.0, y + 3.0, sw - 20.0, rh - 6.0, 14.0, sel);
+            // the chosen section: a glass lens while the list has focus, a faint pill after
+            if right {
+                g.pill(sx + 10.0, y + 3.0, sw - 20.0, rh - 6.0, (rh - 6.0) / 2.0, 0x1fffffff);
+            } else {
+                g.glass(sx + 8.0, y + 1.0, sw - 16.0, rh - 2.0, (rh - 2.0) / 2.0);
+            }
         }
+        let _ = accent;
         squircle(g, sx + 42.0, y + rh / 2.0, 36.0, *colour, glyph);
-        let fg = if i == cat && !right { if gfx::noir() { 0xff000000 } else { on_accent(accent) } } else { 0xffffffff };
+        let fg = 0xffffffff;
         g.text(F::Semi, 25.0, name, sx + 76.0, y + rh / 2.0 + 9.0, fg, Align::Left);
     }
     // more sections above or below
@@ -1483,13 +1488,14 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let Some(ui) = app.set.as_ref() else { return };
     let (cat, right, row, popup) = (ui.cat, ui.right, ui.row, ui.popup);
     let accent = app.theme.accent;
-    let wp = if app.cfg.wallpaper { app.theme.wallpaper(None) } else { None };
-    wd::backdrop(g, wp.as_ref(), accent, 0x80000000);
+    // the same wallpaper as Home, dimmed for reading (design guide §2)
+    let wp = crate::wallpaper(app, None);
+    wd::backdrop(g, wp.as_ref(), accent, 0x99000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
 
     // ---- sidebar (or, while a shape or glass slider is focused, a live preview)
     let (sx, sy, sw) = (28.0, 76.0, 296.0);
-    let sh = H as f32 - sy - 72.0;
+    let sh = H as f32 - sy - 24.0;
     let groups = page(app, cat);
     let ctl = controls(&groups);
     let focus = if right { ctl.get(row).copied() } else { None };
@@ -1501,7 +1507,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     }
 
     // ---- page
-    let (px, pw) = (sx + sw + 24.0, W as f32 - (sx + sw + 24.0) - 28.0);
+    let (px, pw) = (sx + sw + 24.0, wd::RAIL_EDGE - (sx + sw + 24.0));
     let (ptop, pbot) = (sy, sy + sh);
     let rh = 64.0;
     // lay out, then scroll so the focused row stays in view
@@ -1672,7 +1678,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         (false, false) => "Open",
         (false, true) => "Change",
     };
-    wd::hints(g, &[("MENU", "Home"), ("SELECT", "Control")], &[("B", "Back"), ("A", a)]);
+    // the side rail: Back and the main action (design guide §3)
+    let glyph = if right || popup.is_some() { "check" } else { "apps" };
+    wd::side_rail(g, &[wd::RailItem { glyph: "back", key: "B", name: "Back", tint: false }, wd::RailItem { glyph, key: "A", name: a, tint: true }], None);
     if let Some((_, kb)) = app.set.as_ref().and_then(|u| u.kb.as_ref()) {
         kb.draw(g, accent);
     }

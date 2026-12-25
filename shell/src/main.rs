@@ -1492,8 +1492,13 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         let title = g.fit(F::Bold, ts, &app.cfg.title, mw - 60.0);
         g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, 0xffffffff, Align::Center);
         g.text(F::Med, 21.0, &date, mx + mw / 2.0, my + 79.0, 0x99ffffff, Align::Center);
-        g.glass(mx, my + LIST_Y, mw, mh - LIST_Y, 32.0);
-        for (i, (t, glyph, _, icon)) in MENU.iter().enumerate() {
+        let (lb, small) = list_box(mh);
+        g.glass(mx, my + LIST_Y, mw, lb, 32.0);
+        // two small widgets under the list, like an iPhone's small widgets
+        let wy = my + LIST_Y + lb + 14.0;
+        draw_widget(g, app, "calendar", mx, wy, small, small);
+        draw_widget(g, app, "battery", mx + small + 14.0, wy, small, small);
+        for (i, (t, glyph, _, icon)) in MENU.iter().enumerate().take(4) {
             let (rx, ry, rw, rh) = rects[i];
             let on = app.zone == Zone::Menu && app.menu_sel == i;
             if on {
@@ -1937,12 +1942,21 @@ fn menu_w(tiles: bool) -> f32 {
 const TITLE_H: f32 = 96.0;
 const LIST_Y: f32 = TITLE_H + 14.0;
 
+/// List style: Settings and Power live on the rail, so the list shows the first four; two
+/// small square widgets sit under it. (list card height, small widget size)
+fn list_box(mh: f32) -> (f32, f32) {
+    let small = ((menu_w(false) - 14.0) / 2.0).floor();
+    (mh - LIST_Y - small - 14.0, small)
+}
+
 fn menu_rects(tiles: bool, mh: f32) -> [Rect4; 6] {
     let (mx, my, mw) = (32.0f32, 76.0f32, menu_w(tiles));
     if !tiles {
-        let rh = ((mh - LIST_Y - 22.0) / 6.0).floor();
+        let (lb, _) = list_box(mh);
+        let rh = ((lb - 22.0) / 4.0).floor();
         let y0 = my + LIST_Y + 11.0;
-        std::array::from_fn(|i| (mx + 12.0, y0 + i as f32 * rh, mw - 24.0, rh))
+        // Settings and Power (4, 5): not in the list, so nowhere to move to
+        std::array::from_fn(|i| if i < 4 { (mx + 12.0, y0 + i as f32 * rh, mw - 24.0, rh) } else { (-1000.0, -1000.0, 0.0, 0.0) })
     } else {
         let (t, gap) = (176.0, 20.0);
         let gh = tiles_h(mh);
@@ -2727,7 +2741,7 @@ fn geo_move(rects: &[Rect4], sel: usize, dx: i32, dy: i32) -> Option<usize> {
 /// Everything you can select on Home, in screen space: menu rows, the music card, dock icons.
 fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
-    let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(app.cfg.tiles, mh).iter().enumerate().map(|(i, &r)| (Zone::Menu, i, r)).collect();
+    let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(app.cfg.tiles, mh).iter().enumerate().filter(|(_, r)| r.2 > 0.0).map(|(i, &r)| (Zone::Menu, i, r)).collect();
     let (ux, uy) = (mx + mw + 20.0, my);
     let uh = if app.cfg.home.is_empty() { mh } else { 320.0 };
     let uw = home_right(app) - ux;
@@ -3067,7 +3081,7 @@ fn main() {
             Some(("zone", "pin")) => app.zone = Zone::Pin,
             Some(("app", v)) => app.apps.open(v),
             Some(("zone", "dock")) if !app.cfg.dock_list().is_empty() => app.zone = Zone::Dock,
-            Some(("menu", v)) => app.menu_sel = v.parse().unwrap_or(0).min(MENU.len() - 1),
+            Some(("menu", v)) => app.menu_sel = v.parse().unwrap_or(0).min(if app.cfg.tiles { MENU.len() - 1 } else { 3 }),
             Some(("dock", v)) => app.dock_sel = v.parse().unwrap_or(0).min(app.cfg.dock_list().len().saturating_sub(1)),
             Some(("page", "widgets")) => app.widgets = Some(wslots(app.cfg.clocks)[0].0),
             Some(("wsel", v)) => app.widgets = v.parse().ok(),
