@@ -329,6 +329,9 @@ impl Store {
             redraw = true;
             match m {
                 Msg::Catalog(Ok(v)) => {
+                    // the names, kept for search (it finds Store apps without the network)
+                    let tsv: String = v.iter().map(|e| format!("{}\t{}\t{}\n", e.id, e.name.replace('\t', " "), e.summary.replace(['\t', '\n'], " "))).collect();
+                    let _ = std::fs::write(crate::spotlight::STORE_NAMES, tsv);
                     self.apps = v;
                     self.loading = false;
                     self.sel = self.sel.min(self.apps.len().saturating_sub(1));

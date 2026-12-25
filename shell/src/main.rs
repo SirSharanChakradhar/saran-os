@@ -3106,6 +3106,12 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
 const TEST_PAD: u32 = 0x7e57;
 static TEST_OPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// Search, with the library and the notes Notes has loaded.
+fn new_spot(app: &App) -> spotlight::Spot {
+    let notes = app.apps.stock.notes.list.iter().map(|m| m.content.clone()).collect();
+    spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()).with_notes(notes)
+}
+
 fn test_input() -> Vec<Event> {
     use sdl2::joystick::HatState;
     let Ok(t) = std::fs::read_to_string("/tmp/saranpod_cmd") else { return vec![] };
@@ -3308,9 +3314,12 @@ fn main() {
         }
         if let Some(k) = TEST_OPEN.lock().unwrap().take() {
             if k == "spotlight" {
-                app.spot = Some(spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+                app.spot = Some(new_spot(&app));
             } else if let Some(q) = k.strip_prefix("spot:") {
-                let sp = app.spot.get_or_insert_with(|| spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+                if app.spot.is_none() {
+                    app.spot = Some(new_spot(&app));
+                }
+                let sp = app.spot.as_mut().unwrap();
                 sp.set_query(&q.replace('_', " "));
             } else if k == "library" {
                 app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
@@ -3693,7 +3702,7 @@ fn main() {
                         }
                         // X opens Spotlight (on the music card it still opens Now Playing)
                         B_X if home && !(app.zone == Zone::Music && app.music.song.is_some()) => {
-                            app.spot = Some(spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()));
+                            app.spot = Some(new_spot(&app));
                         }
                         B_Y | B_X => {
                             if home && app.zone == Zone::Music && app.music.song.is_some() {

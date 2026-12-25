@@ -75,6 +75,24 @@ pub struct Spot {
     asked: String,                              // the query last sent to the service
     typed: Instant,
     bg: Option<tiny_skia::Pixmap>, // the screen behind, blurred (taken on the first frame)
+    notes: Vec<String>,            // notes already loaded in Notes (from Memos)
+    store: Vec<(String, String, String)>, // Store apps not on the Brick: id, name, summary
+}
+
+/// The Store's app names, saved each time the Store loads (so search works offline).
+pub const STORE_NAMES: &str = "/usr/saranpod/data/store-names.tsv";
+
+fn store_names() -> Vec<(String, String, String)> {
+    std::fs::read_to_string(STORE_NAMES)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (id, name, sum) = (f.next()?, f.next()?, f.next().unwrap_or(""));
+            Some((id.to_string(), name.to_string(), sum.to_string()))
+        })
+        .filter(|(id, _, _)| !std::path::Path::new(&format!("{}/{id}/launch.sh", crate::STORE_APPS)).exists())
+        .collect()
 }
 
 impl Spot {
@@ -91,9 +109,17 @@ impl Spot {
             asked: String::new(),
             typed: Instant::now(),
             bg: None,
+            notes: vec![],
+            store: store_names(),
         };
         s.refresh();
         s
+    }
+
+    /// The notes Notes has loaded, so search finds words in them too.
+    pub fn with_notes(mut self, notes: Vec<String>) -> Spot {
+        self.notes = notes;
+        self
     }
 
     /// Type this (the test hook "spot:<words>", "_" for spaces).
@@ -171,6 +197,23 @@ impl Spot {
                 hits.push(Hit { section: "Settings", title: name.into(), sub: "Settings".into(), icon: Icon::Glyph(glyph, colour), go: Go::Setting(name), score: 30 + sc });
             }
         }
+        // notes: the first line is the title, the words around the match the line under it
+        for n in &self.notes {
+            let low = n.to_lowercase();
+            if let Some(at) = low.find(&q) {
+                let title = n.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim_start_matches('#').trim().to_string();
+                let start = low[..at].char_indices().rev().nth(20).map(|(i, _)| i).unwrap_or(0);
+                let sub: String = n[start..].chars().take(70).collect::<String>().replace('\n', " ");
+                hits.push(Hit { section: "Notes", title, sub, icon: Icon::Glyph("note_pad", 0xffffcc00), go: Go::Saran("notes"), score: 15 + score(&low, &q) });
+            }
+        }
+        // Store apps not on the Brick yet
+        for (_, name, sum) in &self.store {
+            let sc = score(&name.to_lowercase(), &q).max(sum.to_lowercase().split(' ').map(|w| score(w, &q)).max().unwrap_or(0) - 2);
+            if sc > 0 {
+                hits.push(Hit { section: "Store", title: name.clone(), sub: if sum.is_empty() { "Get it in the Store".into() } else { sum.clone() }, icon: Icon::Glyph("down", 0xff0a84ff), go: Go::Saran("storeapp"), score: 12 + sc });
+            }
+        }
         // actions
         let acts: [(&str, &str, &str, u32, Go); 4] = [
             ("Home mode", "home mode speak voice announcements", "house", 0xff30d158, Go::HomeMode),
@@ -202,7 +245,7 @@ impl Spot {
             }
         }
         // the best match goes first as the Top Hit; the rest keep their sections in order
-        let order = ["Calculator", "Apps", "Panchang", "Settings", "Actions", "Songs", "Albums", "Artists"];
+        let order = ["Calculator", "Apps", "Panchang", "Settings", "Actions", "Songs", "Albums", "Artists", "Notes", "Store"];
         let best = hits.iter().enumerate().max_by_key(|(_, h)| h.score).map(|(i, _)| i);
         let mut top = best.map(|i| hits.remove(i));
         hits.sort_by_key(|h| (order.iter().position(|s| *s == h.section).unwrap_or(9), -h.score));
@@ -260,8 +303,9 @@ impl Spot {
     pub fn hat(&mut self, dx: i32, dy: i32) {
         if self.keys {
             self.kb.hat(dx, dy);
-        } else if dy != 0 && !self.hits.is_empty() {
-            self.sel = (self.sel as i32 + dy).clamp(0, self.hits.len() as i32 - 1) as usize;
+        } else if !self.hits.is_empty() {
+            let d = if dy != 0 { dy } else { dx };
+            self.sel = (self.sel as i32 + d).clamp(0, self.hits.len() as i32 - 1) as usize;
         }
     }
 }
@@ -477,83 +521,241 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         }
         None => g.rect(0.0, 0.0, W as f32, H as f32, 0xe60b0b0d),
     }
-    // the search bar
-    let (bx, by, bw, bh) = (40.0f32, 26.0f32, W as f32 - 80.0, 74.0f32);
+    // the search bar: a glass capsule, as wide as the page (to the rail when it shows)
+    let right = if keys { W as f32 - 40.0 } else { saranpod_ui::widgets::RAIL_EDGE };
+    let (bx, by, bh) = (40.0f32, 26.0f32, 70.0f32);
+    let bw = right - bx;
     g.glass(bx, by, bw, bh, bh / 2.0);
-    g.glyph("search", bx + 44.0, by + bh / 2.0, 30.0, 0xccffffff);
+    g.glyph("search", bx + 40.0, by + bh / 2.0, 28.0, 0xccffffff);
     if query.is_empty() {
-        g.text(F::Med, 30.0, "Search apps, settings, music and more", bx + 84.0, by + 49.0, 0x80ffffff, Align::Left);
+        g.text(F::Med, 28.0, "Apps, Settings, music, notes and more", bx + 78.0, by + 46.0, 0x80ffffff, Align::Left);
     } else {
-        let t = g.fit(F::Semi, 32.0, &query, bw - 200.0);
-        g.text(F::Semi, 32.0, &t, bx + 84.0, by + 50.0, 0xffffffff, Align::Left);
+        let t = g.fit(F::Semi, 30.0, &query, bw - 220.0);
+        g.text(F::Semi, 30.0, &t, bx + 78.0, by + 47.0, 0xffffffff, Align::Left);
     }
     if keys {
         let before: String = query.chars().take(caret).collect();
-        let cx = bx + 85.0 + g.fonts.width(F::Semi, 32.0, &before).min(bw - 200.0);
+        let cx = bx + 79.0 + g.fonts.width(F::Semi, 30.0, &before).min(bw - 220.0);
         if sp_blink() {
-            g.rect(cx, by + 18.0, 3.0, 40.0, accent);
+            g.rect(cx, by + 17.0, 3.0, 38.0, accent);
         }
     }
     if busy {
-        g.text(F::Med, 20.0, "Searching music…", bx + bw - 30.0, by + 46.0, 0x80ffffff, Align::Right);
+        g.text(F::Med, 20.0, "Searching music…", bx + bw - 30.0, by + 44.0, 0x80ffffff, Align::Right);
     }
-    // the results
-    let top = by + bh + 16.0;
-    let bottom = if keys { H as f32 - 324.0 - 12.0 } else { H as f32 - 64.0 };
-    let rh = 62.0f32;
-    let rows = ((bottom - top) / rh).floor().max(1.0) as usize;
-    let first = sel.saturating_sub(rows.saturating_sub(2)).min(hits.len().saturating_sub(rows));
+    let top = by + bh + 14.0;
+    let bottom = if keys { H as f32 - 324.0 - 30.0 } else { H as f32 - 24.0 };
     if hits.is_empty() {
         let msg = if busy { "Searching…" } else { "No results" };
-        g.text(F::Semi, 28.0, msg, W as f32 / 2.0, top + (bottom - top) / 2.0, 0x99ffffff, Align::Center);
+        g.text(F::Semi, 28.0, msg, (bx + right) / 2.0, top + (bottom - top) / 2.0, 0x99ffffff, Align::Center);
     }
-    let mut last_section = "";
-    for (k, h) in hits.iter().enumerate().skip(first).take(rows) {
-        let y = top + (k - first) as f32 * rh;
-        let on = k == sel;
-        if on {
-            g.pill(bx, y, bw, rh - 4.0, 18.0, (accent & 0x00ffffff) | 0xcc000000);
+    // lay everything out first: (y, height, what) — a section heading, the Top Hit card,
+    // the suggestion icons row, or a result row inside its section's glass card
+    enum It {
+        Head(&'static str),
+        Top(usize),
+        Icons(Vec<usize>),
+        Row(usize, bool, bool), // hit, first in its card, last in its card
+    }
+    let mut items: Vec<(f32, f32, It)> = vec![];
+    let mut y = 0.0f32;
+    let mut k = 0;
+    let (head_h, row_h, top_h, icons_h, gap) = (34.0f32, 60.0f32, if keys { 96.0f32 } else { 112.0 }, 132.0f32, 12.0f32);
+    while k < hits.len() {
+        let sec = hits[k].section;
+        let mut end = k;
+        while end < hits.len() && hits[end].section == sec {
+            end += 1;
         }
-        // the icon
-        let (ix, iy, is) = (bx + 14.0, y + 7.0, 44.0f32);
-        match &h.icon {
-            Icon::App(cmd) => match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
-                (Some(f), _) => crate::draw_app_icon(g, app, "sys", f, ix, iy, is),
-                (_, Some(k)) => crate::draw_app_icon(g, app, "stock", k, ix, iy, is),
-                _ => crate::draw_app_icon(g, app, "app", &crate::pak_name(cmd), ix, iy, is),
-            },
-            Icon::Glyph(name, c) => {
-                g.pill(ix, iy, is, is, 11.0, *c);
-                if *name == "note" {
-                    g.note(ix + is / 2.0, iy + is / 2.0, 24.0, 0xffffffff);
-                } else {
-                    g.glyph(name, ix + is / 2.0, iy + is / 2.0, 26.0, 0xffffffff);
+        if y > 0.0 {
+            y += gap;
+        }
+        items.push((y, head_h, It::Head(sec)));
+        y += head_h;
+        if sec == "Top Hit" {
+            items.push((y, top_h, It::Top(k)));
+            y += top_h;
+            k = end;
+            continue;
+        }
+        if sec == "Suggestions" {
+            let icons: Vec<usize> = (k..end).filter(|&i| matches!(hits[i].icon, Icon::App(_))).collect();
+            if !icons.is_empty() {
+                items.push((y, icons_h, It::Icons(icons.clone())));
+                y += icons_h + gap;
+            }
+            let rest: Vec<usize> = (k..end).filter(|i| !icons.contains(i)).collect();
+            for (j, &i) in rest.iter().enumerate() {
+                items.push((y, row_h, It::Row(i, j == 0, j + 1 == rest.len())));
+                y += row_h;
+            }
+            k = end;
+            continue;
+        }
+        for i in k..end {
+            items.push((y, row_h, It::Row(i, i == k, i + 1 == end)));
+            y += row_h;
+        }
+        k = end;
+    }
+    // keep the chosen one in view: its own block, with its heading when that fits
+    let (sy, sh) = items
+        .iter()
+        .find(|(_, _, it)| match it {
+            It::Top(i) | It::Row(i, _, _) => *i == sel,
+            It::Icons(v) => v.contains(&sel),
+            _ => false,
+        })
+        .map(|(y, h, _)| (*y, *h))
+        .unwrap_or((0.0, 0.0));
+    let view = bottom - top;
+    let off = if sy + sh + 8.0 > view { sy + sh + 8.0 - view } else { 0.0 }.max(0.0);
+    let off = if sy - off < head_h { (sy - head_h).max(0.0) } else { off };
+    let lens = 0x2effffff;
+    // each section's rows sit on one glass card, covering only the rows on screen
+    let shown = |iy: f32, ih: f32| {
+        let y = top + iy - off;
+        y >= top - 1.0 && y + ih <= bottom + 1.0
+    };
+    let mut card: Option<(f32, f32)> = None; // top of the first row shown, bottom of the last
+    for (iy, ih, it) in &items {
+        if let It::Row(_, first, last) = it {
+            if *first {
+                card = None;
+            }
+            if shown(*iy, *ih) {
+                let (y0, y1) = (top + iy - off, top + iy + ih - off);
+                card = Some(card.map_or((y0, y1), |c| (c.0, y1)));
+            }
+            if *last {
+                if let Some((y0, y1)) = card.take() {
+                    g.glass(bx, y0 - 4.0, bw, y1 - y0 + 8.0, 22.0);
                 }
             }
-            Icon::Text(t, c) => {
-                g.pill(ix, iy, is, is, 11.0, *c);
-                g.text(F::Bold, 28.0, t, ix + is / 2.0, iy + is / 2.0 + 10.0, 0xffffffff, Align::Center);
-            }
         }
-        let tw = bw - 120.0 - 170.0;
-        let t = g.fit(F::Semi, 25.0, &unent(&h.title), tw);
-        g.text(F::Semi, 25.0, &t, ix + is + 18.0, y + 28.0, 0xffffffff, Align::Left);
-        let s = g.fit(F::Med, 19.0, &unent(&h.sub), tw);
-        g.text(F::Med, 19.0, &s, ix + is + 18.0, y + 50.0, if on { 0xd9ffffff } else { 0x8cffffff }, Align::Left);
-        if h.section != last_section {
-            g.text(F::Semi, 18.0, &h.section.to_uppercase(), bx + bw - 24.0, y + 36.0, if on { 0xd9ffffff } else { 0x73ffffff }, Align::Right);
-            last_section = h.section;
+    }
+    for (iy, ih, it) in &items {
+        let y = top + iy - off;
+        if y < top - 1.0 || y + ih > bottom + 1.0 {
+            continue;
+        }
+        match it {
+            It::Head(sec) => {
+                g.text(F::Bold, 19.0, &sec.to_uppercase(), bx + 8.0, y + 26.0, 0x99ffffff, Align::Left);
+            }
+            It::Top(i) => {
+                // the best match, big: its icon, name, what it is, and Open when chosen
+                let h = &hits[*i];
+                let on = *i == sel;
+                g.glass(bx, y, bw, ih - 8.0, 28.0);
+                if on {
+                    g.ring_rrect(bx, y, bw, ih - 8.0, 28.0, 2.0, 0x8cffffff);
+                }
+                let is = ih - 36.0;
+                draw_icon(g, app, &h.icon, bx + 18.0, y + 14.0, is);
+                let tw = bw - 120.0 - 150.0;
+                let t = g.fit(F::Bold, 32.0, &unent(&h.title), tw);
+                let tx = bx + is + 36.0;
+                let mid = y + (ih - 8.0) / 2.0;
+                g.text(F::Bold, 32.0, &t, tx, mid - 2.0, 0xffffffff, Align::Left);
+                let s = g.fit(F::Med, 21.0, &unent(&h.sub), tw);
+                g.text(F::Med, 21.0, &s, tx, mid + 26.0, 0xa6ffffff, Align::Left);
+                let pw = 108.0;
+                g.pill(bx + bw - pw - 20.0, y + (ih - 8.0) / 2.0 - 22.0, pw, 44.0, 22.0, if on { accent | 0xff000000 } else { 0x33ffffff });
+                g.text(F::Semi, 22.0, verb(&h.go), bx + bw - pw / 2.0 - 20.0, y + (ih - 8.0) / 2.0 + 8.0, 0xffffffff, Align::Center);
+            }
+            It::Icons(v) => {
+                // suggested apps as icons, like the row at the top of iPhone search
+                let n = v.len().min(6) as f32;
+                let cell = (bw / 6.0).min(150.0);
+                let x0 = bx + (bw - cell * n) / 2.0;
+                for (j, &i) in v.iter().take(6).enumerate() {
+                    let h = &hits[i];
+                    let cx = x0 + j as f32 * cell + cell / 2.0;
+                    if i == sel {
+                        g.pill(cx - cell / 2.0 + 6.0, y, cell - 12.0, ih - 4.0, 26.0, lens);
+                    }
+                    draw_icon(g, app, &h.icon, cx - 38.0, y + 12.0, 76.0);
+                    let t = g.fit(F::Med, 19.0, &unent(&h.title), cell - 16.0);
+                    g.text(F::Med, 19.0, &t, cx, y + 116.0, 0xe6ffffff, Align::Center);
+                }
+            }
+            It::Row(i, first, last) => {
+                let h = &hits[*i];
+                let on = *i == sel;
+                let _ = last;
+                if !*first {
+                    g.rect(bx + 78.0, y, bw - 96.0, 1.0, 0x1fffffff);
+                }
+                if on {
+                    g.pill(bx + 6.0, y + 3.0, bw - 12.0, ih - 6.0, (ih - 6.0) / 2.0, lens);
+                }
+                draw_icon(g, app, &h.icon, bx + 18.0, y + 9.0, 42.0);
+                let tw = bw - 96.0 - 130.0;
+                let t = g.fit(F::Semi, 24.0, &unent(&h.title), tw);
+                let s = g.fit(F::Med, 18.0, &unent(&h.sub), tw);
+                if s.is_empty() {
+                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 39.0, 0xffffffff, Align::Left);
+                } else {
+                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 28.0, 0xffffffff, Align::Left);
+                    g.text(F::Med, 18.0, &s, bx + 78.0, y + 50.0, if on { 0xd9ffffff } else { 0x8cffffff }, Align::Left);
+                }
+                if on {
+                    g.text(F::Semi, 20.0, verb(&h.go), bx + bw - 26.0, y + 38.0, 0xccffffff, Align::Right);
+                }
+            }
         }
     }
     if keys {
         if let Some(sp) = app.spot.as_ref() {
-            let kb = &sp.kb;
-            kb.draw_compact(g, accent);
+            sp.kb.draw_compact(g, accent);
         }
-        saranpod_ui::widgets::hints(g, &[], &[]);
-        g.text(F::Med, 18.0, "L1 R1 choose   START open   SELECT more results   B delete   MENU close", W as f32 / 2.0, H as f32 - 334.0 - 4.0, 0x80ffffff, Align::Center);
+        g.text(F::Med, 18.0, "L1 R1 choose   START open   SELECT see more   B delete", W as f32 / 2.0, H as f32 - 334.0 - 4.0, 0x80ffffff, Align::Center);
     } else {
-        saranpod_ui::widgets::hints(g, &[("SELECT", "Keyboard"), ("D-PAD", "Choose")], &[("MENU", "Close"), ("A", "Open")]);
+        use saranpod_ui::widgets::{side_rail, RailItem};
+        let open = hits.get(sel).map(|h| verb(&h.go)).unwrap_or("Open");
+        side_rail(g, &[
+            RailItem { glyph: "back", key: "B", name: "Keyboard", tint: false },
+            RailItem { glyph: "check", key: "A", name: open, tint: true },
+        ], None);
+    }
+}
+
+/// What A does to a result, in one word.
+fn verb(go: &Go) -> &'static str {
+    match go {
+        Go::Songs(..) | Go::List(..) | Go::ShuffleAll => "Play",
+        Go::HomeMode => "Turn",
+        Go::Saran("storeapp") => "Get",
+        _ => "Open",
+    }
+}
+
+fn draw_icon(g: &mut Gfx, app: &mut App, icon: &Icon, ix: f32, iy: f32, is: f32) {
+    let r = is * 0.25;
+    match icon {
+        Icon::App(cmd) => match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
+            (Some(f), _) => crate::draw_app_icon(g, app, "sys", f, ix, iy, is),
+            (_, Some(k)) => crate::draw_app_icon(g, app, "stock", k, ix, iy, is),
+            _ => crate::draw_app_icon(g, app, "app", &crate::pak_name(cmd), ix, iy, is),
+        },
+        Icon::Glyph(name, c) => {
+            g.pill(ix, iy, is, is, r, *c);
+            match *name {
+                "note" => g.note(ix + is / 2.0, iy + is / 2.0, is * 0.55, 0xffffffff),
+                "note_pad" => {
+                    // a little note page: lines on yellow
+                    for j in 0..3 {
+                        g.pill(ix + is * 0.24, iy + is * (0.32 + j as f32 * 0.16), is * 0.52, is * 0.07, is * 0.035, 0xb3000000);
+                    }
+                }
+                _ => g.glyph(name, ix + is / 2.0, iy + is / 2.0, is * 0.58, 0xffffffff),
+            }
+        }
+        Icon::Text(t, c) => {
+            g.pill(ix, iy, is, is, r, *c);
+            g.text(F::Bold, is * 0.62, t, ix + is / 2.0, iy + is / 2.0 + is * 0.22, 0xffffffff, Align::Center);
+        }
     }
 }
 
