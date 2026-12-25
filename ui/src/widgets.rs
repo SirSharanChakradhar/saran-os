@@ -428,6 +428,7 @@ pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: O
         match t.glyph {
             "play" => play_tri(g, cx + 2.0, y, 28.0, c),
             "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
+            "pause" => g.pause(cx, y, 30.0, c),
             gl => g.glyph(gl, cx, y, 38.0, c),
         }
         if !t.key.is_empty() {

@@ -7,7 +7,7 @@ use crate::sys::Sys;
 use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
-pub const STYLES: [&str; 15] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted"];
+pub const STYLES: [&str; 16] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Duo"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 /// (Now Playing style, Home music widget style)
@@ -549,6 +549,86 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::Lyrics, wf / 2.0 + 90.0, by, 28.0);
             list(g, wf / 2.0 + 170.0, by, 30.0, 0xccffffff);
             hit_c(Act::Queue, wf / 2.0 + 170.0, by, 28.0);
+        }
+        // ---- Duo: the room in the cover's colours, the cover big on the left; title, artist,
+        //      the lyric line now and next, the bar and L1/R1 chips on the right; the side rail
+        //      carries Back, Play/Pause, Love and Lyrics & Queue (design guide §3, §11)
+        15 => {
+            match np.art {
+                Some(img) => {
+                    let bg = soft_bg(img);
+                    g.blit(&bg);
+                    g.rect(0.0, 0.0, wf, hf, 0x73000000);
+                }
+                None => g.fill(0xff1c1c1e),
+            }
+            wd::status(g, sys, 44.0, wf - 44.0);
+            let asz = 400.0;
+            let (ax, ay) = (44.0, 110.0);
+            g.shadow(ax, ay, asz, asz, 26.0, 1.0);
+            art(g, np, ax, ay, asz, 26.0);
+            let x0 = ax + asz + 36.0;
+            let x1 = wd::RAIL_EDGE;
+            let tw = x1 - x0;
+            g.marquee(F::Bold, 42.0, &sg.title, x0, 196.0, tw, 0xffffffff, Align::Left);
+            let a = g.fit(F::Semi, 30.0, &sg.artist, tw);
+            g.text(F::Semi, 30.0, &a, x0, 240.0, 0xffff6482, Align::Left);
+            let mut sub = sg.album.clone();
+            if !np.badge.is_empty() {
+                sub = if sub.is_empty() { np.badge.clone() } else { format!("{sub} · {}", np.badge) };
+            }
+            let sb = g.fit(F::Med, 24.0, &sub, tw);
+            g.text(F::Med, 24.0, &sb, x0, 278.0, 0xa6ffffff, Align::Left);
+            // the lyric line now and the next one (when the song has lyrics)
+            if let Some((_, synced, lines)) = lyrics_for(&sg).filter(|l| !l.2.is_empty()) {
+                let ms = (st.position * 1000.0) as i64;
+                let cur = if synced {
+                    lines.iter().rposition(|l| l.0 >= 0 && l.0 <= ms + 250).unwrap_or(0)
+                } else {
+                    ((st.position / st.duration.max(1.0)) * (lines.len() - 1) as f32).round() as usize
+                };
+                for (k, col) in [(0usize, 0xffffffffu32), (1, 0x66ffffff)] {
+                    if let Some(l) = lines.get(cur + k) {
+                        let t = if l.1.is_empty() { "♪".to_string() } else { g.fit(F::Semi, 30.0, &l.1, tw) };
+                        g.text(F::Semi, 30.0, &t, x0, 356.0 + k as f32 * 42.0, col, Align::Left);
+                    }
+                }
+                hit(Act::Lyrics, x0, 320.0, tw, 90.0);
+            }
+            let py = 470.0;
+            hit(Act::Seek, x0 - 8.0, py - 16.0, tw + 16.0, 44.0);
+            bar(g, x0, py, tw, 10.0, frac(st), 0x40ffffff, 0xffffffff, 0.0);
+            g.circle(x0 + tw * frac(st), py + 5.0, 11.0, 0xffffffff);
+            let dur = st.duration.max(1.0);
+            g.text(F::Med, 22.0, &mmss(st.position.min(dur)), x0, py + 46.0, 0xa6ffffff, Align::Left);
+            g.text(F::Med, 22.0, &crate::left(st.duration, st.position.min(dur)), x1, py + 46.0, 0xa6ffffff, Align::Right);
+            // L1 / R1 chips: previous and next
+            for (k, label) in ["L1", "R1"].iter().enumerate() {
+                let cw = 150.0;
+                let cx = if k == 0 { x0 } else { x1 - cw };
+                g.glass(cx, 566.0, cw, 64.0, 32.0);
+                let (sx, kx) = if k == 0 { (cx + 104.0, cx + 40.0) } else { (cx + 46.0, cx + 110.0) };
+                g.skip(sx, 598.0, 22.0, 0xffffffff, k == 1);
+                g.text(F::Bold, 22.0, label, kx, 606.0, 0xffffffff, Align::Center);
+                hit(if k == 0 { Act::Prev } else { Act::Next }, cx, 566.0, cw, 64.0);
+            }
+            // up next, then where it plays and shuffle/repeat, small along the bottom
+            if let Some(n) = &st.next {
+                let t = g.fit(F::Med, 22.0, &format!("Up next: {}", n.title), tw);
+                g.text(F::Med, 22.0, &t, x0, 668.0, 0x80ffffff, Align::Left);
+            }
+            route(g, sys, x0 + 20.0, 718.0);
+            g.glyph("shuffle", x1 - 90.0, 718.0, 26.0, 0xccffffff);
+            hit_c(Act::Shuffle, x1 - 90.0, 718.0, 26.0);
+            repeat(g, x1 - 24.0, 718.0, 26.0, rep_col(st));
+            hit_c(Act::Repeat, x1 - 24.0, 718.0, 26.0);
+            let items = [
+                wd::RailItem { glyph: "back", key: "B", name: "Back", tint: false },
+                wd::RailItem { glyph: if st.playing { "pause" } else { "play" }, key: "A", name: if st.playing { "Pause" } else { "Play" }, tint: true },
+                wd::RailItem { glyph: "heart", key: "Y", name: if sg.starred { "Loved" } else { "Love" }, tint: false },
+                wd::RailItem { glyph: "playlist", key: "X", name: "More", tint: false },
+            ];
+            wd::side_rail(g, &items, None);
         }
         // ---- Noir: one black card with a thin rim light; artwork left, details right,
         //      hairlines and plain white controls (like the desktop's music widget)

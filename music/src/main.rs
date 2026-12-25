@@ -430,7 +430,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         None => list_backdrop(g, app, 0x9a000000),
     }
     wd::status(g, &app.sys, 44.0, W as f32 - 44.0);
-    let s = 300.0;
+    let s = 260.0;
     g.shadow(44.0, 96.0, s, s, 22.0, 1.0);
     match &cover {
         Some(c) => g.image(c, 44.0, 96.0, s, s, 22.0, 1.0),
@@ -439,35 +439,36 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
             g.glyph(if title == "Favourites" { "heart" } else { "album" }, 44.0 + s / 2.0, 96.0 + s / 2.0, 110.0, 0x80ffffff);
         }
     }
-    let t = g.fit(F::Bold, 34.0, &title, s + 20.0);
-    g.text(F::Bold, 34.0, &t, 44.0, 444.0, 0xffffffff, Align::Left);
+    let t = g.fit(F::Bold, 32.0, &title, s + 40.0);
+    g.text(F::Bold, 32.0, &t, 44.0, 400.0, 0xffffffff, Align::Left);
     let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
-    let b = g.fit(F::Semi, 28.0, &back, s + 20.0);
-    g.text(F::Semi, 28.0, &b, 44.0, 484.0, 0xffff6482, Align::Left);
-    g.text(F::Med, 24.0, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 520.0, 0xa6ffffff, Align::Left);
+    let b = g.fit(F::Semi, 26.0, &back, s + 40.0);
+    g.text(F::Semi, 26.0, &b, 44.0, 438.0, 0xffff6482, Align::Left);
+    g.text(F::Med, 22.0, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 472.0, 0xa6ffffff, Align::Left);
 
-    let lx = 388.0;
+    let lx = 360.0;
     let right = RAIL_EDGE;
     let has_pair = matches!(app.stack.last().unwrap().rows.first(), Some(Row::Play));
-    let mut y = 96.0;
+    let y = 96.0;
     if has_pair {
-        // Play and Shuffle side by side
-        let bw = (right - lx - 16.0) / 2.0;
-        for (k, (g1, label)) in [("play", "Play"), ("shuffle", "Shuffle")].iter().enumerate() {
-            let bx = lx + k as f32 * (bw + 16.0);
-            if sel == k {
-                g.glass(bx, y, bw, 64.0, 32.0);
-            } else {
-                g.pill(bx, y, bw, 64.0, 32.0, 0x26ffffff);
-            }
-            if *g1 == "play" {
-                g.play(bx + bw / 2.0 - 46.0, y + 32.0, 22.0, 0xffffffff);
-            } else {
-                g.glyph("shuffle", bx + bw / 2.0 - 46.0, y + 32.0, 26.0, 0xffffffff);
-            }
-            g.text(F::Semi, 28.0, label, bx + bw / 2.0 - 22.0, y + 42.0, 0xffffffff, Align::Left);
+        // under the cover: a white Play pill and a round Shuffle, as on iPhone Duo
+        let (py, ph) = (500.0, 68.0);
+        let pw = s - ph - 14.0;
+        let on0 = sel == 0;
+        if on0 {
+            g.shadow(44.0, py, pw, ph, ph / 2.0, 1.0);
         }
-        y += 84.0;
+        g.pill(44.0, py, pw, ph, ph / 2.0, if on0 { 0xffffffff } else { 0xe6ffffff });
+        g.play(44.0 + pw / 2.0 - 40.0, py + ph / 2.0, 22.0, 0xff111114);
+        g.text(F::Bold, 28.0, "Play", 44.0 + pw / 2.0 - 16.0, py + 44.0, 0xff111114, Align::Left);
+        let (scx, scy) = (44.0 + s - ph / 2.0, py + ph / 2.0);
+        if sel == 1 {
+            g.circle(scx, scy, ph / 2.0 + 4.0, 0xffffffff);
+            g.glyph("shuffle", scx, scy, 28.0, 0xff111114);
+        } else {
+            g.circle(scx, scy, ph / 2.0, 0x33ffffff);
+            g.glyph("shuffle", scx, scy, 28.0, 0xffffffff);
+        }
     }
     let first_song = if has_pair { 2 } else { 0 };
     let rh = 84.0;
