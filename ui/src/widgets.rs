@@ -358,3 +358,98 @@ pub fn no_wifi(g: &mut Gfx, msg: &str) {
     g.wifi(x + 30.0, y + 24.0, false, 0xffff453a);
     g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, 0xffffffff, Align::Left);
 }
+
+// ---------------------------------------------------------------- the side rail
+
+/// One button on an app's side rail.
+pub struct RailItem<'a> {
+    /// a glyph name, or "back" (a chevron) or "play" (a triangle)
+    pub glyph: &'a str,
+    /// the Brick button that does it: "B", "A", "X", "Y"
+    pub key: &'a str,
+    pub name: &'a str,
+    /// the one coloured button: what A does
+    pub tint: bool,
+}
+
+pub const RAIL_W: f32 = 112.0;
+pub const RAIL_X: f32 = W as f32 - 18.0 - RAIL_W;
+/// Content stops here, left of the rail.
+pub const RAIL_EDGE: f32 = RAIL_X - 26.0;
+
+fn play_tri(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(cx - s * 0.35, cy - s * 0.5);
+    pb.line_to(cx + s * 0.55, cy);
+    pb.line_to(cx - s * 0.35, cy + s * 0.5);
+    pb.close();
+    if let Some(path) = pb.finish() {
+        g.px.fill_path(&path, &crate::gfx::paint(c), tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+    }
+}
+
+/// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
+/// then the rest, each with its button letter, in one glass capsule centred in the height;
+/// Home (MENU) alone below it. `focus` = the item focus is on, whose name shows beside it.
+pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
+    let (step, item) = (92.0f32, 80.0f32);
+    let cx = RAIL_X + RAIL_W / 2.0;
+    let cap = items.len() as f32 * step + 16.0;
+    let foot = RAIL_W - 8.0;
+    let total = cap + 30.0 + foot;
+    let top = 76.0 + (H as f32 - 76.0 - 24.0 - total) / 2.0;
+    g.glass(RAIL_X, top, RAIL_W, cap, RAIL_W / 2.0);
+    let mut y = top + 8.0 + step / 2.0;
+    for (i, t) in items.iter().enumerate() {
+        let on = focus == Some(i);
+        let rr = if on { item / 2.0 + 4.0 } else { item / 2.0 };
+        if on {
+            for k in 0..6 {
+                g.circle(cx, y + 5.0 + k as f32, rr + 2.0 + k as f32, 0x12000000);
+            }
+            g.circle(cx, y, rr, 0xffffffff);
+        } else if t.tint {
+            g.circle(cx, y, rr, 0xff0a84ff);
+        } else {
+            g.circle(cx, y, rr, 0x1affffff);
+        }
+        let c = if on { 0xff000000 } else { 0xffffffff };
+        match t.glyph {
+            "play" => play_tri(g, cx + 2.0, y, 28.0, c),
+            "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
+            gl => g.glyph(gl, cx, y, 38.0, c),
+        }
+        if !t.key.is_empty() {
+            let (kx, ky) = (cx + 27.0, y + 27.0);
+            g.circle(kx, ky, 15.0, 0xf2141416);
+            g.ring(kx, ky, 15.0, 1.5, 0x80ffffff);
+            g.text(F::Bold, 18.0, t.key, kx, ky + 6.5, 0xffffffff, Align::Center);
+        }
+        if on {
+            let w = g.fonts.width(F::Semi, 28.0, t.name) + 44.0;
+            let tx = RAIL_X - 16.0 - w;
+            for k in 0..5 {
+                g.pill(tx - k as f32, y - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
+            }
+            g.pill(tx, y - 26.0, w, 52.0, 26.0, 0xf2232326);
+            g.text(F::Semi, 28.0, t.name, tx + w / 2.0, y + 10.0, 0xffffffff, Align::Center);
+        }
+        y += step;
+    }
+    let fy = top + cap + 30.0;
+    g.glass(cx - foot / 2.0, fy, foot, foot, foot / 2.0);
+    g.glyph("house", cx, fy + foot / 2.0, 40.0, 0xffffffff);
+}
+
+/// An app's backdrop: the person's wallpaper, softened and dimmed so content reads on it.
+pub fn app_wallpaper() -> Option<Pixmap> {
+    let t = crate::conf::text(crate::conf::THEME);
+    let raw = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim().to_string());
+    if raw("wallpaper").as_deref() == Some("0") {
+        return None;
+    }
+    let mut th = crate::theme::Theme::load(false);
+    let mut p = raw("wp").filter(|w| !w.is_empty()).and_then(|w| th.file(&w, 1024)).or_else(|| th.wallpaper(None))?;
+    crate::gfx::blur(&mut p, 2);
+    Some(p)
+}

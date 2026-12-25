@@ -57,6 +57,8 @@ pub struct Store {
     pub changed: bool, // an app was installed or removed: Home reloads its icons
     pub launch: Option<String>, // OPEN pressed: Home starts this launch.sh
     accent: u32,
+    page: bool,                // an app's own page is open
+    wall: Option<Pixmap>,      // the person's wallpaper, behind everything
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -64,7 +66,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Store {
         let (tx, rx) = channel();
-        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: 0xffff453a, tx, rx }
+        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: 0xffff453a, page: false, wall: None, tx, rx }
     }
 }
 
@@ -232,6 +234,8 @@ impl Store {
         self.accent = saranpod_ui::theme::Theme::load(false).accent;
         self.msg = None;
         self.confirm = None;
+        self.page = false;
+        self.wall = saranpod_ui::widgets::app_wallpaper();
         if self.apps.is_empty() && !self.loading {
             self.fetch();
         }
@@ -310,7 +314,30 @@ impl Store {
         redraw | self.busy.is_some()
     }
 
+    /// The apps in the order shown: updates first, then installed, then the rest.
+    fn order(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = (0..self.apps.len()).collect();
+        v.sort_by_key(|&i| self.section(&self.apps[i]));
+        v
+    }
+
+    /// 0 = an update is ready, 1 = installed, 2 = not installed.
+    fn section(&self, e: &Entry) -> u8 {
+        match installed(&e.id) {
+            Some(v) if v != e.version => 0,
+            Some(_) => 1,
+            None => 2,
+        }
+    }
+
+    fn cur(&self) -> Option<Entry> {
+        self.order().get(self.sel).map(|&i| self.apps[i].clone())
+    }
+
     pub fn hat(&mut self, dy: i32) {
+        if self.page {
+            return;
+        }
         let n = self.apps.len();
         if n > 0 {
             self.sel = (self.sel as i32 + dy).rem_euclid(n as i32) as usize;
@@ -322,10 +349,15 @@ impl Store {
     pub fn button(&mut self, b: u8) -> bool {
         use crate::{B_A, B_B, B_MENU, B_X, B_Y};
         match b {
+            B_B if self.page => {
+                self.page = false;
+                self.confirm = None;
+            }
             B_B | B_MENU => return true,
-            B_Y if self.busy.is_none() => self.fetch(),
+            B_X if !self.page => self.page = self.cur().is_some(),
+            B_Y if self.busy.is_none() && !self.page => self.fetch(),
             B_A if self.busy.is_none() => {
-                let Some(e) = self.apps.get(self.sel).cloned() else { return false };
+                let Some(e) = self.cur() else { return false };
                 if installed(&e.id).as_deref() == Some(e.version.as_str()) {
                     self.launch = Some(format!("{STORE_APPS}/{}/launch.sh", e.id));
                     return true;
@@ -338,7 +370,7 @@ impl Store {
                 });
             }
             B_X if self.busy.is_none() => {
-                let Some(e) = self.apps.get(self.sel).cloned() else { return false };
+                let Some(e) = self.cur() else { return false };
                 if installed(&e.id).is_none() {
                     return false;
                 }
@@ -356,99 +388,195 @@ impl Store {
         false
     }
 
+    /// The rail carries the buttons, so there is no hint strip.
     pub fn hints(&self) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str)>) {
-        let e = self.apps.get(self.sel);
-        let inst = e.and_then(|e| installed(&e.id));
-        let left = if inst.is_some() {
-            vec![("X", if self.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Press X again" } else { "Remove" }), ("Y", "Refresh")]
-        } else {
-            vec![("Y", "Refresh")]
-        };
-        let act = match (e, inst) {
-            (Some(e), Some(v)) if v == e.version => "Open",
-            (Some(_), Some(_)) => "Update",
-            _ => "Get",
-        };
-        (left, vec![("B", "Close"), ("A", act)])
+        (vec![], vec![])
+    }
+
+    /// What A does to this app.
+    fn action(e: &Entry) -> &'static str {
+        match installed(&e.id) {
+            Some(v) if v == e.version => "Open",
+            Some(_) => "Update",
+            None => "Get",
+        }
     }
 
     pub fn draw(&mut self, g: &mut Gfx) {
-        let accent = self.accent;
+        use saranpod_ui::widgets::{side_rail, RailItem, RAIL_EDGE};
         let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, BG);
-        // a soft glow of the accent behind the title
-        for i in 0..10 {
-            g.circle(120.0, 40.0, 340.0 - i as f32 * 30.0, (accent & 0x00ffffff) | 0x07000000);
+        match &self.wall {
+            Some(p) => {
+                g.image(p, 0.0, 0.0, w, h, 0.0, 1.0);
+                g.rect(0.0, 0.0, w, h, 0x8a000000);
+            }
+            None => g.rect(0.0, 0.0, w, h, BG),
         }
-        g.text(F::Bold, 46.0, "Store", 40.0, 128.0, 0xffffffff, Align::Left);
-        let tw = g.fonts.width(F::Bold, 46.0, "Store");
-        g.text(F::Semi, 20.0, "Made for Saran", 52.0 + tw, 126.0, DIM, Align::Left);
+        let x0 = 44.0;
+        let right = RAIL_EDGE;
+        let cur = self.cur();
+        if self.page {
+            if let Some(e) = cur {
+                return self.draw_page(g, &e);
+            }
+        }
+        g.text(F::Bold, 68.0, "Store", x0, 140.0, 0xffffffff, Align::Left);
+        let ups = self.apps.iter().filter(|e| self.section(e) == 0).count();
         let sub = match &self.msg {
             Some((m, t)) if t.elapsed() < Duration::from_secs(4) => m.clone(),
-            _ => format!("{} apps", self.apps.len()),
+            _ if ups > 0 => format!("{ups} update{} ready · {} apps", if ups == 1 { "" } else { "s" }, self.apps.len()),
+            _ => format!("{} apps, made for Saran", self.apps.len()),
         };
-        let bad = sub.contains("not installed") || sub.starts_with("Couldn't") || sub.starts_with("Can't") || sub.starts_with("The ");
-        let sub = g.fit(F::Med, 20.0, &sub, 560.0);
-        g.text(F::Med, 20.0, &sub, w - 40.0, 126.0, if bad { RED } else { DIM }, Align::Right);
+        let bad = sub.starts_with("Couldn't") || sub.starts_with("Can't") || sub.starts_with("The ") || sub.contains("not installed");
+        let tw = g.fonts.width(F::Bold, 68.0, "Store");
+        let sub = g.fit(F::Med, 26.0, &sub, right - x0 - tw - 30.0);
+        g.text(F::Med, 26.0, &sub, x0 + tw + 24.0, 138.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
 
+        let act = cur.as_ref().map(Self::action).unwrap_or("Get");
+        let rail = [
+            RailItem { glyph: "back", key: "B", name: "Close", tint: false },
+            RailItem { glyph: if act == "Open" { "apps" } else { "down" }, key: "A", name: act, tint: true },
+            RailItem { glyph: "info", key: "X", name: "About", tint: false },
+            RailItem { glyph: "restart", key: "Y", name: "Refresh", tint: false },
+        ];
         if self.apps.is_empty() {
             let m = if self.loading { "Loading the Store…" } else { self.error.as_deref().unwrap_or("No apps yet") };
-            g.text(F::Semi, 26.0, m, w / 2.0, h / 2.0, DIM, Align::Center);
+            g.text(F::Semi, 32.0, m, (x0 + right) / 2.0, h / 2.0, 0xa6ffffff, Align::Center);
             if self.error.is_some() {
                 saranpod_ui::widgets::no_wifi(g, "No connection");
             }
+            side_rail(g, &rail[..1], None);
             return;
         }
-        // left: the apps
-        let (lx, ly, lw, rh) = (40.0, 160.0, 520.0, 84.0);
-        let fit = ((h - 80.0 - ly) / rh) as usize;
-        let first = self.sel.saturating_sub(fit.saturating_sub(1));
-        g.pill(lx, ly, lw, rh * fit.min(self.apps.len()) as f32, 24.0, CARD);
-        for (row, i) in (first..self.apps.len()).take(fit).enumerate() {
-            let e = &self.apps[i];
-            let y = ly + row as f32 * rh;
-            if i == self.sel {
-                g.pill(lx + 6.0, y + 6.0, lw - 12.0, rh - 12.0, 18.0, SEL);
+        // lay the list out: a heading before each section, then its rows
+        let order = self.order();
+        let rh = 108.0;
+        let mut items: Vec<(f32, Option<usize>, &str)> = vec![]; // (y, row index in order, heading)
+        let mut y = 0.0;
+        let mut last = 9u8;
+        for (k, &i) in order.iter().enumerate() {
+            let sec = self.section(&self.apps[i]);
+            if sec != last {
+                if last != 9 {
+                    y += 14.0;
+                }
+                items.push((y, None, ["UPDATES", "INSTALLED", "AVAILABLE"][sec as usize]));
+                y += 44.0;
+                last = sec;
             }
-            self.icon(g, &e.id, lx + 18.0, y + 14.0, 56.0);
-            let n = g.fit(F::Semi, 25.0, &e.name, lw - 230.0);
-            g.text(F::Semi, 25.0, &n, lx + 90.0, y + 40.0, 0xffffffff, Align::Left);
-            g.text(F::Med, 18.0, &e.category, lx + 90.0, y + 66.0, DIM, Align::Left);
-            self.button_pill(g, e, lx + lw - 118.0, y + 24.0, accent);
+            items.push((y, Some(k), ""));
+            y += rh + 4.0;
         }
-        // right: the chosen app
-        let Some(e) = self.apps.get(self.sel).cloned() else { return };
-        let (rx, rw) = (lx + lw + 24.0, w - (lx + lw + 24.0) - 40.0);
-        g.pill(rx, ly, rw, h - 80.0 - ly, 24.0, CARD);
-        let cx = rx + rw / 2.0;
-        g.shadow(cx - 60.0, ly + 28.0, 120.0, 120.0, 28.0, 0.6);
-        self.icon(g, &e.id, cx - 60.0, ly + 28.0, 120.0);
-        let n = g.fit(F::Bold, 30.0, &e.name, rw - 40.0);
-        g.text(F::Bold, 30.0, &n, cx, ly + 190.0, 0xffffffff, Align::Center);
+        let top = 176.0;
+        let sel_y = items.iter().find(|it| it.1 == Some(self.sel)).map(|it| it.0).unwrap_or(0.0);
+        // keep the chosen row in view, with the next one peeking at the bottom
+        let off = (sel_y + rh + 60.0 - (h - top)).max(0.0);
+        for (iy, row, head) in items {
+            let y = top + iy - off;
+            if y > h || y + rh < top - 60.0 {
+                continue;
+            }
+            let Some(k) = row else {
+                if y > top - 50.0 {
+                    g.text(F::Semi, 24.0, head, x0, y + 30.0, 0x73ffffff, Align::Left);
+                }
+                continue;
+            };
+            let e = &self.apps[order[k]];
+            let on = k == self.sel;
+            if on {
+                g.glass(x0 - 22.0, y - 2.0, right - x0 + 34.0, rh + 4.0, (rh + 4.0) / 2.0);
+            }
+            let isz = if on { 82.0 } else { 76.0 };
+            self.icon(g, &e.id, x0 + (82.0 - isz) / 2.0, y + (rh - isz) / 2.0, isz);
+            let tx = x0 + 104.0;
+            let n = g.fit(F::Semi, 38.0, &e.name, right - tx - 190.0);
+            g.text(F::Semi, 38.0, &n, tx, y + 48.0, 0xffffffff, Align::Left);
+            let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
+            let about = g.fit(F::Med, 28.0, &about, right - tx - 190.0);
+            g.text(F::Med, 28.0, &about, tx, y + 84.0, 0xa6ffffff, Align::Left);
+            self.row_button(g, e, right - 12.0, y + rh / 2.0, on);
+        }
+        side_rail(g, &rail, None);
+    }
+
+    /// An app's own page: what it is, the facts, and its actions on the rail.
+    fn draw_page(&mut self, g: &mut Gfx, e: &Entry) {
+        use saranpod_ui::widgets::{side_rail, RailItem, RAIL_EDGE};
+        let (x0, right) = (44.0, RAIL_EDGE);
+        g.shadow(x0, 100.0, 168.0, 168.0, 38.0, 1.0);
+        self.icon(g, &e.id, x0, 100.0, 168.0);
+        let tx = x0 + 196.0;
+        let n = g.fit(F::Bold, 56.0, &e.name, right - tx);
+        g.text(F::Bold, 56.0, &n, tx, 160.0, 0xffffffff, Align::Left);
         let dev = if e.developer.is_empty() { "Saran".to_string() } else { e.developer.clone() };
-        g.text(F::Med, 19.0, &dev, cx, ly + 218.0, DIM, Align::Center);
-        let lines = saranpod_ui::widgets::wrap(g, F::Med, 20.0, &e.summary, rw - 48.0, 5);
-        for (k, l) in lines.iter().enumerate() {
-            g.text(F::Med, 20.0, l, rx + 24.0, ly + 262.0 + k as f32 * 28.0, 0xe6ffffff, Align::Left);
-        }
-        // facts
-        let fy = h - 80.0 - 70.0;
-        g.rect(rx + 24.0, fy - 18.0, rw - 48.0, 1.0, 0x22ffffff);
+        let line = g.fit(F::Med, 30.0, &format!("{} · {}", dev, e.category), right - tx);
+        g.text(F::Med, 30.0, &line, tx, 204.0, 0xa6ffffff, Align::Left);
         let inst = installed(&e.id);
-        let facts = [
-            ("VERSION", match &inst {
-                Some(v) if *v != e.version => format!("{v} to {}", e.version),
-                _ => e.version.clone(),
-            }),
-            ("SIZE", human(e.size)),
-            ("STATUS", if inst.is_some() { "Installed".into() } else { "Available".into() }),
-        ];
-        for (k, (label, val)) in facts.iter().enumerate() {
-            let x = rx + 24.0 + k as f32 * (rw - 48.0) / 3.0;
-            g.text(F::Semi, 14.0, label, x, fy + 8.0, DIM, Align::Left);
-            let v = g.fit(F::Semi, 19.0, val, (rw - 48.0) / 3.0 - 8.0);
-            g.text(F::Semi, 19.0, &v, x, fy + 36.0, 0xffffffff, Align::Left);
+        let state = match &inst {
+            Some(v) if *v != e.version => format!("Version {v} · Update {} ready", e.version),
+            Some(v) => format!("Version {v} · Installed"),
+            None => format!("Version {} · Not installed", e.version),
+        };
+        let state = g.fit(F::Med, 26.0, &state, right - tx);
+        g.text(F::Med, 26.0, &state, tx, 246.0, 0x73ffffff, Align::Left);
+        // the facts in a row, split by thin lines
+        let facts = [("CATEGORY", e.category.clone()), ("SIZE", human(e.size)), ("VERSION", e.version.clone())];
+        let fw = (right - x0) / 3.0;
+        for (i, (k, v)) in facts.iter().enumerate() {
+            let fx = x0 + i as f32 * fw + if i > 0 { 20.0 } else { 0.0 };
+            if i > 0 {
+                g.rect(fx - 21.0, 306.0, 1.5, 70.0, 0x2effffff);
+            }
+            g.text(F::Semi, 22.0, k, fx, 326.0, 0x73ffffff, Align::Left);
+            let v = g.fit(F::Semi, 32.0, v, fw - 30.0);
+            g.text(F::Semi, 32.0, &v, fx, 366.0, 0xffffffff, Align::Left);
         }
+        g.text(F::Bold, 34.0, "About", x0, 446.0, 0xffffffff, Align::Left);
+        let lines = saranpod_ui::widgets::wrap(g, F::Med, 30.0, &e.summary, right - x0, 6);
+        for (k, l) in lines.iter().enumerate() {
+            g.text(F::Med, 30.0, l, x0, 496.0 + k as f32 * 44.0, 0xd9ffffff, Align::Left);
+        }
+        if let Some((m, t)) = &self.msg {
+            if t.elapsed() < Duration::from_secs(4) {
+                let m = g.fit(F::Semi, 26.0, m, right - x0);
+                g.text(F::Semi, 26.0, &m, x0, 740.0, 0xa6ffffff, Align::Left);
+            }
+        }
+        let act = Self::action(e);
+        let busy = self.busy.as_ref().filter(|b| b.0 == e.id).map(|b| b.1);
+        let act_name = match busy {
+            Some(p) => format!("{}%", (p * 100.0) as u32),
+            None => act.to_string(),
+        };
+        let confirm = self.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+        let mut rail = vec![
+            RailItem { glyph: "back", key: "B", name: "Back", tint: false },
+            RailItem { glyph: if act == "Open" { "apps" } else { "down" }, key: "A", name: &act_name, tint: true },
+        ];
+        if inst.is_some() {
+            rail.push(RailItem { glyph: "xmark", key: "X", name: if confirm { "Press X again" } else { "Remove" }, tint: false });
+        }
+        side_rail(g, &rail, if confirm { Some(2) } else if busy.is_some() { Some(1) } else { None });
+    }
+
+    /// Get / Update / Open at the end of a row, or a ring filling while it installs.
+    fn row_button(&self, g: &mut Gfx, e: &Entry, right: f32, cy: f32, on: bool) {
+        if let Some((id, p)) = &self.busy {
+            if *id == e.id {
+                let rx = right - 32.0;
+                g.ring(rx, cy, 22.0, 5.0, 0x33ffffff);
+                g.arc(rx, cy, 22.0, -1.5708, -1.5708 + 6.2832 * p.max(0.02), 5.0, 0xff0a84ff);
+                g.rect(rx - 6.0, cy - 6.0, 12.0, 12.0, 0xffffffff);
+                g.text(F::Semi, 26.0, &format!("{}%", (p * 100.0) as u32), rx - 40.0, cy + 9.0, 0xa6ffffff, Align::Right);
+                return;
+            }
+        }
+        let act = Self::action(e);
+        let bw = g.fonts.width(F::Bold, 26.0, act) + 48.0;
+        let col = if on && act != "Open" { 0xff0a84ff } else { 0x2effffff };
+        g.pill(right - bw, cy - 26.0, bw, 52.0, 26.0, col);
+        g.text(F::Bold, 26.0, act, right - bw / 2.0, cy + 9.0, 0xffffffff, Align::Center);
     }
 
     fn icon(&self, g: &mut Gfx, id: &str, x: f32, y: f32, s: f32) {
@@ -460,25 +588,5 @@ impl Store {
                 g.glyph("apps", x + s / 2.0, y + s / 2.0, s * 0.45, DIM);
             }
         }
-    }
-
-    /// GET / OPEN / UPDATE, or a ring while installing.
-    fn button_pill(&self, g: &mut Gfx, e: &Entry, x: f32, y: f32, accent: u32) {
-        let (bw, bh) = (96.0, 36.0);
-        if let Some((id, p)) = &self.busy {
-            if *id == e.id {
-                g.pill(x, y, bw, bh, bh / 2.0, 0xff3a3a42);
-                g.pill(x, y, (bw * p).max(bh), bh, bh / 2.0, accent);
-                g.text(F::Bold, 17.0, &format!("{}%", (p * 100.0) as u32), x + bw / 2.0, y + 24.0, 0xffffffff, Align::Center);
-                return;
-            }
-        }
-        let (label, fill, fg) = match installed(&e.id) {
-            Some(v) if v == e.version => ("OPEN", 0xff2c2c34, 0xffffffff),
-            Some(_) => ("UPDATE", accent, 0xffffffff),
-            None => ("GET", 0xffffffff, 0xff0b0b0f),
-        };
-        g.pill(x, y, bw, bh, bh / 2.0, fill);
-        g.text(F::Bold, 17.0, label, x + bw / 2.0, y + 24.0, fg, Align::Center);
     }
 }

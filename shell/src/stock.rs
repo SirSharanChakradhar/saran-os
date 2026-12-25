@@ -278,7 +278,7 @@ impl Stock {
         if self.notes.kb.is_some() && key == "notes" {
             return (vec![("X", "Space"), ("Y", "Shift")], vec![("B", "Delete"), ("START", "Save")]);
         }
-        if self.clock.ringing.is_none() && self.clock.picking.is_none() {
+        if key != "storeapp" && self.clock.ringing.is_none() && self.clock.picking.is_none() {
             l.insert(0, ("START", "Settings"));
         }
         (l, r)
