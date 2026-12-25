@@ -619,8 +619,10 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     rows: vec![
                         row("ndq", "Streaming quality", Ctl::Popup(qi, QUALITY.iter().map(|q| q.1).collect(), vec![])),
                         row("musicapp", "Music app", Ctl::Popup(music_app_index(), music_apps(), vec![])),
+                        row("motion", "Moving Artwork", Ctl::Toggle(!std::path::Path::new(&conf::settings(saranpod_ui::motion::OFF)).exists())),
                     ],
                 },
+                Group { title: "", rows: vec![info("Your own loops", "SD: Saran/Data/motion/own")] },
                 Group { title: "", rows: vec![info("SD card songs", "Play without internet")] },
             ]
         }
@@ -766,6 +768,15 @@ fn toggle(app: &mut App, key: &str) {
             let on = if key == "wifi" { !st.wifi } else { !st.bluetooth };
             sysd(&[if key == "wifi" { "wifi" } else { "bt" }, if on { "on" } else { "off" }]);
             saranpod_hw::update(|x| if key == "wifi" { x.wifi = on } else { x.bluetooth = on });
+        }
+        "motion" => {
+            // moving album covers: on unless this file is there
+            let f = conf::settings(saranpod_ui::motion::OFF);
+            if std::path::Path::new(&f).exists() {
+                let _ = std::fs::remove_file(&f);
+            } else {
+                let _ = conf::write(saranpod_ui::motion::OFF, "");
+            }
         }
         "ssh" => {
             // off: saranpod-sshd is stopped and waits (boot.sh restarts it) until this file is gone

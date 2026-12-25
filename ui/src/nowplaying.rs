@@ -123,6 +123,12 @@ const INK: u32 = 0xff1c1c1e;
 
 fn art(g: &mut Gfx, np: &Np, x: f32, y: f32, s: f32, r: f32) {
     g.shadow(x, y, s, s, r, 2.0);
+    // the album's moving cover, when it has one (Apple Music's, kept on the SD card)
+    if let Some(sg) = np.st.song.as_ref() {
+        if crate::motion::draw(g, &sg.artist, &sg.album, x, y, s, r) {
+            return;
+        }
+    }
     match np.art {
         Some(img) => g.image(img, x, y, s, s, r, 1.0),
         None => {

@@ -1166,12 +1166,26 @@ fn main() {
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
-        if !(dirty || animating || toast_live || marquee || last_draw.elapsed() > Duration::from_millis(period)) {
+        let full = dirty || animating || toast_live || marquee || last_draw.elapsed() > Duration::from_millis(period);
+        // a moving album cover, and nothing else to draw: only the cover changes
+        if !full && saranpod_ui::motion::due() {
+            if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
+                let (x0, y0) = (x.clamp(0, W as i32 - 1), y.clamp(0, H as i32 - 1));
+                let (w, h) = (w.min(W - x0 as u32), h.min(H - y0 as u32));
+                let off = (y0 as usize * W as usize + x0 as usize) * 4;
+                tex.update(Some(sdl2::rect::Rect::new(x0, y0, w, h)), &g.px.data()[off..], (W * 4) as usize).ok();
+                canvas.copy(&tex, None, None).ok();
+                canvas.present();
+            }
+            continue;
+        }
+        if !full {
             continue;
         }
         Gfx::marquee_reset();
         dirty = false;
         last_draw = Instant::now();
+        saranpod_ui::motion::begin_frame();
         if app.now {
             draw_now(&mut g, &mut app);
         } else if app.stack.last().is_some_and(|p| p.flow) {
@@ -1191,6 +1205,7 @@ fn main() {
             w.draw_alert(&mut g);
         }
         g.maybe_shot();
+        saranpod_ui::motion::end_frame();
         tex.update(None, g.px.data(), (W * 4) as usize).ok();
         canvas.copy(&tex, None, None).ok();
         canvas.present();

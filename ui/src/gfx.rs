@@ -1007,6 +1007,12 @@ impl Gfx {
         self.px.data_mut().copy_from_slice(e.0.data());
     }
 
+    /// An image that changes every frame (a moving cover): drawn straight, not kept in the
+    /// scaled-image store (it would only fill it).
+    pub fn image_live(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        Self::image_into(&mut self.px, img, x, y, w, h, r, 1.0);
+    }
+
     fn image_into(px: &mut Pixmap, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32) {
         let (iw, ih) = (img.width() as f32, img.height() as f32);
         let s = (w / iw).max(h / ih);

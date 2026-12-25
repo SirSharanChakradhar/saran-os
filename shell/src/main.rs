@@ -4082,14 +4082,28 @@ fn main() {
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
-        fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
+        let cover_moving = saranpod_ui::motion::due();
+        fast = dirty || animating || toast_live || island_live || cover_moving || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
         // a press or something moving: keep the processor quick (it lets go when still)
         if dirty || animating || island_live || app.apps.open.is_some() {
             saranpod_ui::sys::boost();
         } else {
             saranpod_ui::sys::boost_tick();
         }
-        if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
+        let full = dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period);
+        // a moving album cover, and nothing else to draw: only the cover changes
+        if !full && cover_moving && screen_on && !app.standby {
+            if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
+                let (x0, y0) = (x.clamp(0, W as i32 - 1), y.clamp(0, H as i32 - 1));
+                let (w, h) = (w.min(W - x0 as u32), h.min(H - y0 as u32));
+                let off = (y0 as usize * W as usize + x0 as usize) * 4;
+                tex.update(Some(sdl2::rect::Rect::new(x0, y0, w, h)), &g.px.data()[off..], (W * 4) as usize).ok();
+                canvas.copy(&tex, None, None).ok();
+                canvas.present();
+            }
+            continue;
+        }
+        if !full {
             continue;
         }
         // only time passed (no button, nothing moving, same minute): just the music card
@@ -4106,6 +4120,7 @@ fn main() {
         dirty = false;
         last_draw = Instant::now();
         let t_draw = Instant::now();
+        saranpod_ui::motion::begin_frame();
         let screen = if app.refresh.is_some() {
             "refresh"
         } else if app.standby {
@@ -4194,6 +4209,7 @@ fn main() {
         }
         island.draw(&mut g);
         dynamic.draw(&mut g);
+        saranpod_ui::motion::end_frame();
         g.maybe_shot();
         let t_paint = t_draw.elapsed();
         tex.update(None, g.px.data(), (W * 4) as usize).ok();
