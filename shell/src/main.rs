@@ -64,7 +64,7 @@ struct Cfg {
     clocks: bool,       // show the clock widgets on the Widgets page (off by default)
     standby: bool,      // StandBy: a bedside clock while charging and left alone (on by default)
     tiles: bool,        // Home menu as 2×2 tiles + Control Centre/Power, not the list
-    title: String,      // the name on Home's title card
+    pub title: String,  // the name on Home's title card
     datefmt: usize,     // which of DATE_FORMATS Home shows
     pins: Vec<String>,  // apps pinned to the dock (their launch.sh), at most MAX_PINS
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)

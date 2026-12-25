@@ -230,9 +230,7 @@ fn capital(s: &str) -> String {
 impl HomeApp {
     pub fn open(&mut self) {
         self.in_tiles = false;
-        if self.wall.is_none() {
-            self.wall = saranpod_ui::widgets::app_wallpaper();
-        }
+        self.wall = saranpod_ui::widgets::app_wallpaper(); // the current one, if it changed
         if self.last.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) || self.rooms.is_empty() {
             self.load();
         }

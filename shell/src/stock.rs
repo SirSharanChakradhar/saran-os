@@ -575,14 +575,18 @@ impl Stock {
 const APP_W: f32 = wd::RAIL_EDGE + 48.0;
 
 thread_local! {
-    static WALL: std::cell::RefCell<Option<Option<tiny_skia::Pixmap>>> = const { std::cell::RefCell::new(None) };
+    static WALL: std::cell::RefCell<Option<(u32, Option<tiny_skia::Pixmap>)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The person's wallpaper, dimmed for reading, behind the apps (loaded once).
+/// The person's wallpaper, dimmed for reading, behind the apps (loaded again when it changes).
 fn app_bg(g: &mut Gfx) {
     WALL.with(|w| {
         let mut w = w.borrow_mut();
-        let p = w.get_or_insert_with(wd::app_wallpaper);
+        let now = wd::wallpaper_gen();
+        if w.as_ref().is_none_or(|(g0, _)| *g0 != now) {
+            *w = Some((now, wd::app_wallpaper()));
+        }
+        let p = &w.as_ref().unwrap().1;
         match p {
             Some(p) => {
                 g.backdrop_layer(p, 0xb3000000); // darkened once, then copied

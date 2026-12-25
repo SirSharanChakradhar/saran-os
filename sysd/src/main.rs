@@ -695,6 +695,23 @@ fn daemon() {
                     .ok();
             }
             drop(hm);
+            // the AirPlay receiver (it hides itself while Settings › Sharing › AirPlay is off)
+            const AIRPLAY: &str = "/usr/saranpod/bin/saran-airplay";
+            static AP: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+            let mut ap = AP.lock().unwrap();
+            if ap.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
+                *ap = None;
+            }
+            if ap.is_none() && std::path::Path::new(AIRPLAY).exists() && !running("saran-airplay") {
+                *ap = std::process::Command::new(AIRPLAY)
+                    .env("LD_LIBRARY_PATH", "/usr/trimui/lib")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/saran-airplay.log").map(std::process::Stdio::from).unwrap_or(std::process::Stdio::null()))
+                    .spawn()
+                    .ok();
+            }
+            drop(ap);
             let s = hw::load();
             if s.bluetooth && !bt_starting.load(std::sync::atomic::Ordering::Relaxed)
                 && (!std::path::Path::new("/sys/class/bluetooth/hci0").exists() || !running("bluetoothd") || !running("bluealsa"))

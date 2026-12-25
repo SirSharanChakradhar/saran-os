@@ -569,6 +569,13 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             vec![
                 Group { title: "", rows: vec![row("ssh", "Remote Login (SSH)", Ctl::Toggle(on))] },
                 Group {
+                    title: "AirPlay · play from an iPhone, iPad or Mac",
+                    rows: vec![
+                        row("airplay-rx", "AirPlay Receiver", Ctl::Toggle(std::fs::read_to_string(conf::settings("airplay")).map(|s| s.trim() != "0").unwrap_or(true))),
+                        info("Shows as", if app.cfg.title.is_empty() { "SaranPod".to_string() } else { app.cfg.title.clone() }),
+                    ],
+                },
+                Group {
                     title: "Connect from a computer",
                     rows: vec![
                         info("Command", format!("ssh root@{ip}")),
@@ -772,6 +779,11 @@ fn toggle(app: &mut App, key: &str) {
             sysd(&[if key == "wifi" { "wifi" } else { "bt" }, if on { "on" } else { "off" }]);
             saranpod_hw::update(|x| if key == "wifi" { x.wifi = on } else { x.bluetooth = on });
         }
+        "airplay-rx" => {
+            // saran-airplay reads this every pass: "0" hides the Brick from AirPlay lists
+            let on = std::fs::read_to_string(conf::settings("airplay")).map(|s| s.trim() != "0").unwrap_or(true);
+            let _ = conf::write("airplay", if on { "0" } else { "1" });
+        }
         "motion" => {
             // moving album covers: on unless this file is there
             let f = conf::settings(saranpod_ui::motion::OFF);
@@ -793,6 +805,7 @@ fn toggle(app: &mut App, key: &str) {
         "wallpaper" => {
             app.cfg.wallpaper = !app.cfg.wallpaper;
             app.cfg.save();
+            saranpod_ui::widgets::wallpaper_changed();
         }
         "torch-leds" => {
             let on = crate::stock::app_cfg("torch_leds").as_deref() == Some("0");
@@ -1132,6 +1145,10 @@ pub fn button(app: &mut App, b: u8) {
                 app.cfg.wp = crate::wallpick::keep(&p.chosen());
                 app.cfg.wallpaper = true;
                 app.cfg.save();
+                // the kept copy has the same name every time: forget the old picture now,
+                // everywhere, so the new one shows at once
+                app.theme.forget();
+                saranpod_ui::widgets::wallpaper_changed();
                 app.toast(&format!("Wallpaper: {}", crate::wallpick::name(&app.cfg.wp)));
                 ui.wpick = None;
             }

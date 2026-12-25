@@ -461,6 +461,18 @@ pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: O
 }
 
 /// An app's backdrop: the person's wallpaper, softened and dimmed so content reads on it.
+/// Bumped when the wallpaper changes, so screens that keep a copy load the new one.
+pub static WALLPAPER_GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The wallpaper was just changed: every kept copy is out of date.
+pub fn wallpaper_changed() {
+    WALLPAPER_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn wallpaper_gen() -> u32 {
+    WALLPAPER_GEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn app_wallpaper() -> Option<Pixmap> {
     let t = crate::conf::text(crate::conf::THEME);
     let raw = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim().to_string());
