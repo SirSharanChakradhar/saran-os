@@ -205,7 +205,7 @@ fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool) {
         g.text(F::Bold, 40.0, "Paused", w / 2.0, h / 2.0 + 14.0, 0xffffffff, Align::Center);
     }
     let _ = wd::FG;
-    ui.hints(
+    ui.hints_bar(
         &[("B".into(), "Close".into()), ("LEFT RIGHT".into(), "10 s".into()), ("L1 R1".into(), "1 min".into())],
         &[("A".into(), if paused { "Play" } else { "Pause" }.into())],
     );

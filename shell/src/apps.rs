@@ -651,7 +651,7 @@ impl Apps {
         let key_bg = |on: bool| if on { 0xe6ffffff } else { 0x26ffffff };
         let key_fg = |on: bool| if on { 0xff1c1c1e } else { 0xffffffff };
         // D-pad ring with OK in the middle
-        let (cx, cy, r) = (x + 250.0, y + 340.0, 170.0);
+        let (cx, cy, r) = (x + w * 0.27, y + 340.0, (w * 0.19).min(170.0)); // sized by the sheet
         g.circle(cx, cy, r, 0x1fffffff);
         for (k, dx, dy) in [("up", 0.0, -1.0), ("down", 0.0, 1.0), ("left", -1.0, 0.0), ("right", 1.0, 0.0)] {
             let (px, py) = (cx + dx * r * 0.68, cy + dy * r * 0.68);
@@ -663,7 +663,8 @@ impl Apps {
         g.circle(cx, cy, r * 0.42, key_bg(lit("ok")));
         g.text(F::Bold, 28.0, "OK", cx, cy + 10.0, key_fg(lit("ok")), Align::Center);
         // buttons on the right
-        let bx = x + 520.0;
+        let bx = x + w * 0.52;
+        let step = ((x + w - 30.0 - bx) / 3.0).min(124.0);
         let rows: [[(&str, &str, &str); 3]; 2] = [
             [("back", "Back", "B"), ("home", "Home", "Y"), ("play", "Play", "X")],
             [("menu", "Menu", "START"), ("mute", "Mute", "SELECT"), ("", "", "")],
@@ -673,7 +674,7 @@ impl Apps {
                 if k.is_empty() {
                     continue;
                 }
-                let (px, py) = (bx + ci as f32 * 124.0 + 50.0, y + 200.0 + ri as f32 * 140.0);
+                let (px, py) = (bx + ci as f32 * step + step / 2.0, y + 200.0 + ri as f32 * 140.0);
                 g.circle(px, py, 46.0, key_bg(lit(k)));
                 let gl = match *k {
                     "home" => "apps",
@@ -692,7 +693,7 @@ impl Apps {
             }
         }
         // volume rocker
-        let (vx, vy, vw) = (bx + 10.0, y + 520.0, w - 520.0 - 60.0);
+        let (vx, vy, vw) = (bx + 10.0, y + 520.0, x + w - 40.0 - (bx + 10.0));
         g.pill(vx, vy, vw, 64.0, 32.0, 0x26ffffff);
         if lit("vol-") {
             g.pill(vx, vy, vw / 2.0, 64.0, 32.0, 0x59ffffff);
@@ -839,20 +840,24 @@ impl Apps {
                 g.glyph("remote", x + pad + 16.0, y + pad + 16.0, 18.0, 0xffffffff);
                 g.text(F::Semi, 20.0, "TV Remote", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
                 let name = if t.name.is_empty() { self.cfg.get("tv").map(|_| "Android TV".to_string()).unwrap_or("Not set up".into()) } else { t.name.clone() };
+                // the little d-pad takes the right; the name fits what is left of it
+                let dr = (h * 0.3).min(62.0).min(_w * 0.2);
+                let name = g.fit(F::Bold, 30.0, &name, _w - 2.0 * pad - 2.0 * dr - 16.0);
                 g.text(F::Bold, 30.0, &name, x + pad, y + h * 0.56, 0xffffffff, Align::Left);
                 let st = if t.connected { "Connected · A to open".to_string() } else if t.status.is_empty() { "A to open".into() } else { t.status.clone() };
-                let st = g.fit(F::Med, 18.0, &st, _w * 0.55);
+                let st = g.fit(F::Med, 18.0, &st, _w - 2.0 * pad - 2.0 * dr - 16.0);
                 g.text(F::Med, 18.0, &st, x + pad, y + h - 20.0, 0x99ffffff, Align::Left);
                 // little d-pad on the right
-                let (dx, dy) = (x + _w - pad - 70.0, y + h / 2.0 + 10.0);
-                g.circle(dx, dy, 62.0, 0x1fffffff);
-                g.circle(dx, dy, 24.0, 0x33ffffff);
+                let (dx, dy) = (x + _w - pad - dr - 6.0, y + h / 2.0 + 10.0);
+                g.circle(dx, dy, dr, 0x1fffffff);
+                g.circle(dx, dy, dr * 0.39, 0x33ffffff);
+                let o = dr * 0.68;
                 for d in ["up", "down", "left", "right"] {
                     let (ox, oy) = match d {
-                        "up" => (0.0, -42.0),
-                        "down" => (0.0, 42.0),
-                        "left" => (-42.0, 0.0),
-                        _ => (42.0, 0.0),
+                        "up" => (0.0, -o),
+                        "down" => (0.0, o),
+                        "left" => (-o, 0.0),
+                        _ => (o, 0.0),
                     };
                     g.arrow(dx + ox, dy + oy, 12.0, 0xb3ffffff, d);
                 }

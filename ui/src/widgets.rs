@@ -168,7 +168,8 @@ pub fn collection_panel(g: &mut Gfx, title: &str, back: &str, accent: u32, cover
 }
 
 pub fn card_rect() -> (f32, f32, f32, f32) {
-    (EDGE, 172.0 - 8.0, W as f32 - 2.0 * EDGE, ROWS as f32 * 68.0 + 16.0)
+    // ends where the side rail begins: every list screen has the rail now
+    (EDGE, 172.0 - 8.0, RAIL_EDGE - EDGE, ROWS as f32 * 68.0 + 16.0)
 }
 
 /// The glass list. `rows` may start with two Play/Shuffle entries when st.pair.
@@ -489,6 +490,9 @@ pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
             "search" => "search",
             _ if lo.starts_with("add") || lo.starts_with("pin") => "plus",
             _ if lo.starts_with("remove") || lo.starts_with("unpin") => "xmark",
+            _ if lo.contains("answer") => "check",
+            _ if lo.starts_with("post") || lo.starts_with("send") || lo.starts_with("share") => "txt:Post",
+            _ if lo.contains("bookmark") => "heart",
             "lap" => "txt:Lap",
             "=" => "txt:=",
             _ if k == "B" => "back",
@@ -496,7 +500,15 @@ pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
             _ => "",
         };
         if g.is_empty() {
-            format!("txt:{}", l.chars().take(5).collect::<String>())
+            // a short label as text; a long one by its first short word, else its first letter
+            let w = l.split_whitespace().next().unwrap_or(l);
+            if l.chars().count() <= 5 {
+                format!("txt:{l}")
+            } else if w.chars().count() <= 5 {
+                format!("txt:{w}")
+            } else {
+                format!("txt:{}", w.chars().next().unwrap_or('?').to_uppercase())
+            }
         } else {
             g.to_string()
         }

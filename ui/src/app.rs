@@ -216,6 +216,13 @@ impl Ui {
     pub fn hints(&mut self, left: &[(String, String)], right: &[(String, String)]) {
         let l: Vec<(&str, &str)> = left.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let r: Vec<(&str, &str)> = right.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        wd::rail_hints(&mut self.g, &l, &r);
+    }
+
+    /// The old bottom hint bar, for screens the rail would cover (a playing video).
+    pub fn hints_bar(&mut self, left: &[(String, String)], right: &[(String, String)]) {
+        let l: Vec<(&str, &str)> = left.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let r: Vec<(&str, &str)> = right.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         wd::hints(&mut self.g, &l, &r);
     }
 

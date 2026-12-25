@@ -11,8 +11,8 @@ pub const STOCK: &str = "/mnt/UDISK/saranpod/wallpapers";
 pub const DIR: &str = "/mnt/SDCARD/Wallpapers";
 const COLS: usize = 4;
 const ROWS: usize = 3;
-const TW: f32 = 222.0;
-const TH: f32 = 166.0;
+const TW: f32 = 196.0;
+const TH: f32 = 147.0;
 const GAP: f32 = 18.0;
 const Y0: f32 = 150.0;
 
@@ -128,8 +128,8 @@ impl Picker {
         g.text(F::Bold, 34.0, "Wallpaper", 48.0, 104.0, 0xffffffff, Align::Left);
         let stock = self.files.iter().filter(|f| f.starts_with(STOCK)).count();
         let card = self.files.len() - 1 - stock;
-        g.text(F::Med, 19.0, &format!("{stock} Saran · {card} on SD card"), W as f32 - 48.0, 104.0, 0x80ffffff, Align::Right);
-        let x0 = (W as f32 - (COLS as f32 * TW + (COLS as f32 - 1.0) * GAP)) / 2.0;
+        g.text(F::Med, 19.0, &format!("{stock} Saran · {card} on SD card"), wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
+        let x0 = (wd::RAIL_EDGE + 26.0 - (COLS as f32 * TW + (COLS as f32 - 1.0) * GAP)) / 2.0;
         // decode at most two new thumbnails a frame, so moving stays smooth
         let mut budget = 2;
         for i in self.top * COLS..((self.top + ROWS) * COLS).min(self.files.len()) {
@@ -165,6 +165,6 @@ impl Picker {
         }
         let n = g.fit(F::Semi, 22.0, &name(&self.chosen()), W as f32 - 360.0);
         g.text(F::Semi, 22.0, &n, 48.0, 735.0, 0xccffffff, Align::Left);
-        wd::hints(g, &[], &[("B", "Back"), ("A", "Set")]);
+        wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Set")]);
     }
 }

@@ -417,7 +417,7 @@ fn light(c: u32) -> u32 {
 
 fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32) {
     let g = &mut ui.g;
-    let mut x = W as f32 - wd::EDGE;
+    let mut x = wd::RAIL_EDGE;
     let y = 96.0;
     // the room right of the title; when the tabs don't fit, show the ones around the
     // chosen tab (L1/R1 walk through them all)
@@ -460,7 +460,7 @@ fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32)
 
 fn draw_page(ui: &mut Ui, p: &mut Page, accent: u32) {
     let accent = light(accent);
-    let (cx, cy, cw, ch) = (wd::EDGE, 70.0, W as f32 - 2.0 * wd::EDGE, H as f32 - 70.0 - 78.0);
+    let (cx, cy, cw, ch) = (wd::EDGE, 70.0, wd::RAIL_EDGE - wd::EDGE, H as f32 - 70.0 - 30.0);
     let tw = cw - 72.0;
     if p.lines.is_empty() {
         let g = &mut ui.g;

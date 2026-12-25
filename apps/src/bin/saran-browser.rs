@@ -223,7 +223,7 @@ fn main() {
     let mut msg: Option<(String, std::time::Instant)> = None;
     let mut kb: Option<Keyboard> = None;
     let mut dirty = true;
-    let (cx, cy, cw) = (wd::EDGE, 70.0, W as f32 - 2.0 * wd::EDGE);
+    let (cx, cy, cw) = (wd::EDGE, 70.0, wd::RAIL_EDGE - wd::EDGE); // beside the side rail
     let ch = H as f32 - 70.0 - 78.0;
     let go = |job: Job, loading: &mut Option<String>, job_tx: &Sender<Job>| {
         *loading = Some(match &job {

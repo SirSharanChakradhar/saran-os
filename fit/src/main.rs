@@ -509,8 +509,11 @@ fn chip(g: &mut Gfx, x: f32, y: f32, text: &str, fill: u32, ink: u32) -> f32 {
     w
 }
 
+/// Content width: screens end where the side rail begins.
+const CW: f32 = wd::RAIL_EDGE + 48.0;
+
 fn hint_row(g: &mut Gfx, l: &[(&str, &str)], r: &[(&str, &str)]) {
-    wd::hints(g, l, r);
+    wd::rail_hints(g, l, r);
 }
 
 impl App {
@@ -786,7 +789,7 @@ impl App {
             };
             a.header(g, sys, "Fitness", &sub);
             // tabs
-            let mut x = W as f32 - 48.0;
+            let mut x = CW - 48.0;
             for (i, t) in TABS.iter().enumerate().rev() {
                 let w = g.fonts.width(F::Bold, 18.0, t) + 36.0;
                 x -= w;
@@ -805,7 +808,7 @@ impl App {
                 1 => vec![("A", "Try it"), ("Y", "Hear how")],
                 _ => vec![("START", "Settings")],
             };
-            hint_row(g, &[("L1", "‹"), ("R1", "›")], &hints);
+            hint_row(g, &[("B", "Close"), ("L1", "‹"), ("R1", "›")], &hints);
         });
         // the moving parts
         match self.tab {
@@ -883,7 +886,7 @@ impl App {
             }
         }
         // the panel on the right
-        let (px, py, pw, ph) = (500.0, 160.0, W as f32 - 548.0, 540.0);
+        let (px, py, pw, ph) = (500.0, 160.0, CW - 548.0, 540.0);
         g.pill(px, py, pw, ph, 28.0, CARD);
         if let Some(mv) = rows.get(sel).and_then(|r| r.1) {
             let m = &self.lib.moves[mv];
@@ -927,7 +930,7 @@ impl App {
             g.text(F::Semi, 15.0, l, tx + 18.0, ty + 80.0, GREY, Align::Left);
         }
         // the last 7 days
-        let (bx, by, bw, bh) = (372.0, 168.0, W as f32 - 420.0, 250.0);
+        let (bx, by, bw, bh) = (372.0, 168.0, CW - 420.0, 250.0);
         g.pill(bx, by, bw, bh, 28.0, CARD);
         g.text(F::Bold, 20.0, "Last 7 days", bx + 24.0, by + 38.0, 0xffffffff, Align::Left);
         let per: Vec<u32> = (0..7).map(|k| h.iter().filter(|s| day_of(s.when) == today - 6 + k).map(|s| s.secs).sum::<u32>() / 60).collect();
@@ -943,7 +946,7 @@ impl App {
             g.text(F::Bold, 14.0, names[wd_ix], cx, by + 232.0, if k == 6 { 0xffffffff } else { GREY }, Align::Center);
         }
         // recent sessions
-        let (rx, ry, rw) = (372.0, 434.0, W as f32 - 420.0);
+        let (rx, ry, rw) = (372.0, 434.0, CW - 420.0);
         g.pill(rx, ry, rw, 266.0, 28.0, CARD);
         g.text(F::Bold, 20.0, "Recent", rx + 24.0, ry + 38.0, 0xffffffff, Align::Left);
         if h.is_empty() {
@@ -983,7 +986,7 @@ impl App {
                 g.text(F::Med, 17.0, line, fx + 24.0, fy + 452.0 + j as f32 * 22.0, 0xccffffff, Align::Left);
             }
             // the steps (right)
-            let (lx, ly, lw) = (488.0, 168.0, W as f32 - 536.0);
+            let (lx, ly, lw) = (488.0, 168.0, CW - 536.0);
             let rh = 46.0;
             let n = rt.steps.len();
             let visible = 9usize;
@@ -1067,7 +1070,7 @@ impl App {
             Phase::Rest => ("REST · NEXT UP", 0xff8e8e93),
         };
         chip(g, rx, 64.0, label, alpha(lc, 0.22), lc);
-        let name = g.fit(F::Bold, 40.0, &m.name, W as f32 - rx - 40.0);
+        let name = g.fit(F::Bold, 40.0, &m.name, CW - rx - 40.0);
         g.text(F::Bold, 40.0, &name, rx, 148.0, 0xffffffff, Align::Left);
         let mut sub = vec![];
         if b.sets > 1 {
@@ -1126,7 +1129,7 @@ impl App {
 
         // the tip, and what comes next
         let tip = if p.phase == Phase::Work { m.steps.get(1).cloned().unwrap_or_default() } else { m.cue.clone() };
-        for (j, line) in wd::wrap(g, F::Med, 19.0, &tip, W as f32 - rx - 48.0, 3).iter().enumerate() {
+        for (j, line) in wd::wrap(g, F::Med, 19.0, &tip, CW - rx - 48.0, 3).iter().enumerate() {
             g.text(F::Med, 19.0, line, rx, 556.0 + j as f32 * 25.0, 0xccffffff, Align::Left);
         }
         if p.phase == Phase::Work {
@@ -1140,7 +1143,7 @@ impl App {
         }
 
         // the whole workout: a bar of blocks, time gone and time left
-        let (bx, by, bw) = (48.0, 690.0, W as f32 - 96.0);
+        let (bx, by, bw) = (48.0, 690.0, CW - 96.0);
         let n = p.blocks.len() as f32;
         let gap = 3.0;
         let seg = (bw - gap * (n - 1.0)) / n;
@@ -1171,7 +1174,7 @@ impl App {
         let Screen::Done { s, streak, complete } = &self.screen else { return };
         let (s, streak, complete) = (s.clone(), *streak, *complete);
         backdrop(g, 0xff30d158);
-        let (cx, cy) = (W as f32 / 2.0, 250.0);
+        let (cx, cy) = (CW / 2.0, 250.0);
         // the badge: a ring that fills once, then shines
         let t = (clock - self.clock_done()).clamp(0.0, 1.2) / 1.2;
         let ease = 1.0 - (1.0 - t).powi(3);
@@ -1224,7 +1227,7 @@ impl App {
                     "The coach's phrases, made with Saran's voices",
                 ),
             ];
-            let (x, y0, w, rh) = (48.0, 170.0, W as f32 - 96.0, 78.0);
+            let (x, y0, w, rh) = (48.0, 170.0, CW - 96.0, 78.0);
             g.pill(x, y0, w, rows.len() as f32 * rh + 16.0, 28.0, CARD);
             for (i, (name, val, about)) in rows.iter().enumerate() {
                 let y = y0 + 8.0 + i as f32 * rh;
@@ -1253,7 +1256,8 @@ fn try_steps(lib: &Library, mv: usize) -> Vec<Step> {
 }
 
 fn card_rect(i: usize) -> (f32, f32, f32, f32) {
-    let (w, h, gap) = (296.0, 252.0, 20.0);
+    let gap = 20.0;
+    let (w, h) = (((wd::RAIL_EDGE - 48.0 - 2.0 * gap) / 3.0).floor(), 252.0); // three beside the rail
     let x = 48.0 + (i % 3) as f32 * (w + gap);
     let y = 170.0 + (i / 3) as f32 * (h + gap);
     (x, y, w, h)

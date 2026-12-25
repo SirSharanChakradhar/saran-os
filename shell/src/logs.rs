@@ -122,7 +122,7 @@ impl Viewer {
     }
 
     fn load(&mut self, g: &mut Gfx) {
-        let width = W as f32 - 2.0 * X0;
+        let width = wd::RAIL_EDGE - 2.0 * X0; // beside the side rail
         let mut out = vec![];
         for l in read(&self.log) {
             // wrap long lines by width, char by char
@@ -183,10 +183,10 @@ impl Viewer {
         g.text(F::Bold, 34.0, &self.log.name, X0, 104.0, 0xffffffff, Align::Left);
         let n = self.lines.len();
         let shown = format!("{} lines · {}", n, self.log.info());
-        g.text(F::Med, 19.0, &shown, W as f32 - X0, 104.0, 0x80ffffff, Align::Right);
+        g.text(F::Med, 19.0, &shown, wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
         let y0 = 140.0;
         if n == 0 {
-            g.text(F::Med, 22.0, "This log is empty", W as f32 / 2.0, H as f32 / 2.0, 0x80ffffff, Align::Center);
+            g.text(F::Med, 22.0, "This log is empty", wd::RAIL_EDGE / 2.0, H as f32 / 2.0, 0x80ffffff, Align::Center);
         }
         for (i, l) in self.lines.iter().skip(self.top).take(Self::rows()).enumerate() {
             g.text(F::Med, 18.0, l, X0, y0 + (i as f32 + 1.0) * LH - 6.0, colour(l), Align::Left);
@@ -196,13 +196,13 @@ impl Viewer {
             let track = H as f32 - y0 - 70.0;
             let th = (track * Self::rows() as f32 / n as f32).max(24.0);
             let ty = y0 + (track - th) * self.top as f32 / (n - Self::rows()).max(1) as f32;
-            g.pill(W as f32 - 16.0, ty, 5.0, th, 2.5, 0x66ffffff);
+            g.pill(wd::RAIL_EDGE + 6.0, ty, 5.0, th, 2.5, 0x66ffffff);
         }
         let x = if self.log.path.is_empty() { None } else if self.confirm_clear { Some("Press again to clear") } else { Some("Clear") };
         let left: &[(&str, &str)] = &[("↕", "Scroll"), ("↔", "Page")];
         match x {
-            Some(x) => wd::hints(g, left, &[("B", "Back"), ("Y", "Reload"), ("X", x)]),
-            None => wd::hints(g, left, &[("B", "Back"), ("Y", "Reload")]),
+            Some(x) => wd::rail_hints(g, left, &[("B", "Back"), ("Y", "Reload"), ("X", x)]),
+            None => wd::rail_hints(g, left, &[("B", "Back"), ("Y", "Reload")]),
         }
     }
 }
