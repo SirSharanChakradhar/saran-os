@@ -7,7 +7,7 @@ use crate::sys::Sys;
 use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
-pub const STYLES: [&str; 16] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Duo"];
+pub const STYLES: [&str; 17] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Duo", "Queue"];
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 /// (Now Playing style, Home music widget style)
@@ -328,6 +328,24 @@ fn rep_col(st: &State) -> u32 {
 }
 
 thread_local! {
+    /// The queue for the Queue style: (serial, index, songs), asked for again when they change.
+    static QUEUE: std::cell::RefCell<(u64, usize, Vec<crate::ipc::Song>)> = const { std::cell::RefCell::new((u64::MAX, 0, Vec::new())) };
+}
+
+fn queue_now(st: &State) -> Vec<crate::ipc::Song> {
+    QUEUE.with(|q| {
+        let mut q = q.borrow_mut();
+        if q.0 != st.serial || q.1 != st.index {
+            let v = crate::ipc::request(&serde_json::json!({"cmd": "queue"}));
+            q.2 = v.as_ref().and_then(|v| v["songs"].as_array()).map(|a| a.iter().map(crate::ipc::Song::from_json).collect()).unwrap_or_default();
+            q.0 = st.serial;
+            q.1 = st.index;
+        }
+        q.2.clone()
+    })
+}
+
+thread_local! {
     static LYR_OFF: std::cell::Cell<f32> = const { std::cell::Cell::new(-1.0) };
 }
 
@@ -622,6 +640,79 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::Shuffle, x1 - 90.0, 718.0, 26.0);
             repeat(g, x1 - 24.0, 718.0, 26.0, rep_col(st));
             hit_c(Act::Repeat, x1 - 24.0, 718.0, 26.0);
+            let items = [
+                wd::RailItem { glyph: "back", key: "B", name: "Back", tint: false },
+                wd::RailItem { glyph: if st.playing { "pause" } else { "play" }, key: "A", name: if st.playing { "Pause" } else { "Play" }, tint: true },
+                wd::RailItem { glyph: "heart", key: "Y", name: if sg.starred { "Loved" } else { "Love" }, tint: false },
+                wd::RailItem { glyph: "playlist", key: "X", name: "More", tint: false },
+            ];
+            wd::side_rail(g, &items, None);
+        }
+        // ---- Queue: Up Next down the left, the cover and the controls on the right (iPhone Duo)
+        16 => {
+            match np.art {
+                Some(img) => {
+                    let bg = soft_bg(img);
+                    g.blit(&bg);
+                    g.rect(0.0, 0.0, wf, hf, 0x99000000);
+                }
+                None => g.fill(0xff1c1c1e),
+            }
+            wd::status(g, sys, 44.0, wf - 44.0);
+            let (lx, lw) = (32.0f32, 450.0f32);
+            g.text(F::Bold, 34.0, "Up Next", lx + 12.0, 112.0, 0xffffffff, Align::Left);
+            let q = queue_now(st);
+            let rh = 70.0;
+            let top = 136.0;
+            let vis = ((hf - top - 16.0) / rh) as usize;
+            let start = st.index.saturating_sub(1).min(q.len().saturating_sub(vis));
+            for (k, s2) in q.iter().enumerate().skip(start).take(vis) {
+                let y = top + (k - start) as f32 * rh;
+                let cur = k == st.index;
+                if cur {
+                    g.pill(lx, y, lw, rh - 6.0, (rh - 6.0) / 2.0, 0x26ffffff);
+                }
+                let done = k < st.index;
+                let col = if done { 0x59ffffff } else { 0xffffffff };
+                if cur {
+                    g.note(lx + 34.0, y + 32.0, 26.0, 0xffff6482);
+                } else {
+                    g.text(F::Med, 22.0, &format!("{}", k + 1), lx + 34.0, y + 40.0, 0x73ffffff, Align::Center);
+                }
+                let tw = lw - 150.0;
+                let t = g.fit(F::Semi, 26.0, &s2.title, tw);
+                g.text(F::Semi, 26.0, &t, lx + 64.0, y + 30.0, if cur { 0xffff6482 } else { col }, Align::Left);
+                let a = g.fit(F::Med, 20.0, &s2.artist, tw);
+                g.text(F::Med, 20.0, &a, lx + 64.0, y + 54.0, (col & 0x00ffffff) | 0x99000000, Align::Left);
+                if s2.duration > 0 {
+                    g.text(F::Med, 20.0, &mmss(s2.duration as f32), lx + lw - 18.0, y + 42.0, 0x80ffffff, Align::Right);
+                }
+            }
+            if q.is_empty() {
+                g.text(F::Med, 24.0, "Just this song", lx + 12.0, top + 40.0, 0x99ffffff, Align::Left);
+            }
+            // the right: cover, title, bar, controls
+            let x0 = lx + lw + 28.0;
+            let x1 = wd::RAIL_EDGE;
+            let tw = x1 - x0;
+            let c = (x0 + x1) / 2.0;
+            let asz = 300.0f32.min(tw);
+            g.shadow(c - asz / 2.0, 96.0, asz, asz, 22.0, 1.0);
+            art(g, np, c - asz / 2.0, 96.0, asz, 22.0);
+            g.marquee(F::Bold, 32.0, &sg.title, x0, 446.0, tw, 0xffffffff, Align::Left);
+            let a = g.fit(F::Semi, 24.0, &sg.artist, tw - 40.0);
+            g.text(F::Semi, 24.0, &a, x0, 480.0, 0xffff6482, Align::Left);
+            if sg.starred {
+                g.heart(x1 - 16.0, 472.0, 24.0, 0xffff375f);
+            }
+            let py = 512.0;
+            hit(Act::Seek, x0 - 8.0, py - 16.0, tw + 16.0, 44.0);
+            bar(g, x0, py, tw, 8.0, frac(st), 0x40ffffff, 0xffffffff, 0.0);
+            let dur = st.duration.max(1.0);
+            g.text(F::Med, 20.0, &mmss(st.position.min(dur)), x0, py + 40.0, 0xa6ffffff, Align::Left);
+            g.text(F::Med, 20.0, &crate::left(st.duration, st.position.min(dur)), x1, py + 40.0, 0xa6ffffff, Align::Right);
+            controls(g, st, c, 630.0, 0.75, false);
+            route(g, sys, c, 718.0);
             let items = [
                 wd::RailItem { glyph: "back", key: "B", name: "Back", tint: false },
                 wd::RailItem { glyph: if st.playing { "pause" } else { "play" }, key: "A", name: if st.playing { "Pause" } else { "Play" }, tint: true },
