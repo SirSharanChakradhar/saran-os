@@ -1517,7 +1517,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         g.glass(mx, my + top, mw, lb, 32.0);
         // two small widgets under the list, like an iPhone's small widgets (Settings › Home Screen)
         let wy = my + mh - small;
-        for (k, kind) in app.cfg.small.clone().iter().enumerate() {
+        for (k, kind) in small_shown(app).iter().enumerate() {
             if kind != "none" {
                 draw_widget(g, app, kind, mx + k as f32 * (small + 14.0), wy, small, small);
             }
@@ -2045,6 +2045,25 @@ fn list_box(cfg: &Cfg, mh: f32) -> (f32, f32) {
 /// Where the list card starts: under the title card, or at the top when it is hidden.
 fn list_top(cfg: &Cfg) -> f32 {
     if cfg.title_card { LIST_Y } else { 0.0 }
+}
+
+/// The two small widgets as shown: with no song the music card is a big clock and date, so
+/// a small Calendar or clock would say the same again; it gives way to one not on screen.
+fn small_shown(app: &App) -> [String; 2] {
+    let mut v = app.cfg.small.clone();
+    if app.music.song.is_some() || app.cfg.music_card == 2 {
+        return v;
+    }
+    let same = |k: &str| matches!(k, "calendar" | "clock" | "glass" | "analog");
+    for i in 0..2 {
+        if same(&v[i]) {
+            let other = v[1 - i].clone();
+            if let Some(alt) = ["battery", "world"].iter().find(|a| **a != other) {
+                v[i] = alt.to_string();
+            }
+        }
+    }
+    v
 }
 
 /// The music card's height: the whole column, compact (320), or none (hidden).
