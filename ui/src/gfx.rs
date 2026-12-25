@@ -841,9 +841,12 @@ impl Gfx {
                     let depth = depth.max(0.0);
                     let facing = nx * ldx + ny * ldy;
                     let (near, far) = (facing.max(0.0), (-facing).max(0.0));
-                    let prof = (-((depth - 1.4) / 1.9).powi(2)).exp();
-                    let lit = (0.75 * (0.34 + 0.66 * near.powf(1.5)) * prof + 0.26 * far * far * prof + 0.16 * far * (-depth / 10.0).exp()).min(1.0);
-                    let dark = 0.22 * (-((depth - 3.2) / 1.6).powi(2)).exp();
+                    // past 9 px in, the rim and the inner line are nothing (e^-14, e^-13): skip them
+                    let rim_zone = depth < 9.0;
+                    let prof = if rim_zone { (-((depth - 1.4) / 1.9).powi(2)).exp() } else { 0.0 };
+                    let glow = if far > 0.0 { 0.16 * far * (-depth / 10.0).exp() } else { 0.0 };
+                    let lit = (0.75 * (0.34 + 0.66 * near * near.sqrt()) * prof + 0.26 * far * far * prof + glow).min(1.0);
+                    let dark = if rim_zone { 0.22 * (-((depth - 3.2) / 1.6).powi(2)).exp() } else { 0.0 };
                     for v in c.iter_mut() {
                         let s = (lum + (*v - lum) * 1.45).max(0.0) / 255.0;
                         let m = (0.06 + s * 0.46) * (1.0 - dark);
@@ -2084,28 +2087,47 @@ fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 pub fn blur(img: &mut Pixmap, r: i32) {
-    let (w, h) = (img.width() as i32, img.height() as i32);
-    let mut tmp = img.data().to_vec();
-    for _ in 0..3 {
-        for pass in 0..2 {
-            let src = img.data().to_vec();
-            let (outer, inner) = if pass == 0 { (h, w) } else { (w, h) };
-            for o in 0..outer {
-                for ch in 0..4 {
-                    let idx = |i: i32| -> usize {
-                        let i = i.clamp(0, inner - 1);
-                        (if pass == 0 { (o * w + i) * 4 } else { (i * w + o) * 4 }) as usize + ch
-                    };
-                    let mut acc: i32 = (-r..=r).map(|k| src[idx(k)] as i32).sum();
-                    for i in 0..inner {
-                        tmp[idx(i)] = (acc / (2 * r + 1)) as u8;
-                        acc += src[idx(i + r + 1)] as i32 - src[idx(i - r)] as i32;
-                    }
-                }
-            }
-            img.data_mut().copy_from_slice(&tmp);
-        }
+    // three box passes each way (about a gaussian); all four channels at once
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    if r <= 0 || w == 0 || h == 0 {
+        return;
     }
+    let r = r as usize;
+    let div = (2 * r + 1) as u32;
+    let mut a = img.data().to_vec();
+    let mut b = vec![0u8; a.len()];
+    // one line: `n` pixels, `step` bytes apart, starting at `start`
+    let line = |src: &[u8], dst: &mut [u8], start: usize, step: usize, n: usize| {
+        let at = |i: isize| start + (i.clamp(0, n as isize - 1) as usize) * step;
+        let mut acc = [0u32; 4];
+        for k in -(r as isize)..=(r as isize) {
+            let o = at(k);
+            for c in 0..4 {
+                acc[c] += src[o + c] as u32;
+            }
+        }
+        for i in 0..n {
+            let o = start + i * step;
+            for c in 0..4 {
+                dst[o + c] = (acc[c] / div) as u8;
+            }
+            let (add, sub) = (at(i as isize + r as isize + 1), at(i as isize - r as isize));
+            for c in 0..4 {
+                acc[c] = acc[c] + src[add + c] as u32 - src[sub + c] as u32;
+            }
+        }
+    };
+    for _ in 0..3 {
+        for y in 0..h {
+            line(&a, &mut b, y * w * 4, 4, w);
+        }
+        std::mem::swap(&mut a, &mut b);
+        for x in 0..w {
+            line(&a, &mut b, x * 4, w * 4, h);
+        }
+        std::mem::swap(&mut a, &mut b);
+    }
+    img.data_mut().copy_from_slice(&a);
 }
 
 /// Decode JPEG/PNG bytes into a premultiplied pixmap, scaled to fit `max`.
