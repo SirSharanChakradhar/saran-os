@@ -229,6 +229,27 @@ const SEL: u32 = 0xff26262e;
 const DIM: u32 = 0xff8e8e93;
 const RED: u32 = 0xffff453a;
 
+/// Store apps drawn with a Cuscon icon instead of their own, so they match the rest of Saran.
+pub const CUSCON: [(&str, &str); 10] = [
+    ("browser", "browser"),
+    ("bt", "bluetooth_scanner"),
+    ("github", "github"),
+    ("hn", "harmonic"),
+    ("lobsters", "read_you"),
+    ("news", "news"),
+    ("podcasts", "antennapod"),
+    ("radio", "radio_garden"),
+    ("videos", "youtube"),
+    ("wifi", "wifiman"),
+];
+
+/// The Cuscon picture for a Store app, if it has one.
+pub fn cuscon_file(id: &str) -> Option<String> {
+    let n = CUSCON.iter().find(|c| c.0 == id)?.1;
+    let f = format!("res/cuscon/{n}.png");
+    std::path::Path::new(&f).exists().then_some(f)
+}
+
 impl Store {
     pub fn open(&mut self) {
         self.accent = saranpod_ui::theme::Theme::load(false).accent;
@@ -236,6 +257,11 @@ impl Store {
         self.confirm = None;
         self.page = false;
         self.wall = saranpod_ui::widgets::app_wallpaper();
+        for (id, _) in CUSCON {
+            if let Some(p) = cuscon_file(id).and_then(|f| std::fs::read(f).ok()).and_then(|b| saranpod_ui::gfx::decode(&b, 160)) {
+                self.icons.insert(id.to_string(), p);
+            }
+        }
         if self.apps.is_empty() && !self.loading {
             self.fetch();
         }
@@ -287,6 +313,7 @@ impl Store {
                     self.error = Some(e);
                     self.loading = false;
                 }
+                Msg::Icon(id, _) if cuscon_file(&id).is_some() => {}
                 Msg::Icon(id, b) => {
                     if let Some(p) = saranpod_ui::gfx::decode(&b, 160) {
                         self.icons.insert(id, p);

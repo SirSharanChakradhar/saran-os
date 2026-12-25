@@ -909,7 +909,7 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
             .or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
     }
     if let Some(id) = name.strip_prefix('@') {
-        return app.theme.file(&format!("{STORE_APPS}/{id}/icon.png"), 144).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
+        return store::cuscon_file(id).and_then(|f| app.theme.file(&f, 144)).or_else(|| app.theme.file(&format!("{STORE_APPS}/{id}/icon.png"), 144)).or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144));
     }
     let pack = |app: &mut App, fuzzy: bool| cuscon_match(name, fuzzy).and_then(|n| app.theme.file(&format!("res/cuscon/{n}.png"), 144));
     cus(app, "app", name)
@@ -1819,8 +1819,8 @@ fn home_h(app: &App) -> f32 {
 
 /// The side rail (List style): the dock standing up on the right edge, round Settings and
 /// Power buttons at its foot. Tiles has its own Settings and Power, and no dock.
-const RAIL_W: f32 = 74.0;
-const RAIL_X: f32 = W as f32 - 24.0 - RAIL_W;
+const RAIL_W: f32 = 112.0;
+const RAIL_X: f32 = W as f32 - 18.0 - RAIL_W;
 
 fn has_rail(app: &App) -> bool {
     !app.cfg.tiles
@@ -1835,14 +1835,23 @@ fn home_right(app: &App) -> f32 {
 /// (dock_sel counts through all of them).
 fn rail_layout(app: &App) -> (Rect4, Vec<Rect4>) {
     let n = app.dock.len() + app.cfg.dock_list().len();
-    let (isz, step, y0) = (48.0f32, 62.0f32, 76.0f32);
+    // as in the app rails: big icons in one glass capsule, the round Settings and Power
+    // buttons below it, the whole column centred in the height
+    let (y0, hh) = (76.0f32, home_h(app));
+    let (b, gap, fgap) = (80.0f32, 12.0f32, 30.0f32);
+    let foot = 2.0 * b + gap;
+    let room = hh - foot - fgap - 16.0;
+    let step = if n == 0 { 84.0 } else { (room / n as f32).min(84.0) };
+    let isz = (step - 20.0).min(64.0);
+    let cap = if n == 0 { 0.0 } else { n as f32 * step + 16.0 };
+    let total = cap + if n == 0 { 0.0 } else { fgap } + foot;
+    let top = y0 + (hh - total) / 2.0;
     let cx = RAIL_X + RAIL_W / 2.0;
-    let mut v: Vec<Rect4> = (0..n).map(|k| (cx - isz / 2.0, y0 + 13.0 + k as f32 * step, isz, isz)).collect();
-    let b = 62.0;
-    let bottom = y0 + home_h(app);
-    v.push((cx - b / 2.0, bottom - 2.0 * b - 14.0, b, b));
-    v.push((cx - b / 2.0, bottom - b, b, b));
-    ((RAIL_X, y0, RAIL_W, if n == 0 { 0.0 } else { n as f32 * step + 12.0 }), v)
+    let mut v: Vec<Rect4> = (0..n).map(|k| (cx - isz / 2.0, top + 8.0 + k as f32 * step + (step - isz) / 2.0, isz, isz)).collect();
+    let fy = top + cap + if n == 0 { 0.0 } else { fgap };
+    v.push((cx - b / 2.0, fy, b, b));
+    v.push((cx - b / 2.0, fy + b + gap, b, b));
+    ((RAIL_X, top, RAIL_W, cap), v)
 }
 
 fn draw_rail(g: &mut Gfx, app: &mut App) {
@@ -1856,7 +1865,9 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
         let on = app.zone == Zone::Dock && app.dock_sel == k;
         let name = if k < n {
             if on {
-                g.circle(x + s / 2.0, y + s / 2.0, s / 2.0 + 6.0, 0x40ffffff);
+                // lift: a soft light behind the icon
+                g.circle(x + s / 2.0, y + s / 2.0 + 3.0, s / 2.0 + 12.0, 0x30000000);
+                g.circle(x + s / 2.0, y + s / 2.0, s / 2.0 + 9.0, 0x4dffffff);
             }
             match app.dock.get(k) {
                 Some(&i) => {
@@ -1879,7 +1890,7 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
                 g.focus_card(x, y, s, s, s / 2.0);
             }
             g.glass(x, y, s, s, s / 2.0);
-            g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 28.0, 0xffffffff);
+            g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 38.0, 0xffffffff);
             MENU[i].0.to_string()
         };
         let _ = name;
@@ -1902,10 +1913,14 @@ fn rail_tag(g: &mut Gfx, app: &mut App) {
     } else {
         MENU[if app.dock_sel == n { 4 } else { 5 }].0.to_string()
     };
-    let w = g.fonts.width(F::Semi, 20.0, &name) + 30.0;
-    let tx = RAIL_X - 12.0 - w;
-    g.pill(tx, y + s / 2.0 - 19.0, w, 38.0, 19.0, 0xe6202024);
-    g.text(F::Semi, 20.0, &name, tx + w / 2.0, y + s / 2.0 + 7.0, 0xffffffff, Align::Center);
+    let w = g.fonts.width(F::Semi, 28.0, &name) + 44.0;
+    let tx = RAIL_X - 16.0 - w;
+    let cy = y + s / 2.0;
+    for k in 0..5 {
+        g.pill(tx - k as f32, cy - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
+    }
+    g.pill(tx, cy - 26.0, w, 52.0, 26.0, 0xf2232326);
+    g.text(F::Semi, 28.0, &name, tx + w / 2.0, cy + 10.0, 0xffffffff, Align::Center);
 }
 
 /// Tiles style: height of the tiles card for columns `mh` tall (the actions card is under it).
