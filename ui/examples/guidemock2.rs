@@ -254,6 +254,10 @@ fn rail(g: &mut Gfx, items: &[It], focus: Option<usize>, np: Option<&Pixmap>, gl
         let c = if on { 0xff000000 } else { 0xffffffff };
         match t.glyph {
             "play" => tri(g, cx + 2.0, y, 28.0, c),
+            "pause" => {
+                g.pill(cx - 12.0, y - 15.0, 9.0, 30.0, 3.0, c);
+                g.pill(cx + 3.0, y - 15.0, 9.0, 30.0, 3.0, c);
+            }
             "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
             gl => g.glyph(gl, cx, y, 38.0, c),
         }
@@ -519,6 +523,79 @@ fn music_album(g: &mut Gfx, a: &str, art: &Art) {
     music_rail(g, art, Some(1));
 }
 
+/// The start of Music: the iPod's menu on the left, the focused item's covers on the right.
+fn music_root(g: &mut Gfx, a: &str, art: &Art) {
+    backdrop(g, &load(&format!("{a}/wall.jpg")), 0xa0000000);
+    // a 2x2 of recent covers filling the right half, fading into the menu
+    let ax = 430.0;
+    let cw = (RAIL_X + 40.0 - ax) / 2.0;
+    for (k, img) in [&art.jatt, &art.smd, &art.diya, &art.boy].iter().enumerate() {
+        g.image(img, ax + (k % 2) as f32 * cw, (k / 2) as f32 * 384.0, cw, 384.0, 0.0, 1.0);
+    }
+    for i in 0..60 {
+        let t = i as f32 / 60.0;
+        let al = ((1.0 - t).powf(1.6) * 255.0) as u32;
+        g.rect(ax + i as f32 * 3.0, 0.0, 3.0, 768.0, (al << 24) | 0x0a0a0c);
+    }
+    g.rect(ax, 0.0, 600.0, 768.0, 0x40000000);
+    status(g);
+    g.text(F::Bold, 56.0, "Music", 44.0, 130.0, 0xffffffff, Align::Left);
+    let items = ["Playlists", "Artists", "Albums", "Songs", "Downloaded", "Radio"];
+    for (i, t) in items.iter().enumerate() {
+        let y = 160.0 + i as f32 * 86.0;
+        if i == 2 {
+            lens(g, 26.0, y, 420.0, 78.0);
+        }
+        g.text(F::Semi, 34.0, t, 56.0, y + 51.0, 0xffffffff, Align::Left);
+        g.arrow(414.0, y + 39.0, 18.0, TER, "right");
+    }
+    music_rail(g, art, None);
+}
+
+/// Now Playing: the cover big on the left, the song on the right, the room filled by the
+/// cover's own colours; transport on the rail and L1/R1.
+fn music_now(g: &mut Gfx, a: &str, art: &Art) {
+    let _ = a;
+    let mut bg = art.jatt.clone();
+    gfx::blur(&mut bg, 40);
+    g.image(&bg, 0.0, 0.0, 1024.0, 768.0, 0.0, 1.0);
+    g.rect(0.0, 0.0, 1024.0, 768.0, 0x73000000);
+    status(g);
+    let s = 400.0;
+    for k in 0..14 {
+        g.pill(44.0 - k as f32, 110.0 + 14.0, s + 2.0 * k as f32, s + k as f32, 26.0 + k as f32, 0x0d000000);
+    }
+    g.image(&art.jatt, 44.0, 110.0, s, s, 26.0, 1.0);
+    let tx = 480.0;
+    let tw = RIGHT - tx;
+    g.text(F::Bold, 44.0, &fit(g, F::Bold, 44.0, "Jatt Mehkma (Remix)", tw), tx, 200.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 32.0, "Sidhu Moose Wala", tx, 246.0, 0xffff6482, Align::Left);
+    g.text(F::Med, 26.0, "Jatt Mehkma · 2021", tx, 284.0, SEC, Align::Left);
+    // the lyric line now, the next one dimmer
+    g.text(F::Semi, 30.0, &fit(g, F::Semi, 30.0, "Jatt da mukabla dass ki karoge", tw), tx, 362.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 30.0, &fit(g, F::Semi, 30.0, "Sohniye ni gall sun meri…", tw), tx, 404.0, 0x66ffffff, Align::Left);
+    // progress
+    let (py, pw) = (480.0, tw);
+    g.pill(tx, py, pw, 10.0, 5.0, 0x40ffffff);
+    g.pill(tx, py, pw * 0.38, 10.0, 5.0, 0xffffffff);
+    g.circle(tx + pw * 0.38, py + 5.0, 11.0, 0xffffffff);
+    g.text(F::Med, 24.0, "1:24", tx, py + 46.0, SEC, Align::Left);
+    g.text(F::Med, 24.0, "-2:17", tx + pw, py + 46.0, SEC, Align::Right);
+    // L1/R1: previous and next, as small glass chips
+    for (k, (label, dir)) in [("L1", "left"), ("R1", "right")].iter().enumerate() {
+        let cx = tx + if k == 0 { 0.0 } else { pw - 150.0 };
+        glass2(g, cx, 570.0, 150.0, 64.0, 32.0, REGULAR);
+        let (gx, kx) = if k == 0 { (cx + 108.0, cx + 40.0) } else { (cx + 42.0, cx + 110.0) };
+        g.arrow(gx - 7.0, 602.0, 16.0, 0xffffffff, dir);
+        g.arrow(gx + 7.0, 602.0, 16.0, 0xffffffff, dir);
+        g.text(F::Bold, 22.0, label, kx, 610.0, 0xffffffff, Align::Center);
+    }
+    g.text(F::Med, 24.0, "Up next: Something Different", tx, 690.0, TER, Align::Left);
+    let mut pause = it("pause", "A", "Pause");
+    pause.tint = true;
+    rail(g, &[it("back", "B", "Back"), pause, it("heart", "X", "Love"), it("playlist", "Y", "Lyrics & Queue")], None, None, true);
+}
+
 /// The rail alone over the same backdrop: Saran's glass now, and the rust-glass recipe.
 fn glass_compare(g: &mut Gfx, a: &str, art: &Art) {
     let wall = load(&format!("{a}/art/0afa9b27.jpg"));
@@ -552,10 +629,12 @@ fn main() {
         boy: load(&format!("{assets}/art/0a242928.jpg")),
         diya: load(&format!("{assets}/art/0afa9b27.jpg")),
     };
-    let jobs: [(&str, fn(&mut Gfx, &str, &Art)); 7] = [
+    let jobs: [(&str, fn(&mut Gfx, &str, &Art)); 9] = [
         ("store", |g, a, _| store(g, a)),
         ("store-app", |g, a, _| store_app(g, a)),
         ("music-a-columns", music_columns),
+        ("music-root", music_root),
+        ("music-now", music_now),
         ("music-b-ipod", music_ipod),
         ("music-c-coverflow", music_coverflow),
         ("music-d-album", music_album),

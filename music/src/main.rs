@@ -94,6 +94,7 @@ struct App {
     art: Option<Pixmap>,
     art_key: String,
     backdrop: Option<Pixmap>,
+    wall: Option<Pixmap>, // the person's wallpaper, behind the lists
     serial: u64,
     toast: Option<(String, Instant)>,
     state: State,
@@ -277,49 +278,229 @@ fn rows_for(app: &mut App) -> Vec<wd::Row> {
     out
 }
 
-fn draw_list(g: &mut Gfx, app: &mut App) {
-    let accent = app.theme.accent;
-    wd::backdrop(g, app.backdrop.as_ref(), accent, 0);
-    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
+/// The side rail for the lists and Album Flow: Back, Open, Shuffle, Love, with the playing
+/// song on top (SELECT opens it).
+fn music_rail(g: &mut Gfx, app: &mut App) {
+    use saranpod_ui::widgets::RailItem;
+    let open = match app.stack.last().and_then(|p| p.rows.get(p.st.sel)) {
+        Some(Row::E(Entry { kind: Kind::Song(_), .. })) | Some(Row::Play) => ("play", "Play"),
+        Some(Row::Shuffle) => ("shuffle", "Shuffle"),
+        _ => ("apps", "Open"),
+    };
     let depth = app.stack.len();
-    let wifi = app.sys.wifi();
-    let back = if depth > 1 {
-        format!("‹ {}", app.stack[depth - 2].title)
-    } else if api::no_server() {
-        "Songs on this Brick · add a server in Settings".into()
-    } else if !wifi {
-        "No Wi-Fi · songs on this Brick".into()
-    } else if api::offline() {
-        "Server not answering · songs on this Brick".into()
-    } else {
-        // which address the server is reached on (Settings › Music)
-        match app.srv.route() {
-            r if r.is_empty() => "Navidrome library".into(),
-            r => format!("Navidrome · {r}"),
-        }
-    };
-    let (title, cover_id, collection, count, n) = {
+    let items = [
+        RailItem { glyph: "back", key: "B", name: if depth > 1 { "Back" } else { "Home" }, tint: false },
+        RailItem { glyph: open.0, key: "A", name: open.1, tint: true },
+        RailItem { glyph: "shuffle", key: "X", name: "Shuffle Up Next", tint: false },
+        RailItem { glyph: "heart", key: "Y", name: "Love", tint: false },
+    ];
+    let st = &app.state;
+    let f = if st.duration > 0.0 { st.position / st.duration } else { 0.0 };
+    let art = app.art.clone();
+    saranpod_ui::widgets::side_rail_np(g, &items, None, art.as_ref().filter(|_| st.song.is_some()).map(|a| (a, f as f32)));
+}
+
+/// The wallpaper, dimmed for reading.
+fn list_backdrop(g: &mut Gfx, app: &App, dim: u32) {
+    match &app.wall {
+        Some(p) => g.image(p, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0),
+        None => g.rect(0.0, 0.0, W as f32, H as f32, 0xff0b0b0d),
+    }
+    g.rect(0.0, 0.0, W as f32, H as f32, dim);
+}
+
+/// A row's cover id, if it has one.
+fn row_cover(r: Option<&Row>) -> String {
+    match r {
+        Some(Row::E(e)) => e.cover.clone(),
+        _ => String::new(),
+    }
+}
+
+/// The lists, as on the iPod: one menu at a time on the left, the chosen item's cover filling
+/// the right half. Albums and playlists open as an album page instead.
+fn draw_list(g: &mut Gfx, app: &mut App) {
+    use saranpod_ui::widgets::RAIL_EDGE;
+    if app.stack.last().unwrap().collection {
+        return draw_album(g, app);
+    }
+    list_backdrop(g, app, 0xa0000000);
+    let depth = app.stack.len();
+    let (title, sel, n, cover_id) = {
         let p = app.stack.last().unwrap();
-        (p.title.clone(), p.cover.clone(), p.collection, p.songs().len(), p.rows.len())
+        (p.title.clone(), p.st.sel, p.rows.len(), row_cover(p.rows.get(p.st.sel)))
     };
-    let card = if collection {
-        let cover = app.cover(&cover_id, 600);
-        let ph = if title == "Favourites" { "heart" } else { "note" };
-        wd::collection_panel(g, &title, &back, accent, cover.as_ref(), ph, count)
+    // the right half: the chosen item's cover, else what is playing, fading into the list
+    let ax = 446.0;
+    let big = if cover_id.is_empty() { app.art.clone() } else { app.cover(&cover_id, 600) };
+    if let Some(img) = big {
+        g.image(&img, ax, 0.0, W as f32 - ax, H as f32, 0.0, 1.0);
+        for i in 0..60 {
+            let t = i as f32 / 60.0;
+            let a = ((1.0 - t).powf(1.6) * 255.0) as u32;
+            g.rect(ax + i as f32 * 3.0, 0.0, 3.0, H as f32, (a << 24) | 0x0a0a0c);
+        }
+        g.rect(ax, 0.0, W as f32 - ax, H as f32, 0x30000000);
+    }
+    wd::status(g, &app.sys, 44.0, W as f32 - 44.0);
+    if depth > 1 {
+        g.arrow(52.0, 110.0, 22.0, 0xa6ffffff, "left");
+    }
+    let tx = if depth > 1 { 74.0 } else { 44.0 };
+    let t = g.fit(F::Bold, 48.0, &title, ax - tx - 10.0);
+    g.text(F::Bold, 48.0, &t, tx, 126.0, 0xffffffff, Align::Left);
+    // status of the library under the title
+    let line = if api::no_server() {
+        Some("Songs on this Brick")
+    } else if !app.sys.wifi() {
+        Some("No Wi-Fi · songs on this Brick")
+    } else if api::offline() {
+        Some("Server not answering · songs on this Brick")
     } else {
-        let cover = if depth > 1 { app.cover(&cover_id, 600) } else { None };
-        wd::header(g, &title, &back, depth > 1, accent, cover.as_ref(), if depth > 1 && n > 0 { Some(n) } else { None });
-        wd::card_rect()
+        None
     };
-    let rows = rows_for(app);
-    let p = app.stack.last_mut().unwrap();
-    p.st.pair = p.collection && matches!(p.rows.first(), Some(Row::Play));
-    let empty = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
-    wd::list(g, accent, &rows, &mut p.st, card, &empty);
-    draw_mini(g, app);
-    if !wifi && !api::no_server() {
+    let y0 = if let Some(l) = line {
+        g.text(F::Med, 24.0, l, 44.0, 162.0, 0xa6ffffff, Align::Left);
+        178.0
+    } else {
+        156.0
+    };
+    let rh = 86.0;
+    let fit = ((H as f32 - y0 - 10.0) / rh) as usize;
+    if n == 0 {
+        let p = app.stack.last().unwrap();
+        let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
+        g.text(F::Semi, 30.0, &msg, 56.0, y0 + 60.0, 0xa6ffffff, Align::Left);
+    }
+    let first = sel.saturating_sub(fit.saturating_sub(2)).min(n.saturating_sub(fit));
+    let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+    for (k, i) in (first..n).take(fit + 1).enumerate() {
+        let y = y0 + k as f32 * rh;
+        let (label, sub, more, playing) = match &app.stack.last().unwrap().rows[i] {
+            Row::Menu(t, a, _) => (t.to_string(), String::new(), *a != "shuffle", false),
+            Row::Play => ("Play".to_string(), String::new(), false, false),
+            Row::Shuffle => ("Shuffle".to_string(), String::new(), false, false),
+            Row::E(e) => {
+                let song = matches!(e.kind, Kind::Song(_));
+                let playing = matches!(&e.kind, Kind::Song(s) if s.id == current);
+                (e.title.clone(), if song { e.sub.clone() } else { String::new() }, !song, playing)
+            }
+        };
+        if i == sel {
+            g.glass(26.0, y, ax - 26.0, rh - 8.0, (rh - 8.0) / 2.0);
+        }
+        let w = ax - 56.0 - 60.0;
+        if sub.is_empty() {
+            let l = g.fit(F::Semi, 34.0, &label, w);
+            g.text(F::Semi, 34.0, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+        } else {
+            let l = g.fit(F::Semi, 30.0, &label, w);
+            g.text(F::Semi, 30.0, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+            let s2 = g.fit(F::Med, 22.0, &sub, w);
+            g.text(F::Med, 22.0, &s2, 56.0, y + 66.0, 0xa6ffffff, Align::Left);
+        }
+        if more {
+            g.arrow(ax - 34.0, y + 39.0, 18.0, 0x73ffffff, "right");
+        }
+    }
+    let _ = RAIL_EDGE;
+    music_rail(g, app);
+    if !app.sys.wifi() && !api::no_server() {
         wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
     }
+}
+
+/// An album or playlist, as in Music on iOS 27: the big cover and its name on the left, the
+/// songs beside it, Play and Shuffle above them.
+fn draw_album(g: &mut Gfx, app: &mut App) {
+    use saranpod_ui::widgets::RAIL_EDGE;
+    let (title, cover_id, sel, n, count) = {
+        let p = app.stack.last().unwrap();
+        (p.title.clone(), p.cover.clone(), p.st.sel, p.rows.len(), p.songs().len())
+    };
+    let cover = app.cover(&cover_id, 600);
+    // the room takes the cover's colours
+    match &cover {
+        Some(c) => {
+            let mut bg = c.clone();
+            saranpod_ui::gfx::blur(&mut bg, 30);
+            g.image(&bg, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
+            g.rect(0.0, 0.0, W as f32, H as f32, 0x8c000000);
+        }
+        None => list_backdrop(g, app, 0x9a000000),
+    }
+    wd::status(g, &app.sys, 44.0, W as f32 - 44.0);
+    let s = 300.0;
+    g.shadow(44.0, 96.0, s, s, 22.0, 1.0);
+    match &cover {
+        Some(c) => g.image(c, 44.0, 96.0, s, s, 22.0, 1.0),
+        None => {
+            g.pill(44.0, 96.0, s, s, 22.0, 0x26ffffff);
+            g.glyph(if title == "Favourites" { "heart" } else { "album" }, 44.0 + s / 2.0, 96.0 + s / 2.0, 110.0, 0x80ffffff);
+        }
+    }
+    let t = g.fit(F::Bold, 34.0, &title, s + 20.0);
+    g.text(F::Bold, 34.0, &t, 44.0, 444.0, 0xffffffff, Align::Left);
+    let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
+    let b = g.fit(F::Semi, 28.0, &back, s + 20.0);
+    g.text(F::Semi, 28.0, &b, 44.0, 484.0, 0xffff6482, Align::Left);
+    g.text(F::Med, 24.0, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 520.0, 0xa6ffffff, Align::Left);
+
+    let lx = 388.0;
+    let right = RAIL_EDGE;
+    let has_pair = matches!(app.stack.last().unwrap().rows.first(), Some(Row::Play));
+    let mut y = 96.0;
+    if has_pair {
+        // Play and Shuffle side by side
+        let bw = (right - lx - 16.0) / 2.0;
+        for (k, (g1, label)) in [("play", "Play"), ("shuffle", "Shuffle")].iter().enumerate() {
+            let bx = lx + k as f32 * (bw + 16.0);
+            if sel == k {
+                g.glass(bx, y, bw, 64.0, 32.0);
+            } else {
+                g.pill(bx, y, bw, 64.0, 32.0, 0x26ffffff);
+            }
+            if *g1 == "play" {
+                g.play(bx + bw / 2.0 - 46.0, y + 32.0, 22.0, 0xffffffff);
+            } else {
+                g.glyph("shuffle", bx + bw / 2.0 - 46.0, y + 32.0, 26.0, 0xffffffff);
+            }
+            g.text(F::Semi, 28.0, label, bx + bw / 2.0 - 22.0, y + 42.0, 0xffffffff, Align::Left);
+        }
+        y += 84.0;
+    }
+    let first_song = if has_pair { 2 } else { 0 };
+    let rh = 84.0;
+    let fit = ((H as f32 - y - 10.0) / rh) as usize;
+    let s_sel = sel.saturating_sub(first_song);
+    let first = if sel < first_song { 0 } else { s_sel.saturating_sub(fit.saturating_sub(2)) };
+    let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+    if n <= first_song {
+        let p = app.stack.last().unwrap();
+        let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
+        g.text(F::Semi, 28.0, &msg, lx + 20.0, y + 50.0, 0xa6ffffff, Align::Left);
+    }
+    for (k, i) in (first_song + first..n).take(fit + 1).enumerate() {
+        let ry = y + k as f32 * rh;
+        let Row::E(e) = &app.stack.last().unwrap().rows[i] else { continue };
+        let (t, sub) = (e.title.clone(), e.sub.clone());
+        let playing = matches!(&e.kind, Kind::Song(s) if s.id == current);
+        if i == sel {
+            g.glass(lx - 8.0, ry, right - lx + 16.0, rh - 6.0, (rh - 6.0) / 2.0);
+        } else if k > 0 {
+            g.rect(lx + 52.0, ry - 3.0, right - lx - 60.0, 1.5, 0x22ffffff);
+        }
+        let num = format!("{}", i - first_song + 1);
+        g.text(F::Med, 26.0, &num, lx + 22.0, ry + 49.0, if playing { 0xffff6482 } else { 0x73ffffff }, Align::Center);
+        let tw = right - lx - 70.0;
+        let tt = g.fit(F::Semi, 30.0, &t, tw);
+        g.text(F::Semi, 30.0, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+        if !sub.is_empty() {
+            let ss = g.fit(F::Med, 21.0, &sub, tw);
+            g.text(F::Med, 21.0, &ss, lx + 56.0, ry + 65.0, 0xa6ffffff, Align::Left);
+        }
+    }
+    music_rail(g, app);
 }
 
 /// Test presses from /tmp/saranpod_cmd (the words the home screen understands), as if
@@ -414,7 +595,7 @@ fn draw_flow(g: &mut Gfx, app: &mut App) {
         let f = pos / (n - 1) as f32;
         g.pill(x0 + f * (w - 40.0), 722.0, 40.0, 8.0, 4.0, accent | 0xff000000);
     }
-    draw_mini(g, app);
+    music_rail(g, app);
 }
 
 /// iOS 27 Music floating capsule player.
@@ -558,6 +739,7 @@ fn main() {
         art: None,
         art_key: String::new(),
         backdrop: None,
+        wall: saranpod_ui::widgets::app_wallpaper(),
         serial: 0,
         toast: None,
         state: State::default(),

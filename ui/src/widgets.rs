@@ -392,14 +392,25 @@ fn play_tri(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
 /// Home (MENU) alone below it. `focus` = the item focus is on, whose name shows beside it.
 pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
+    side_rail_np(g, items, focus, None)
+}
+
+/// The side rail with the playing song's cover at its top, a ring showing how far it is.
+pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
     let (step, item) = (92.0f32, 80.0f32);
     let cx = RAIL_X + RAIL_W / 2.0;
-    let cap = items.len() as f32 * step + 16.0;
+    let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
     let foot = RAIL_W - 8.0;
     let total = cap + 30.0 + foot;
     let top = 76.0 + (H as f32 - 76.0 - 24.0 - total) / 2.0;
     g.glass(RAIL_X, top, RAIL_W, cap, RAIL_W / 2.0);
     let mut y = top + 8.0 + step / 2.0;
+    if let Some((art, f)) = np {
+        g.image(art, cx - 30.0, y - 30.0, 60.0, 60.0, 30.0, 1.0);
+        g.ring(cx, y, 38.0, 5.0, 0x40ffffff);
+        g.arc(cx, y, 38.0, -1.5708, -1.5708 + 6.2832 * f.clamp(0.0, 1.0), 5.0, 0xffffffff);
+        y += step;
+    }
     for (i, t) in items.iter().enumerate() {
         let on = focus == Some(i);
         let rr = if on { item / 2.0 + 4.0 } else { item / 2.0 };
