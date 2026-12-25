@@ -620,7 +620,7 @@ pub fn discover(wait: Duration) -> Vec<Device> {
         let Ok(ev) = rx.recv_timeout(left) else { break };
         if let mdns_sd::ServiceEvent::ServiceResolved(info) = ev {
             let Some(ip) = info.get_addresses().iter().find(|a| a.is_ipv4()).copied() else { continue };
-            let name = info.get_fullname().split("._airplay").next().unwrap_or("").replace("\\032", " ").to_string();
+            let name = info.get_fullname().split("._airplay").next().unwrap_or("").replace("\\032", " ").trim_start_matches("[TV]").trim().replace('^', "'");
             let id = info.get_property_val_str("deviceid").unwrap_or("").to_string();
             if !out.iter().any(|x| x.id == id && x.addr.ip() == ip) {
                 out.push(Device { name, addr: SocketAddr::new(ip, info.get_port()), id });

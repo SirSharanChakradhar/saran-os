@@ -103,7 +103,7 @@ fn describe(loc: &str) -> Option<Renderer> {
     }
     let name = unxml(tag(&x, "friendlyName").unwrap_or("TV"));
     let id = tag(&x, "UDN").unwrap_or(loc).to_string();
-    Some(Renderer { id, name, av, rc })
+    Some(Renderer { id, name: tidy_name(&name), av, rc })
 }
 
 fn soap(url: &str, service: &str, action: &str, args: &[(&str, String)]) -> Result<String, String> {
@@ -309,6 +309,17 @@ pub fn share(path: &str) -> Option<String> {
     Some(format!("http://{}:{port}/{key}.{ext}", local_ip()?))
 }
 
+/// An address the TV can fetch a web file from, through this Brick: plain http, with its
+/// size and byte ranges (which TVs need, and some servers' streams don't give).
+pub fn share_url(url: &str, total: u64, mime: &str) -> Option<String> {
+    // (share() starts the server; the entry is then pointed at the web file)
+    let local = share("/dev/null.mp4")?;
+    let key = local.rsplit('/').next()?.split('.').next()?.to_string();
+    let (_, map) = FILES.get()?;
+    map.lock().ok()?.insert(key, format!("proxy\t{total}\t{mime}\t{url}"));
+    Some(local)
+}
+
 fn serve(mut s: TcpStream, map: &Mutex<HashMap<String, String>>) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut rd = BufReader::new(s.try_clone()?);
@@ -336,6 +347,28 @@ fn serve(mut s: TcpStream, map: &Mutex<HashMap<String, String>>) -> std::io::Res
     let Some(file) = file else {
         return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     };
+    if let Some(rest) = file.strip_prefix("proxy\t") {
+        let mut it = rest.splitn(3, '\t');
+        let (len, mt, url) = (it.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0), it.next().unwrap_or("video/mp4"), it.next().unwrap_or(""));
+        if len == 0 {
+            return s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+        let (start, end) = match range {
+            Some((a, b)) => (a.min(len - 1), b.unwrap_or(len - 1).min(len - 1)),
+            None => (0, len - 1),
+        };
+        let n = end + 1 - start;
+        let head = if range.is_some() { format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{len}\r\n") } else { "HTTP/1.1 200 OK\r\n".to_string() };
+        s.write_all(format!("{head}Content-Type: {mt}\r\nContent-Length: {n}\r\nAccept-Ranges: bytes\r\ntransferMode.dlna.org: Streaming\r\nConnection: close\r\n\r\n").as_bytes())?;
+        if method == "HEAD" {
+            return Ok(());
+        }
+        let up = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8)).timeout_read(Duration::from_secs(30)).build();
+        let r = up.get(url).set("Range", &format!("bytes={start}-{end}")).call().map_err(|e| std::io::Error::other(e.to_string()))?;
+        let mut body = r.into_reader().take(n);
+        std::io::copy(&mut body, &mut s)?;
+        return Ok(());
+    }
     let mut f = std::fs::File::open(&file)?;
     let len = f.metadata()?.len();
     let ext = file.rsplit('.').next().unwrap_or("");
@@ -366,4 +399,9 @@ fn serve(mut s: TcpStream, map: &Mutex<HashMap<String, String>>) -> std::io::Res
         left -= k as u64;
     }
     Ok(())
+}
+
+/// A TV's name as people say it: Samsung sends "[TV] Dad^s TV" (its "^" is an apostrophe).
+pub fn tidy_name(n: &str) -> String {
+    n.trim().trim_start_matches("[TV]").trim().replace('^', "'")
 }

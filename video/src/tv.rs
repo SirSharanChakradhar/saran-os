@@ -94,6 +94,7 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
     let (mut pos, mut dur) = (start, 0.0f64);
     let (mut seen_play, mut paused, mut fails) = (false, false, 0);
     let mut err: Option<String> = None;
+    let mut tv_state = String::new();
     let t0 = Instant::now();
     loop {
         for k in ui.keys(Duration::from_millis(100)) {
@@ -130,6 +131,7 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
                 Evt::Status(s, p, d) => {
                     fails = 0;
                     err = None;
+                    tv_state = s.clone();
                     if d > 1.0 {
                         dur = d as f64;
                     }
@@ -164,7 +166,7 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
         let note = if let Some(e) = &err {
             format!("The TV isn't answering ({})", e.chars().take(40).collect::<String>())
         } else if !seen_play {
-            "Starting on the TV…".into()
+            if tv_state.is_empty() || tv_state == "TRANSITIONING" { "Starting on the TV…".into() } else { format!("Starting on the TV… ({})", tv_state.to_lowercase().replace('_', " ")) }
         } else if paused {
             "Paused".into()
         } else {

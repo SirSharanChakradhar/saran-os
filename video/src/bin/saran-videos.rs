@@ -105,8 +105,38 @@ impl Videos {
     }
 }
 
+/// Where an address really leads: the server answers with redirects, which TVs don't follow.
+fn final_url(start: &str) -> String {
+    let a = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(8)).build();
+    let mut u = start.to_string();
+    for _ in 0..6 {
+        let r = match a.get(&u).set("Range", "bytes=0-0").call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(_, r)) => r,
+            Err(_) => break,
+        };
+        if !(300..400).contains(&r.status()) {
+            break;
+        }
+        let Some(loc) = r.header("location").map(String::from) else { break };
+        u = match url::Url::parse(&u).and_then(|b| b.join(&loc)) {
+            Ok(n) => n.to_string(),
+            Err(_) => break,
+        };
+    }
+    u
+}
+
+/// A file's size, from the answer to a one-byte request ("Content-Range: bytes 0-0/N").
+fn size_of(u: &str) -> Option<u64> {
+    let r = agent().get(u).set("Range", "bytes=0-0").call().ok()?;
+    r.header("content-range")?.rsplit('/').next()?.trim().parse().ok()
+}
+
 impl Videos {
     /// One file with picture and sound, for a TV: 720p when YouTube still has it, else 360p.
+    /// Still through your server; the Brick passes it on to the TV with its size (the
+    /// server's stream doesn't say it, TVs need it: it is in the address, clen=).
     fn tv_stream(&self, id: &str) -> Result<String, String> {
         let base = self.base()?;
         let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true")).map_err(unreachable)?;
@@ -114,7 +144,14 @@ impl Videos {
             return Err(e.to_string());
         }
         let has = |itag: &str| v["formatStreams"].as_array().is_some_and(|a| a.iter().any(|f| f["itag"].as_str() == Some(itag)));
-        ["22", "18"].iter().find(|i| has(i)).map(|it| format!("{base}/latest_version?id={id}&itag={it}&local=true")).ok_or_else(|| "No version of this video a TV can play".to_string())
+        let url = ["22", "18"].iter().find(|i| has(i)).map(|it| format!("{base}/latest_version?id={id}&itag={it}&local=true")).ok_or_else(|| "No version of this video a TV can play".to_string())?;
+        let fin = final_url(&url);
+        // its size: from the address when it says (clen=), else ask for one byte of it
+        let clen = url::Url::parse(&fin).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "clen").and_then(|(_, v)| v.parse::<u64>().ok())).or_else(|| size_of(&url.replace("&local=true", ""))).unwrap_or(0);
+        if clen == 0 {
+            return Ok(fin);
+        }
+        saranpod_ui::cast::share_url(&fin, clen, "video/mp4").ok_or_else(|| "Couldn't share the video on the Wi-Fi".to_string())
     }
 }
 
