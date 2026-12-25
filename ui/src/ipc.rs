@@ -64,6 +64,7 @@ pub struct State {
     pub level: f32, // 0..1 recent peak, for meters
     pub art: String, // cover image file (in /tmp) of the current song
     pub repeat: u8,  // 0 off, 1 all, 2 one
+    pub route: String, // casting: the TV or speaker playing it ("" = this Brick)
 }
 
 impl State {
@@ -83,6 +84,7 @@ impl State {
             serial: v["serial"].as_u64().unwrap_or(0),
             level: v["level"].as_f64().unwrap_or(0.0) as f32,
             repeat: v["repeat"].as_u64().unwrap_or(0) as u8,
+            route: v["route"].as_str().unwrap_or_default().to_string(),
             art: v["art"].as_str().unwrap_or_default().to_string(),
         }
     }

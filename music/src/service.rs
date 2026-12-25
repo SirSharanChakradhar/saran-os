@@ -49,7 +49,7 @@ pub fn run(srv: Server) {
                     return;
                 }
                 // a search or a list of songs waits on the server
-                let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs")) { 12 } else { 2 };
+                let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs" | "cast_scan")) { 12 } else { 2 };
                 if let Ok(resp) = rrx.recv_timeout(Duration::from_secs(wait)) {
                     let mut w = &conn;
                     let _ = w.write_all(format!("{resp}\n").as_bytes());
@@ -64,12 +64,76 @@ pub fn run(srv: Server) {
     let mut idle_since = Instant::now();
     let mut speak_until = Instant::now(); // keeps the device open a moment after a voice ends
     let (mut sink, mut sink_check) = (current_sink(), Instant::now());
+    // casting: one worker thread talks to the TV; this loop keeps the queue and follows it
+    let (cast_tx, cast_wrx) = channel::<crate::cast::Cmd>();
+    let (cast_etx, cast_rx) = channel::<crate::cast::Evt>();
+    std::thread::spawn(move || crate::cast::worker(cast_wrx, cast_etx));
+    let found: std::sync::Arc<std::sync::Mutex<Vec<crate::cast::Renderer>>> = Default::default();
+    let mut casting: Option<Casting> = None;
     log("service ready");
     loop {
         let mut quit = false;
         if let Ok((req, rtx)) = rx.recv_timeout(Duration::from_millis(100)) {
             let cmd = req["cmd"].as_str().unwrap_or("");
             match cmd {
+                // ---- casting
+                "cast_scan" => {
+                    let found = found.clone();
+                    std::thread::spawn(move || {
+                        let list = crate::cast::discover(Duration::from_millis(3500));
+                        let v: Vec<Value> = list.iter().map(|r| json!({"id": r.id, "name": r.name})).collect();
+                        *found.lock().unwrap() = list;
+                        let _ = rtx.send(json!({"devices": v}));
+                    });
+                    continue;
+                }
+                "cast_to" => {
+                    let id = req["id"].as_str().unwrap_or("");
+                    let r = found.lock().unwrap().iter().find(|r| r.id == id).cloned();
+                    match (r, player.current()) {
+                        (Some(r), Some(song)) => {
+                            if let Some(c) = casting.take() {
+                                let _ = cast_tx.send(crate::cast::Cmd::Stop);
+                                log(&format!("cast: leaving {}", c.name));
+                            }
+                            let (url, meta) = cast_media(&srv, &song);
+                            let at = player.position();
+                            let was_playing = player.playing();
+                            player.sh.paused.store(true, Relaxed);
+                            let _ = cast_tx.send(crate::cast::Cmd::Start(r.clone(), url, meta, at));
+                            if !was_playing {
+                                let _ = cast_tx.send(crate::cast::Cmd::Pause);
+                            }
+                            log(&format!("cast: to {}", r.name));
+                            saranpod_ui::notify::post("Music", "tv", &format!("Playing on {}", r.name), &song.title);
+                            casting = Some(Casting { name: r.name, song: song.id, paused: !was_playing, pos: at, dur: 0.0, seen_play: false, loaded: Instant::now(), fails: 0 });
+                        }
+                        (None, _) if id.is_empty() || id == "brick" => {
+                            if let Some(c) = casting.take() {
+                                let _ = cast_tx.send(crate::cast::Cmd::Stop);
+                                player.send(Cmd::Seek(c.pos));
+                                saranpod_ui::notify::post("Music", "speaker", "Back on this Brick", &format!("Stopped playing on {}", c.name));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                "toggle" | "pause" | "resume" if casting.is_some() => {
+                    let c = casting.as_mut().unwrap();
+                    c.paused = match cmd {
+                        "pause" => true,
+                        "resume" => false,
+                        _ => !c.paused,
+                    };
+                    let _ = cast_tx.send(if c.paused { crate::cast::Cmd::Pause } else { crate::cast::Cmd::Play });
+                }
+                "seek" | "seek_by" if casting.is_some() => {
+                    let c = casting.as_mut().unwrap();
+                    let t = if cmd == "seek" { req["t"].as_f64().unwrap_or(0.0) as f32 } else { c.pos + req["d"].as_f64().unwrap_or(0.0) as f32 };
+                    c.pos = t.max(0.0);
+                    let _ = cast_tx.send(crate::cast::Cmd::Seek(c.pos));
+                    player.send(Cmd::Seek(c.pos));
+                }
                 "play" => {
                     let songs: Vec<Song> = req["songs"].as_array().map(|a| a.iter().map(Song::from_json).collect()).unwrap_or_default();
                     let i = req["index"].as_u64().unwrap_or(0) as usize;
@@ -165,7 +229,59 @@ pub fn run(srv: Server) {
             }
             let mut v = status(&player);
             v["art"] = json!(art.lock().unwrap().clone());
+            if let Some(c) = &casting {
+                v["route"] = json!(c.name);
+                v["playing"] = json!(!c.paused);
+                v["position"] = json!(c.pos);
+                if c.dur > 1.0 {
+                    v["duration"] = json!(c.dur);
+                }
+            }
             let _ = rtx.send(v);
+        }
+        // casting: follow the TV, keep this Brick quiet, send it each new song
+        while let Ok(e) = cast_rx.try_recv() {
+            let Some(c) = casting.as_mut() else { continue };
+            match e {
+                crate::cast::Evt::Status(state, pos, dur) => {
+                    c.fails = 0;
+                    if state == "PLAYING" {
+                        c.seen_play = true;
+                        c.pos = pos;
+                        c.dur = dur;
+                    } else if state.starts_with("PAUSED") {
+                        c.pos = pos;
+                    }
+                    // the song ended on the TV: on to the next one
+                    if state == "STOPPED" && c.seen_play && !c.paused && c.loaded.elapsed() > Duration::from_secs(5) {
+                        c.seen_play = false;
+                        player.send(Cmd::Next);
+                    }
+                }
+                crate::cast::Evt::Failed(err) => {
+                    log(&format!("cast: {err}"));
+                    c.fails += 1;
+                    if c.fails >= 6 {
+                        saranpod_ui::notify::post("Music", "tv", &format!("Lost {}", c.name), "Stopped casting");
+                        casting = None;
+                    }
+                }
+            }
+        }
+        if let Some(c) = casting.as_mut() {
+            player.sh.paused.store(true, Relaxed);
+            if let Some(song) = player.current() {
+                if song.id != c.song && !song.id.is_empty() {
+                    let (url, meta) = cast_media(&srv, &song);
+                    let _ = cast_tx.send(crate::cast::Cmd::Load(url, meta));
+                    c.song = song.id;
+                    c.pos = 0.0;
+                    c.dur = 0.0;
+                    c.seen_play = false;
+                    c.paused = false;
+                    c.loaded = Instant::now();
+                }
+            }
         }
         // current cover → /tmp (RAM) for the theme's music widget
         let cover = player.current().map(|s| s.cover).unwrap_or_default();
@@ -206,7 +322,8 @@ pub fn run(srv: Server) {
         if speaking {
             speak_until = Instant::now() + Duration::from_secs(1);
         }
-        let playing = player.playing() || speaking || Instant::now() < speak_until;
+        // (while casting the sound is on the TV: this Brick's speaker stays shut)
+        let playing = (player.playing() && casting.is_none()) || speaking || Instant::now() < speak_until;
         if playing {
             idle_since = Instant::now();
             if dev.is_none() {
@@ -231,6 +348,9 @@ pub fn run(srv: Server) {
             log("audio closed (paused)");
         }
         // paused for 30 minutes: free the memory
+        if casting.is_some() {
+            idle_since = Instant::now();
+        }
         if quit || (!playing && idle_since.elapsed() > Duration::from_secs(1800)) {
             break;
         }
@@ -243,6 +363,35 @@ pub fn run(srv: Server) {
 /// The audio output sysd picked (state/hw-live.cfg "sink=": device, Bluetooth, USB).
 fn current_sink() -> String {
     std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::HW_LIVE)).unwrap_or_default().lines().find_map(|l| l.strip_prefix("sink=")).unwrap_or("0").trim().to_string()
+}
+
+struct Casting {
+    name: String,
+    song: String, // the song the TV has
+    paused: bool,
+    pos: f32,
+    dur: f32,
+    seen_play: bool, // the TV has played this song (so STOPPED means it ended)
+    loaded: Instant,
+    fails: u32,
+}
+
+/// The song's address and description for the TV.
+fn cast_media(srv: &Server, song: &crate::api::Song) -> (String, String) {
+    let url = match song.id.strip_prefix("file:") {
+        Some(path) => crate::cast::share(path).unwrap_or_default(),
+        None => srv.stream_url(song),
+    };
+    let mime = if url.contains("format=mp3") || song.id.starts_with("radio:") { "audio/mpeg" } else { crate::cast::mime(&song.suffix) };
+    let cover = if song.cover.starts_with("http") {
+        song.cover.clone()
+    } else if song.cover.is_empty() || song.cover.starts_with("file:") {
+        String::new()
+    } else {
+        srv.url("getCoverArt", &format!("&id={}&size=600", crate::api::enc(&song.cover)))
+    };
+    let meta = crate::cast::didl(&song.title, &song.artist, &song.album, &url, mime, &cover);
+    (url, meta)
 }
 
 fn status(p: &Player) -> Value {

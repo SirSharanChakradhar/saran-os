@@ -70,6 +70,10 @@ pub fn sound_mark(g: &mut Gfx, x: f32, cy: f32, h: f32, c: u32) -> f32 {
 /// What is playing the sound, for a device row: the name, and over Bluetooth the codec the
 /// Brick sends (SBC), so nobody thinks a lossless file reaches the earbuds untouched.
 fn route_text(sys: &Sys) -> String {
+    let cast = CAST_ROUTE.with(|c| c.borrow().clone());
+    if !cast.is_empty() {
+        return cast;
+    }
     let (rk, rn) = sys.audio_out();
     if rk == "bluetooth" { format!("{rn} · SBC") } else { rn }
 }
@@ -178,13 +182,19 @@ fn volume(g: &mut Gfx, sys: &Sys, x: f32, y: f32, w: f32) {
 }
 
 /// Audio output pill (like iOS's AirPlay button), centred at (cx, cy).
+thread_local! {
+    /// The TV or speaker playing it while casting ("" = this Brick), for every style's route.
+    static CAST_ROUTE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
 fn route(g: &mut Gfx, sys: &Sys, cx: f32, cy: f32) {
-    let (rk, rn) = sys.audio_out();
+    let cast = CAST_ROUTE.with(|c| c.borrow().clone());
+    let (rk, rn) = if cast.is_empty() { sys.audio_out() } else { ("tv", cast) };
     let c = if rk == "speaker" { 0xe6ffffff } else { 0xff0a84ff };
     let w = g.fonts.width(F::Semi, 19.0, &rn) + 64.0;
     hit(Act::Route, cx - w / 2.0, cy - 20.0, w, 40.0);
     g.pill(cx - w / 2.0, cy - 20.0, w, 40.0, 20.0, 0x26ffffff);
-    g.glyph(sys.audio_icon(), cx - w / 2.0 + 24.0, cy, 20.0, c);
+    g.glyph(if rk == "tv" { "tv" } else { sys.audio_icon() }, cx - w / 2.0 + 24.0, cy, 20.0, c);
     g.text(F::Semi, 19.0, &rn, cx - w / 2.0 + 44.0, cy + 7.0, c, Align::Left);
 }
 
@@ -437,6 +447,7 @@ fn share(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
 
 /// Draws the style and returns everything on it that can be pressed.
 pub fn draw(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) -> Vec<Target> {
+    CAST_ROUTE.with(|c| *c.borrow_mut() = np.st.route.clone());
     TARGETS.with(|t| t.borrow_mut().clear());
     draw_style(g, sys, style, np);
     offline_banner(g, sys, np);
@@ -1268,6 +1279,7 @@ enum Sheet {
     Lyrics,
     Queue,
     More,
+    Cast,
 }
 
 type Lyr = Option<(String, bool, Vec<(i64, String)>)>; // song id, synced, lines
@@ -1313,6 +1325,8 @@ pub struct NpUi {
     osel: usize,
     queue: Vec<crate::ipc::Song>,
     toast: Option<(String, std::time::Instant)>,
+    /// the Play on… sheet: the TVs and speakers found (None while looking)
+    devs: std::sync::Arc<std::sync::Mutex<Option<Vec<(String, String)>>>>,
 }
 
 impl Default for NpUi {
@@ -1325,7 +1339,7 @@ const MORE: [&str; 6] = ["Favourite", "Lyrics", "Up Next", "Shuffle Up Next", "R
 
 impl NpUi {
     pub fn new() -> NpUi {
-        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None }
+        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default() }
     }
 
     /// Leaving Now Playing: forget the focus and close sheets.
@@ -1336,7 +1350,7 @@ impl NpUi {
 
     /// True while something moves on screen (toast / loading lyrics), so the app keeps drawing.
     pub fn busy(&self) -> bool {
-        LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics
+        LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && self.devs.lock().unwrap().is_none())
     }
 
     fn say(&mut self, s: &str) {
@@ -1360,6 +1374,7 @@ impl NpUi {
             Sheet::Lyrics => self.draw_lyrics(g, np),
             Sheet::Queue => self.draw_queue(g, np),
             Sheet::More => self.draw_more(g, np),
+            Sheet::Cast => self.draw_cast(g, sys, np),
         }
         if let Some((t, at)) = self.toast.clone() {
             if at.elapsed().as_millis() < 1800 {
@@ -1375,6 +1390,7 @@ impl NpUi {
             let n = match self.sheet {
                 Sheet::Queue => self.queue.len(),
                 Sheet::More => MORE.len(),
+                Sheet::Cast => 1 + self.devs.lock().unwrap().as_ref().map(|v| v.len()).unwrap_or(0),
                 _ => self.lyr_lines(),
             };
             if dy != 0 && n > 0 {
@@ -1440,6 +1456,18 @@ impl NpUi {
                             crate::ipc::request(&serde_json::json!({"cmd": "jump", "index": self.osel}));
                             self.sheet = Sheet::None;
                         }
+                    }
+                    Sheet::Cast => {
+                        let dev = if self.osel == 0 { None } else { self.devs.lock().unwrap().as_ref().and_then(|v| v.get(self.osel - 1).cloned()) };
+                        let (id, name) = match &dev {
+                            Some((id, name)) => (id.clone(), name.clone()),
+                            None => ("brick".to_string(), "this Brick".to_string()),
+                        };
+                        if dev.is_some() || !st.route.is_empty() {
+                            crate::ipc::request(&serde_json::json!({"cmd": "cast_to", "id": id}));
+                            self.say(&format!("Playing on {name}"));
+                        }
+                        self.sheet = Sheet::None;
                     }
                     Sheet::More => {
                         self.sheet = Sheet::None;
@@ -1515,7 +1543,18 @@ impl NpUi {
             Act::Seek => {
                 crate::ipc::send("toggle");
             }
-            Act::Route => return Out::Route,
+            Act::Route => {
+                // Play on…: this Brick, or a TV or speaker on the Wi-Fi (looked for now)
+                self.sheet = Sheet::Cast;
+                self.osel = 0;
+                *self.devs.lock().unwrap() = None;
+                let devs = self.devs.clone();
+                std::thread::spawn(move || {
+                    let v = crate::ipc::request_wait(&serde_json::json!({"cmd": "cast_scan"}), 10_000);
+                    let list = v.as_ref().and_then(|v| v["devices"].as_array()).map(|a| a.iter().map(|d| (d["id"].as_str().unwrap_or("").to_string(), d["name"].as_str().unwrap_or("TV").to_string())).collect()).unwrap_or_default();
+                    *devs.lock().unwrap() = Some(list);
+                });
+            }
             Act::More => {
                 self.sheet = Sheet::More;
                 self.osel = 0;
@@ -1624,6 +1663,57 @@ impl NpUi {
             g.text(F::Med, 21.0, &a, W as f32 - 64.0, y + 39.0, 0x99ffffff, Align::Right);
         }
         wd::hints(g, &[("A", "Play")], &[("B", "Close")]);
+    }
+
+    /// Play on…: this Brick first, then the TVs and speakers found, a tick on the one playing.
+    fn draw_cast(&mut self, g: &mut Gfx, sys: &Sys, np: &Np) {
+        let behind = gfx::backdrop(&g.px);
+        g.blit(&behind);
+        g.rect(0.0, 0.0, W as f32, H as f32, 0x40000000);
+        let devs = self.devs.lock().unwrap().clone();
+        let mut rows: Vec<(String, String, &str, bool)> = vec![]; // name, under it, glyph, playing here
+        let (_, out) = sys.audio_out();
+        rows.push(("This Brick".into(), out, sys.audio_icon(), np.st.route.is_empty()));
+        for (_, name) in devs.iter().flatten() {
+            rows.push((name.clone(), "TV or speaker · Wi-Fi".into(), "tv", np.st.route == *name));
+        }
+        let (w, row) = (540.0f32, 74.0f32);
+        let extra = if devs.as_ref().is_none_or(|v| v.is_empty()) { 74.0 } else { 0.0 };
+        let h = 104.0 + row * rows.len() as f32 + extra + 18.0;
+        let (x, y) = (W as f32 / 2.0 - w / 2.0, (H as f32 / 2.0 - h / 2.0).max(20.0));
+        g.shadow(x, y, w, h, 36.0, 2.5);
+        g.glass(x, y, w, h, 36.0);
+        g.pill(x, y, w, h, 36.0, 0x40000000);
+        g.text(F::Bold, 30.0, "Play on", x + 30.0, y + 54.0, 0xffffffff, Align::Left);
+        g.text(F::Med, 19.0, "AirScreen, smart TVs and speakers on your Wi-Fi", x + 30.0, y + 84.0, 0x99ffffff, Align::Left);
+        for (k, (name, sub, gl, on)) in rows.iter().enumerate() {
+            let ry = y + 104.0 + k as f32 * row;
+            if k == self.osel {
+                g.pill(x + 12.0, ry, w - 24.0, row - 6.0, 22.0, 0x33ffffff);
+            }
+            g.circle(x + 54.0, ry + row / 2.0 - 3.0, 24.0, if *on { np.accent | 0xff000000 } else { 0x33ffffff });
+            g.glyph(gl, x + 54.0, ry + row / 2.0 - 3.0, 24.0, 0xffffffff);
+            let t = g.fit(F::Semi, 24.0, name, w - 180.0);
+            g.text(F::Semi, 24.0, &t, x + 92.0, ry + 32.0, 0xffffffff, Align::Left);
+            let s = g.fit(F::Med, 18.0, sub, w - 180.0);
+            g.text(F::Med, 18.0, &s, x + 92.0, ry + 56.0, 0x99ffffff, Align::Left);
+            if *on {
+                g.glyph("check", x + w - 44.0, ry + row / 2.0 - 3.0, 26.0, 0xffffffff);
+            }
+        }
+        let fy = y + 104.0 + row * rows.len() as f32;
+        match &devs {
+            None => {
+                let dots = ".".repeat((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() / 400).unwrap_or(0) % 4) as usize);
+                g.text(F::Med, 21.0, &format!("Looking for TVs and speakers{dots}"), x + 30.0, fy + 40.0, 0xb3ffffff, Align::Left);
+            }
+            Some(v) if v.is_empty() => {
+                g.text(F::Semi, 21.0, "No TVs or speakers found", x + 30.0, fy + 32.0, 0xccffffff, Align::Left);
+                g.text(F::Med, 18.0, "Open AirScreen or the TV's DLNA / casting app", x + 30.0, fy + 58.0, 0x8cffffff, Align::Left);
+            }
+            _ => {}
+        }
+        wd::hints(g, &[("A", "Choose")], &[("B", "Close")]);
     }
 
     fn draw_more(&mut self, g: &mut Gfx, np: &Np) {

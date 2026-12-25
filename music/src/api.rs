@@ -28,7 +28,7 @@ pub struct Server {
     agent: ureq::Agent,
 }
 
-fn enc(s: &str) -> String {
+pub fn enc(s: &str) -> String {
     let mut o = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
