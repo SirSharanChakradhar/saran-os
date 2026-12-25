@@ -91,11 +91,11 @@ struct App {
     theme: saranpod_ui::theme::Theme,
     stack: Vec<Page>,
     now: bool,
-    covers: HashMap<String, Pixmap>,
+    covers: HashMap<String, std::sync::Arc<Pixmap>>,
     asked: HashSet<String>,
     cover_tx: Sender<(String, u32)>,
     tx: Sender<Msg>,
-    art: Option<Pixmap>,
+    art: Option<std::sync::Arc<Pixmap>>,
     art_key: String,
     backdrop: Option<Pixmap>,
     wall: Option<Pixmap>, // the person's wallpaper, behind the lists
@@ -106,7 +106,8 @@ struct App {
     led_pending: Option<(u8, Instant)>, // a light button on Now Playing, waiting for the other
     np_style: usize,
     npui: saranpod_ui::nowplaying::NpUi,
-    blank: Pixmap, // Album Flow's cover for albums without one
+    album_bg: Option<(String, std::sync::Arc<Pixmap>)>, // the album page's blurred cover
+    blank: std::sync::Arc<Pixmap>, // Album Flow's cover for albums without one
     flow_keys: HashSet<String>, // the covers Album Flow shows now
     dl: HashSet<String>,        // downloaded songs (api::local::download_name, lower case)
     y_down: Option<Instant>,    // Y held: a tap loves, a hold downloads
@@ -163,7 +164,7 @@ impl App {
         });
     }
 
-    fn cover(&mut self, id: &str, size: u32) -> Option<Pixmap> {
+    fn cover(&mut self, id: &str, size: u32) -> Option<std::sync::Arc<Pixmap>> {
         if id.is_empty() {
             return None;
         }
@@ -394,7 +395,7 @@ fn music_rail(g: &mut Gfx, app: &mut App) {
     let st = &app.state;
     let f = if st.duration > 0.0 { st.position / st.duration } else { 0.0 };
     let art = app.art.clone();
-    saranpod_ui::widgets::side_rail_np(g, &items, None, art.as_ref().filter(|_| st.song.is_some()).map(|a| (a, f as f32)));
+    saranpod_ui::widgets::side_rail_np(g, &items, None, art.as_deref().filter(|_| st.song.is_some()).map(|a| (a, f as f32)));
 }
 
 /// The wallpaper, dimmed for reading.
@@ -537,8 +538,13 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
     // the room takes the cover's colours
     match &cover {
         Some(c) => {
-            let mut bg = c.clone();
-            saranpod_ui::gfx::blur(&mut bg, 30);
+            // blurred once per album, then kept (blurring every frame cost a lot)
+            if app.album_bg.as_ref().is_none_or(|b| b.0 != cover_id) {
+                let mut bg = (**c).clone();
+                saranpod_ui::gfx::blur(&mut bg, 30);
+                app.album_bg = Some((cover_id.clone(), std::sync::Arc::new(bg)));
+            }
+            let bg = app.album_bg.as_ref().unwrap().1.clone();
             g.image(&bg, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
             g.rect(0.0, 0.0, W as f32, H as f32, 0x8c000000);
         }
@@ -774,7 +780,7 @@ fn draw_now(g: &mut Gfx, app: &mut App) {
         _ if st.buffering => "Buffering…".into(),
         _ => label,
     };
-    let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_ref(), bg: app.backdrop.as_ref(), accent: app.theme.accent, badge, detail };
+    let np = saranpod_ui::nowplaying::Np { st: &st, art: app.art.as_deref(), bg: app.backdrop.as_ref(), accent: app.theme.accent, badge, detail };
     app.npui.draw(g, &app.sys, app.np_style, &np);
 }
 
@@ -868,7 +874,8 @@ fn main() {
         led_pending: None,
         np_style: saranpod_ui::nowplaying::load().0,
         npui: saranpod_ui::nowplaying::NpUi::new(),
-        blank: flow::blank(),
+        blank: std::sync::Arc::new(flow::blank()),
+        album_bg: None,
         flow_keys: HashSet::new(),
         dl: api::local::downloaded(),
         y_down: None,
@@ -1078,7 +1085,7 @@ fn main() {
                 }
                 Msg::Cover(key, px) => {
                     if let Some(px) = px {
-                        app.covers.insert(key, px);
+                        app.covers.insert(key, std::sync::Arc::new(px));
                     }
                     if app.covers.len() > 400 {
                         // big covers stay, and so do the ones Album Flow is showing

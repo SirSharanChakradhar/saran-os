@@ -7,11 +7,15 @@ use tiny_skia::Pixmap;
 
 pub const SD: &str = "/mnt/SDCARD";
 
+/// A loaded picture, shared (handing it out copies a pointer, not the pixels; and the
+/// scaled-picture cache knows it again by its address).
+pub type Pic = std::sync::Arc<Pixmap>;
+
 pub struct Theme {
     /// accent colour (ARGB); SaranPod red unless the user follows the card's theme
     pub accent: u32,
     pub theme_accent: Option<u32>,
-    cache: HashMap<String, Option<Pixmap>>,
+    cache: HashMap<String, Option<Pic>>,
 }
 
 fn rgba_to_argb(v: &str) -> Option<u32> {
@@ -62,27 +66,27 @@ impl Theme {
         Theme { accent, theme_accent, cache: HashMap::new() }
     }
 
-    fn load_png(&mut self, path: String, max: u32) -> Option<Pixmap> {
+    fn load_png(&mut self, path: String, max: u32) -> Option<Pic> {
         if let Some(p) = self.cache.get(&path) {
             return p.clone();
         }
-        let px = std::fs::read(&path).ok().and_then(|b| gfx::decode(&b, max));
+        let px = std::fs::read(&path).ok().and_then(|b| gfx::decode(&b, max)).map(std::sync::Arc::new);
         self.cache.insert(path, px.clone());
         px
     }
 
     /// Any PNG file (cached).
-    pub fn file(&mut self, path: &str, max: u32) -> Option<Pixmap> {
+    pub fn file(&mut self, path: &str, max: u32) -> Option<Pic> {
         self.load_png(path.to_string(), max)
     }
 
     /// Icon for an item `name` that lives in folder `parent` (theme: parent/.media/name.png).
-    pub fn icon(&mut self, parent: &str, name: &str) -> Option<Pixmap> {
+    pub fn icon(&mut self, parent: &str, name: &str) -> Option<Pic> {
         self.load_png(format!("{parent}/.media/{name}.png"), 600)
     }
 
     /// Wallpaper for a folder (theme: folder/.media/bg.png), root = /mnt/SDCARD/bg.png.
-    pub fn wallpaper(&mut self, folder: Option<&str>) -> Option<Pixmap> {
+    pub fn wallpaper(&mut self, folder: Option<&str>) -> Option<Pic> {
         match folder {
             // the card's, else the copy kept in internal memory (boot.sh), so Home looks
             // the same with no SD card

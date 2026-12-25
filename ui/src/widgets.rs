@@ -14,7 +14,7 @@ pub enum Icon {
     None,
     Glyph(&'static str),     // accent coloured
     Dim(&'static str),       // grey
-    Image(Pixmap, f32),      // image + corner radius
+    Image(std::sync::Arc<Pixmap>, f32), // image (shared) + corner radius
     Placeholder(&'static str, f32),
     Letter(String),
     Playing,
@@ -468,7 +468,7 @@ pub fn app_wallpaper() -> Option<Pixmap> {
         return None;
     }
     let mut th = crate::theme::Theme::load(false);
-    let mut p = raw("wp").filter(|w| !w.is_empty()).and_then(|w| th.file(&w, 1024)).or_else(|| th.wallpaper(None))?;
+    let mut p = std::sync::Arc::unwrap_or_clone(raw("wp").filter(|w| !w.is_empty()).and_then(|w| th.file(&w, 1024)).or_else(|| th.wallpaper(None))?);
     crate::gfx::blur(&mut p, 2);
     Some(p)
 }

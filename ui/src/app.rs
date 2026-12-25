@@ -131,7 +131,7 @@ impl Ui {
         let get = |k: &str, d: bool| cfg.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim() == "1").unwrap_or(d);
         crate::set_12h(get("clock12", false));
         let mut theme = Theme::load(get("follow_theme", false));
-        let wp = if get("wallpaper", true) { theme.wallpaper(None) } else { None };
+        let wp = if get("wallpaper", true) { theme.wallpaper(None).map(std::sync::Arc::unwrap_or_clone) } else { None };
 
         let sdl = sdl2::init().expect("sdl");
         let video = sdl.video().expect("video");

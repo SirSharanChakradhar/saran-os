@@ -1502,7 +1502,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     if let Some(mut ui) = app.set.take() {
         if let Some(p) = ui.wpick.as_mut() {
             let theme_wp = app.theme.wallpaper(None);
-            p.draw(g, &app.sys, theme_wp.as_ref(), &app.cfg.wp);
+            p.draw(g, &app.sys, theme_wp.as_deref(), &app.cfg.wp);
             app.set = Some(ui);
             return;
         }
@@ -1518,7 +1518,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
     // the same wallpaper as Home, dimmed for reading (design guide §2)
     let wp = crate::wallpaper(app, None);
-    wd::backdrop(g, wp.as_ref(), accent, 0x99000000);
+    wd::backdrop(g, wp.as_deref(), accent, 0x99000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
 
     // ---- sidebar (or, while a shape or glass slider is focused, a live preview)

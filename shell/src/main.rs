@@ -18,7 +18,7 @@ mod wallpick;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::ipc::{self, State};
 use saranpod_ui::media;
-use saranpod_ui::theme::{SD, Theme};
+use saranpod_ui::theme::{Pic, SD, Theme};
 use saranpod_ui::widgets::{self as wd, Icon, ListState, ROWS};
 use saranpod_ui::{log, mmss};
 use sdl2::event::Event;
@@ -809,7 +809,7 @@ fn sysd(args: &[&str]) {
 
 /// Hand-picked Cuscon icon: bundled in the pak (res/icons/<kind>/<name>.png), else the
 /// copy that comes with the downloaded pack (res/cuscon/picked/…).
-fn cus(app: &mut App, kind: &str, name: &str) -> Option<Pixmap> {
+fn cus(app: &mut App, kind: &str, name: &str) -> Option<Pic> {
     app.theme.file(&format!("res/icons/{kind}/{name}.png"), 144).or_else(|| app.theme.file(&format!("res/cuscon/picked/{kind}/{name}.png"), 144))
 }
 
@@ -914,7 +914,7 @@ pub fn pak_name(launch: &str) -> String {
 
 /// App icon: res/icons/app/<name>.png, then res/app-icons.txt, then an exact Cuscon name,
 /// then the pak's own icon, then a Cuscon word match.
-fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
+fn app_icon(app: &mut App, name: &str) -> Option<Pic> {
     if let Some(dir) = name.strip_prefix('%') {
         let cus = FIRMWARE_SHOWN.iter().find(|f| f.0 == dir).map(|f| f.2).unwrap_or("");
         let own = std::fs::read_to_string(format!("{FIRMWARE_APPS}/{dir}/config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["icontop"].as_str().map(String::from));
@@ -938,7 +938,7 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pixmap> {
 
 /// The icon or logo a pak carries in its own folder (pak.json's picture named like a logo,
 /// or the usual places), made square on a dark tile when it isn't.
-fn own_icon(app: &mut App, name: &str) -> Option<Pixmap> {
+fn own_icon(app: &mut App, name: &str) -> Option<Pic> {
     let dir = [APPS_DIR, CARD_APPS].iter().map(|d| format!("{d}/{name}.pak")).find(|d| std::path::Path::new(d).is_dir())?;
     let mut tries: Vec<String> = std::fs::read_to_string(format!("{dir}/pak.json"))
         .ok()
@@ -961,8 +961,8 @@ fn own_icon(app: &mut App, name: &str) -> Option<Pixmap> {
     let mut sq = Pixmap::new(side, side)?;
     sq.fill(tiny_skia::Color::from_rgba8(28, 28, 30, 255));
     let (x, y) = ((side - img.width()) / 2, (side - img.height()) / 2);
-    sq.draw_pixmap(x as i32, y as i32, img.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
-    Some(sq)
+    sq.draw_pixmap(x as i32, y as i32, (*img).as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    Some(std::sync::Arc::new(sq))
 }
 
 struct App {
@@ -1295,7 +1295,7 @@ impl App {
 
 // ---------------------------------------------------------------- drawing
 
-fn wallpaper(app: &mut App, folder: Option<&str>) -> Option<Pixmap> {
+fn wallpaper(app: &mut App, folder: Option<&str>) -> Option<Pic> {
     if !app.cfg.wallpaper {
         return None;
     }
@@ -1348,7 +1348,18 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
     g.text(F::Med, 19.0, "One moment", cx, cy + 100.0, 0x80ffffff, Align::Center);
 }
 
+/// Time spent drawing app icons this frame (µs) and how many, for frame timing.
+static ICON_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ICON_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
+    let t0 = Instant::now();
+    draw_app_icon_inner(g, app, kind, name, x, y, s);
+    ICON_US.fetch_add(t0.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    ICON_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
     if kind == "stock" && name == "calapp" {
         // Calendar shows today, like iOS: the weekday in red over the day's number
         let (wd, d, _) = saranpod_ui::date();
@@ -1487,7 +1498,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         // the blurred cover, made once per song (art_bg) and copied each frame
         g.px.data_mut().copy_from_slice(bg.data());
     } else {
-        wd::backdrop(g, wp.as_ref(), accent, 0x40000000);
+        wd::backdrop(g, wp.as_deref(), accent, 0x40000000);
     }
     // no song: the music card is a big clock, so the small one in the status bar goes
     wd::status_bar(g, &app.sys, 48.0, W as f32 - 48.0, app.music.song.is_some() || app.cfg.music_card == 2);
@@ -1588,10 +1599,11 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         let sw = (uw - 20.0 * (n - 1.0)) / n;
         for (k, w) in pinned.iter().enumerate() {
             let wx = ux + k as f32 * (sw + 20.0);
+            draw_widget(g, app, w, wx, sy, sw, sh);
+            // (the glow goes on after the card: the glass behind it stays the same, so it is reused)
             if app.zone == Zone::Pin && app.pin_sel == k {
                 g.focus_card(wx, sy, sw, sh, wradius(sw, sh));
             }
-            draw_widget(g, app, w, wx, sy, sw, sh);
         }
     }
     draw_grid(g, app);
@@ -1723,9 +1735,6 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
     }
     let xl = uh > 400.0;
     let card_focused = app.zone == Zone::Music;
-    if card_focused {
-        g.focus_card(ux, uy, uw, uh, 40.0);
-    }
     // widget style: 0 Cover (blurred artwork), 1 Glass, 2 Minimal (no artwork, big type)
     let wstyle = app.widget_style;
     let noir = gfx::noir();
@@ -1745,6 +1754,9 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
         }
         None => g.glass(ux, uy, uw, uh, 40.0),
     }
+    }
+    if card_focused {
+        g.focus_card(ux, uy, uw, uh, 40.0);
     }
     let st = app.music.clone();
     match st.song.clone() {
@@ -1983,10 +1995,10 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
             }
         } else {
             let i = if k == n { 4 } else { 5 };
+            g.glass(x, y, s, s, s / 2.0);
             if on {
                 g.focus_card(x, y, s, s, s / 2.0);
             }
-            g.glass(x, y, s, s, s / 2.0);
             g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 38.0, 0xffffffff);
             MENU[i].0.to_string()
         };
@@ -2227,7 +2239,7 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
         (s.title.clone(), s.crumb.clone(), s.folder.clone(), s.side_art, s.items.len())
     };
     let wp = wallpaper(app, folder.as_deref());
-    wd::backdrop(g, wp.as_ref(), accent, 0x59000000);
+    wd::backdrop(g, wp.as_deref(), accent, 0x59000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     wd::header(g, &title, &crumb, true, accent, None, if n > 0 { Some(n) } else { None });
     let items = app.stack.last().unwrap().items.clone();
@@ -2263,7 +2275,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     // the library's width: it ends where the side rail begins
     const LW: f32 = wd::RAIL_EDGE + 26.0;
     let wp = wallpaper(app, None);
-    wd::backdrop(g, wp.as_ref(), accent, 0x66000000);
+    wd::backdrop(g, wp.as_deref(), accent, 0x66000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let lib = app.lib.as_ref().unwrap();
     let cats = lib.cats.clone();
@@ -2282,6 +2294,9 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             let (tw, gap, rowh) = (190.0f32, 24.0f32, 270.0f32);
             let x0 = (LW - (LIB_COLS as f32 * tw + (LIB_COLS as f32 - 1.0) * gap)) / 2.0;
             let first_row = (sel / LIB_COLS).saturating_sub(1);
+            // the selection glow goes on last, over every folder (none of them then has it
+            // behind its glass, so each one's glass is reused)
+            let mut glow: Option<(f32, f32)> = None;
             for (i, (name, list)) in cats.iter().enumerate() {
                 let (r, c) = (i / LIB_COLS, i % LIB_COLS);
                 if r < first_row || r > first_row + 1 {
@@ -2290,10 +2305,10 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 let x = x0 + c as f32 * (tw + gap);
                 let y = 182.0 + (r - first_row) as f32 * rowh;
                 let on = i == sel;
-                if on {
-                    g.focus_card(x, y, tw, tw, 40.0);
-                }
                 g.glass(x, y, tw, tw, 40.0);
+                if on {
+                    glow = Some((x, y));
+                }
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
                 let (isz, pad) = (78.0f32, 18.0f32);
                 let step = tw - 2.0 * pad - isz;
@@ -2317,6 +2332,9 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 }
                 let label = g.fit(F::Semi, 24.0, name, tw + 30.0);
                 g.text(F::Semi, 24.0, &label, x + tw / 2.0, y + tw + 34.0, if on { 0xffffffff } else { 0xccffffff }, Align::Center);
+            }
+            if let Some((x, y)) = glow {
+                g.focus_card(x, y, tw, tw, 40.0);
             }
             wd::rail_hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]);
         }
@@ -2783,7 +2801,7 @@ fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
 fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     let accent = app.theme.accent;
     let wp = wallpaper(app, None);
-    wd::backdrop(g, wp.as_ref(), accent, 0x66000000);
+    wd::backdrop(g, wp.as_deref(), accent, 0x66000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     page_dots(g, 0);
     // square cells, 4 a row, two rows on screen; the page scrolls a row at a time
@@ -2801,6 +2819,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     let (m, gap) = (28.0f32, 22.0f32);
     let cell = (wd::RAIL_EDGE + m - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // beside the side rail
     let top = 76.0 + (628.0 - 76.0 - (2.0 * cell + gap)) / 2.0;
+    let mut glow: Option<(f32, f32, f32)> = None; // drawn last: see the App Library
     for &(i, r, c, span) in &slots {
         if r < app.wscroll || r > app.wscroll + 1 {
             continue;
@@ -2809,10 +2828,10 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         let x = m + c as f32 * (cell + gap);
         let y = top + (r - app.wscroll) as f32 * (cell + gap);
         let cw = cell * span as f32 + gap * (span as f32 - 1.0);
-        if sel == i {
-            g.focus_card(x, y, cw, cell, wradius(cw, cell));
-        }
         draw_widget(g, app, key, x, y, cw, cell);
+        if sel == i {
+            glow = Some((x, y, cw));
+        }
         if app.cfg.home.iter().any(|h| h == key) {
             // small green check badge on the corner, like iOS selection
             let (bx, by) = (x + cw - 10.0, y + 10.0);
@@ -2820,6 +2839,9 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
             g.circle(bx, by, 14.0, 0xff34c759);
             g.text(F::Bold, 17.0, "✓", bx, by + 6.0, 0xffffffff, Align::Center);
         }
+    }
+    if let Some((x, y, cw)) = glow {
+        g.focus_card(x, y, cw, cell, wradius(cw, cell));
     }
     // scroll position: small dots on the right edge (only when there is more to see)
     if rows > 2 {
@@ -3178,6 +3200,7 @@ fn test_input() -> Vec<Event> {
 
 fn main() {
     saranpod_ui::init_log("SaranPod");
+    saranpod_ui::sys::boost_reset_stale();
     log("Saran home screen starting");
     store::move_old_apps();
     let sys = saranpod_ui::sys::Sys::new();
@@ -3313,6 +3336,7 @@ fn main() {
     let mut prof = (false, 0u32, 0f32, 0f32); // (on, frames, draw ms, total ms)
     let mut prof_check = Instant::now();
     let mut fast = true; // something was animating last time round
+    let mut prof_by: std::collections::HashMap<&'static str, (u32, f32, f32, f32)> = Default::default();
     let mut home_minute = 0u64; // the minute of the last full Home draw
     let mut pass_start = std::time::Instant::now(); // when the last pass began handling
     'run: loop {
@@ -4059,6 +4083,12 @@ fn main() {
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
         fast = dirty || animating || toast_live || island_live || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
+        // a press or something moving: keep the processor quick (it lets go when still)
+        if dirty || animating || island_live || app.apps.open.is_some() {
+            saranpod_ui::sys::boost();
+        } else {
+            saranpod_ui::sys::boost_tick();
+        }
         if !(dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period)) {
             continue;
         }
@@ -4076,6 +4106,32 @@ fn main() {
         dirty = false;
         last_draw = Instant::now();
         let t_draw = Instant::now();
+        let screen = if app.refresh.is_some() {
+            "refresh"
+        } else if app.standby {
+            "standby"
+        } else if app.now {
+            "nowplaying"
+        } else if app.set.is_some() {
+            "settings"
+        } else if app.widgets.is_some() {
+            "widgets"
+        } else if app.lib.is_some() && app.stack.is_empty() {
+            "library"
+        } else if app.stack.is_empty() {
+            if app.home_partial { "home-partial" } else { "home" }
+        } else {
+            "screen"
+        };
+        let screen = if app.spot.is_some() {
+            "search"
+        } else if app.cc.is_some() {
+            "control-centre"
+        } else if app.apps.open.is_some() {
+            "app-switch"
+        } else {
+            screen
+        };
         if let Some(t) = app.refresh {
             draw_refresh(&mut g, t);
         } else if app.standby {
@@ -4137,12 +4193,22 @@ fn main() {
             PROF_ON.store(prof.0, std::sync::atomic::Ordering::Relaxed);
         }
         if prof.0 {
-            prof.1 += 1;
-            prof.2 += t_paint.as_secs_f32() * 1000.0;
-            prof.3 += t_draw.elapsed().as_secs_f32() * 1000.0;
-            if prof.1 == 30 {
-                log(&format!("frames: draw {:.1} ms, with upload {:.1} ms (avg of 30)", prof.2 / 30.0, prof.3 / 30.0));
-                (prof.1, prof.2, prof.3) = (0, 0.0, 0.0);
+            // per screen: frames, total draw, total with upload, slowest
+            let e = prof_by.entry(screen).or_insert((0u32, 0f32, 0f32, 0f32));
+            let (p, f) = (t_paint.as_secs_f32() * 1000.0, t_draw.elapsed().as_secs_f32() * 1000.0);
+            e.0 += 1;
+            e.1 += p;
+            e.2 += f;
+            e.3 = e.3.max(f);
+            {
+                use std::sync::atomic::Ordering::Relaxed;
+                let (hit, miss, us) = (gfx::LENS_HIT.swap(0, Relaxed), gfx::LENS_MISS.swap(0, Relaxed), gfx::LENS_US.swap(0, Relaxed));
+                let (iu, inn) = (ICON_US.swap(0, Relaxed), ICON_N.swap(0, Relaxed));
+                log(&format!("frame {screen}: {f:.1} ms (glass {hit} reused, {miss} new, {:.1} ms; {inn} icons {:.1} ms; upload {:.1} ms)", us as f32 / 1000.0, iu as f32 / 1000.0, f - p));
+            }
+            if e.0 == 30 {
+                log(&format!("frames {screen}: draw {:.1} ms, with upload {:.1} ms, slowest {:.1} ms (30)", e.1 / 30.0, e.2 / 30.0, e.3));
+                *e = (0, 0.0, 0.0, 0.0);
             }
         }
     }
@@ -4162,6 +4228,7 @@ fn main() {
     };
     let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nmenu={}\ndock={}\n{lib}", app.menu_sel, app.dock_sel));
     app.sys.backlight(true);
+    saranpod_ui::sys::boost_end();
     log("SaranPod theme exit");
 }
 

@@ -110,3 +110,56 @@ pub fn set_bt_icon(mac: &str, icon: &str) {
     lines.push(format!("{mac}={icon}"));
     let _ = crate::conf::write(crate::conf::BT_ICONS, &lines.join("\n"));
 }
+
+// ---------------------------------------------------------------- input boost
+
+/// While something moves on screen (a press, an animation) the processor is kept at a brisk
+/// speed, like phones do: the automatic setting only speeds up after a moment, so the first
+/// frames of every movement were drawn slowly. Only in the Auto setting (schedutil); it lets
+/// go 1.5 s after things are still.
+static BOOST: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+const CPU: &str = "/sys/devices/system/cpu/cpufreq/policy0";
+const BOOST_KHZ: u32 = 1_416_000;
+
+/// Something is moving: keep the processor quick.
+pub fn boost() {
+    let mut b = BOOST.lock().unwrap();
+    match b.as_mut() {
+        Some(on) => on.0 = std::time::Instant::now(),
+        None => {
+            let rd = |f: &str| std::fs::read_to_string(format!("{CPU}/{f}")).unwrap_or_default().trim().to_string();
+            if rd("scaling_governor") != "schedutil" || rd("scaling_max_freq").parse::<u32>().unwrap_or(0) < BOOST_KHZ {
+                return;
+            }
+            let was = rd("scaling_min_freq");
+            if std::fs::write(format!("{CPU}/scaling_min_freq"), BOOST_KHZ.to_string()).is_ok() {
+                *b = Some((std::time::Instant::now(), was));
+            }
+        }
+    }
+}
+
+/// Call now and then: lets the processor slow down again once things have been still.
+pub fn boost_tick() {
+    let mut b = BOOST.lock().unwrap();
+    if b.as_ref().is_some_and(|on| on.0.elapsed() > std::time::Duration::from_millis(1500)) {
+        let (_, was) = b.take().unwrap();
+        let _ = std::fs::write(format!("{CPU}/scaling_min_freq"), if was.is_empty() { "408000".into() } else { was });
+    }
+}
+
+/// Let go now (leaving the screen, or an app takes over).
+pub fn boost_end() {
+    if let Some((_, was)) = BOOST.lock().unwrap().take() {
+        let _ = std::fs::write(format!("{CPU}/scaling_min_freq"), if was.is_empty() { "408000".into() } else { was });
+    }
+}
+
+/// At start: a boost left on by a screen that was killed is let go.
+pub fn boost_reset_stale() {
+    let rd = |f: &str| std::fs::read_to_string(format!("{CPU}/{f}")).unwrap_or_default().trim().to_string();
+    if rd("scaling_governor") == "schedutil" && rd("scaling_min_freq") == BOOST_KHZ.to_string() {
+        let low = rd("scaling_available_frequencies").split_whitespace().filter_map(|x| x.parse::<u32>().ok()).min().unwrap_or(408_000);
+        let _ = std::fs::write(format!("{CPU}/scaling_min_freq"), low.to_string());
+    }
+}

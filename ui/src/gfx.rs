@@ -483,6 +483,11 @@ impl Fonts {
 static MARQUEE_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MARQUEE_START: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> = std::sync::Mutex::new(None);
 
+/// Glass-card counters for frame timing: reused, worked out, and the time in them (µs).
+pub static LENS_HIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static LENS_MISS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static LENS_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub struct Gfx {
     pub px: Pixmap,
     pub fonts: Fonts,
@@ -491,6 +496,9 @@ pub struct Gfx {
     scaled: std::collections::HashMap<(u64, u32, u32, u32), (Pixmap, u64)>,
     tick: u64, // use counter for the cache: least recently used goes first
     seen: std::collections::HashSet<(u64, u32, u32, u32)>, // layers asked for once so far
+    /// Finished liquid-glass cards: what was behind (a hash of every pixel) and the box
+    /// give the same pixels again, so they are copied instead of worked out per pixel.
+    lens: Vec<(u64, Vec<u8>, Vec<u8>)>, // (key, the box's pixels after, which ones it drew)
 }
 
 /// Memory the scaled-picture cache may use (bytes).
@@ -547,7 +555,7 @@ impl Gfx {
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new() }
+        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new(), lens: Vec::new() }
     }
 
     pub fn fill(&mut self, argb: u32) {
@@ -675,7 +683,77 @@ impl Gfx {
     /// it at the rim (Snell's law across a dome-shaped edge band), splits the colours a
     /// little there, and catches the light on its edge and at two opposite corners. The
     /// same maths as the desktop's liquidglass shader, done on the CPU.
+    /// Liquid glass, remembered: the card and its shadow over the same pixels as before
+    /// come out the same, so the pixels they changed then are copied back.
     pub fn liquid(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        let t0 = std::time::Instant::now();
+        self.liquid_cached(x, y, w, h, r);
+        LENS_US.fetch_add(t0.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn liquid_cached(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        // the box the card and its shadow touch
+        let bx = ((x - 8.0).floor(), (y - 2.0).floor(), (x + w + 8.0).ceil(), (y + h + 26.0).ceil());
+        let mut params = vec![1, x.to_bits(), y.to_bits(), w.to_bits(), h.to_bits(), r.to_bits(), tinted() as u32];
+        params.extend(shape_steps().iter().map(|&s| s as u32));
+        self.remembered(&params, bx, |g| g.liquid_raw(x, y, w, h, r));
+    }
+
+    /// Draw something that depends on what is under it (glass), remembered: the same
+    /// drawing (`params`) over the same pixels in its box comes out the same, so the pixels
+    /// it changed last time are copied back instead of worked out again.
+    fn remembered(&mut self, params: &[u32], bx: (f32, f32, f32, f32), draw: impl FnOnce(&mut Gfx)) {
+        let (x0, y0) = (bx.0.max(0.0) as usize, bx.1.max(0.0) as usize);
+        let (x1, y1) = ((bx.2 as i64).clamp(0, W as i64) as usize, (bx.3 as i64).clamp(0, H as i64) as usize);
+        if x1 <= x0 + 1 || y1 <= y0 + 1 {
+            return draw(self);
+        }
+        let (rw, rh) = (x1 - x0, y1 - y0);
+        let grab = |px: &Pixmap| {
+            let s = px.data();
+            let mut v = vec![0u8; rw * rh * 4];
+            for row in 0..rh {
+                let a = ((y0 + row) * W as usize + x0) * 4;
+                v[row * rw * 4..(row + 1) * rw * 4].copy_from_slice(&s[a..a + rw * 4]);
+            }
+            v
+        };
+        let before = grab(&self.px);
+        let mut key: u64 = 0xcbf29ce484222325;
+        for &v in params.iter().chain([x0 as u32, y0 as u32, rw as u32, rh as u32].iter()) {
+            key = (key ^ v as u64).wrapping_mul(0x100000001b3);
+        }
+        for c in before.chunks_exact(8) {
+            key = (key ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x100000001b3);
+        }
+        if let Some(i) = self.lens.iter().position(|e| e.0 == key) {
+            let e = self.lens.remove(i);
+            let out = self.px.data_mut();
+            for row in 0..rh {
+                let a = ((y0 + row) * W as usize + x0) * 4;
+                for colm in 0..rw {
+                    let k = row * rw + colm;
+                    if e.2[k] != 0 {
+                        out[a + colm * 4..a + colm * 4 + 4].copy_from_slice(&e.1[k * 4..k * 4 + 4]);
+                    }
+                }
+            }
+            self.lens.push(e); // most recently used last
+            LENS_HIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        LENS_MISS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        draw(self);
+        let after = grab(&self.px);
+        let changed: Vec<u8> = before.chunks_exact(4).zip(after.chunks_exact(4)).map(|(a, b)| (a != b) as u8).collect();
+        // a few screens' worth (Home, the App Library, Settings…): about 20 MB at most
+        if self.lens.len() >= 40 || self.lens.iter().map(|e| e.1.len()).sum::<usize>() > 20 << 20 {
+            self.lens.remove(0);
+        }
+        self.lens.push((key, after, changed));
+    }
+
+    fn liquid_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let sh = shape();
         let tint = tinted();
         let blur_r = if tint { sh.blur.max(6) } else { sh.blur };
@@ -1871,7 +1949,17 @@ impl Gfx {
         let pad = 6.0;
         let (lw, lh) = ((w + 2.0 * pad).ceil() as u32, (scaled(size) * 1.4).ceil() as u32);
         let (ox, oy) = ((left - pad).floor() as i32, (y - scaled(size) * 1.1).floor() as i32);
-        let Some(layer) = Pixmap::new(lw.max(1), lh.max(1)) else { return w };
+        // remembered, like glass cards (the same words over the same pixels look the same)
+        let mut params = vec![2u32, f as u32, size.to_bits(), x.to_bits(), y.to_bits(), tint, align as u32];
+        params.extend(s.chars().map(|c| c as u32));
+        let s = s.to_string();
+        self.remembered(&params, (ox as f32, oy as f32, (ox + lw as i32) as f32, (oy + lh as i32) as f32), |g| g.glass_text_raw(f, size, &s, left, y, tint, lw, lh, ox, oy));
+        w
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn glass_text_raw(&mut self, f: F, size: f32, s: &str, left: f32, y: f32, tint: u32, lw: u32, lh: u32, ox: i32, oy: i32) {
+        let Some(layer) = Pixmap::new(lw.max(1), lh.max(1)) else { return };
         // draw the text alone into a layer to get its shape
         let saved = std::mem::replace(&mut self.px, layer);
         self.text(f, size, s, left - ox as f32, y - oy as f32, 0xffffffff, Align::Left);
@@ -1918,7 +2006,6 @@ impl Gfx {
                 data[i + 2] = b.clamp(0.0, 255.0) as u8;
             }
         }
-        w
     }
 }
 
