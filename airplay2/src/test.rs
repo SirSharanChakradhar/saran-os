@@ -9,6 +9,9 @@ const KEYS: &str = "/usr/saranpod/data/settings/airplay-test.keys";
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
+    if a.get(1).map(String::as_str) == Some("browse") {
+        return browse(a.get(2).map(String::as_str).unwrap_or("_googlecast._tcp"));
+    }
     let addr: std::net::SocketAddr = a.get(2).and_then(|s| s.parse().ok()).expect("ip:port");
     match a.get(1).map(String::as_str) {
         Some("pair") => {
@@ -94,4 +97,21 @@ fn main() {
         }
         _ => eprintln!("pair <ip:port> | play <ip:port> <url> | probe <ip:port> <url>"),
     }
+}
+
+/// What answers to a service type on the network: browse _googlecast._tcp
+fn browse(kind: &str) {
+    let svc = format!("{kind}.local.");
+    let d = mdns_sd::ServiceDaemon::new().expect("mdns");
+    let rx = d.browse(&svc).expect("browse");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
+        let Ok(ev) = rx.recv_timeout(left) else { break };
+        if let mdns_sd::ServiceEvent::ServiceResolved(info) = ev {
+            let model = info.get_property_val_str("md").unwrap_or("");
+            let name = info.get_property_val_str("fn").unwrap_or("");
+            println!("found: {} model={model} name={name} port={}", info.get_fullname().split('.').next().unwrap_or(""), info.get_port());
+        }
+    }
+    let _ = d.shutdown();
 }
