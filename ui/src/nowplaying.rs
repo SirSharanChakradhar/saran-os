@@ -1273,6 +1273,24 @@ pub enum Out {
     NextStyle,
 }
 
+/// A TV or speaker the Play on… sheet lists.
+#[derive(Clone)]
+struct Dev {
+    id: String,
+    name: String,
+    airplay: bool,
+    paired: bool,
+}
+
+/// Typing an AirPlay code: four digits, the one being changed, and how it is going
+/// ("starting", "ready", "checking", "wrong: …", "ok").
+struct Pin {
+    dev: Dev,
+    digits: [u8; 4],
+    at: usize,
+    state: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum Sheet {
     None,
@@ -1326,7 +1344,9 @@ pub struct NpUi {
     queue: Vec<crate::ipc::Song>,
     toast: Option<(String, std::time::Instant)>,
     /// the Play on… sheet: the TVs and speakers found (None while looking)
-    devs: std::sync::Arc<std::sync::Mutex<Option<Vec<(String, String)>>>>,
+    devs: std::sync::Arc<std::sync::Mutex<Option<Vec<Dev>>>>,
+    /// Pairing with an AirPlay TV: the code it shows, typed in here
+    pin: Option<Pin>,
 }
 
 impl Default for NpUi {
@@ -1339,7 +1359,7 @@ const MORE: [&str; 6] = ["Favourite", "Lyrics", "Up Next", "Shuffle Up Next", "R
 
 impl NpUi {
     pub fn new() -> NpUi {
-        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default() }
+        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default(), pin: None }
     }
 
     /// Leaving Now Playing: forget the focus and close sheets.
@@ -1350,7 +1370,7 @@ impl NpUi {
 
     /// True while something moves on screen (toast / loading lyrics), so the app keeps drawing.
     pub fn busy(&self) -> bool {
-        LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && self.devs.lock().unwrap().is_none())
+        LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && (self.devs.lock().unwrap().is_none() || self.pin.is_some()))
     }
 
     fn say(&mut self, s: &str) {
@@ -1386,6 +1406,16 @@ impl NpUi {
     }
 
     pub fn hat(&mut self, dx: i32, dy: i32, sys: &Sys, st: &State) {
+        if let Some(p) = self.pin.as_mut() {
+            // up and down change the digit, left and right move between them
+            if dy != 0 {
+                p.digits[p.at] = ((p.digits[p.at] as i32 - dy).rem_euclid(10)) as u8;
+            }
+            if dx != 0 {
+                p.at = (p.at as i32 + dx).clamp(0, 3) as usize;
+            }
+            return;
+        }
         if self.sheet != Sheet::None {
             let n = match self.sheet {
                 Sheet::Queue => self.queue.len(),
@@ -1447,6 +1477,39 @@ impl NpUi {
     }
 
     pub fn button(&mut self, b: u8, sys: &Sys, st: &State) -> Out {
+        if let Some(p) = self.pin.as_mut() {
+            match b {
+                B_B | B_MENU => self.pin = None,
+                B_A => {
+                    let now = p.state.lock().unwrap().clone();
+                    if now == "ready" || now.starts_with("wrong") {
+                        // a wrong code ends that try: the TV shows a new one
+                        let again = now.starts_with("wrong");
+                        *p.state.lock().unwrap() = if again { "starting".into() } else { "checking".into() };
+                        let (state, id) = (p.state.clone(), p.dev.id.clone());
+                        let pin: String = p.digits.iter().map(|d| char::from(b'0' + d)).collect();
+                        if again {
+                            p.digits = [0; 4];
+                            p.at = 0;
+                        }
+                        std::thread::spawn(move || {
+                            if again {
+                                pin_start(&id, &state);
+                                return;
+                            }
+                            let v = crate::ipc::request_wait(&serde_json::json!({"cmd": "air_pair_finish", "pin": pin}), 12_000);
+                            let ok = v.as_ref().is_some_and(|v| v["ok"].as_bool() == Some(true));
+                            if ok {
+                                crate::ipc::request_wait(&serde_json::json!({"cmd": "cast_to", "id": id}), 12_000);
+                            }
+                            *state.lock().unwrap() = if ok { "ok".into() } else { "wrong: That code didn't work".into() };
+                        });
+                    }
+                }
+                _ => {}
+            }
+            return Out::Used;
+        }
         if self.sheet != Sheet::None {
             match b {
                 B_B | B_MENU => self.sheet = Sheet::None,
@@ -1459,12 +1522,24 @@ impl NpUi {
                     }
                     Sheet::Cast => {
                         let dev = if self.osel == 0 { None } else { self.devs.lock().unwrap().as_ref().and_then(|v| v.get(self.osel - 1).cloned()) };
+                        if let Some(d) = dev.as_ref().filter(|d| d.airplay && !d.paired) {
+                            // first time with this TV: it shows a code to type in
+                            let state = std::sync::Arc::new(std::sync::Mutex::new("starting".to_string()));
+                            let (s2, id) = (state.clone(), d.id.clone());
+                            std::thread::spawn(move || pin_start(&id, &s2));
+                            self.pin = Some(Pin { dev: d.clone(), digits: [0; 4], at: 0, state });
+                            return Out::Used;
+                        }
                         let (id, name) = match &dev {
-                            Some((id, name)) => (id.clone(), name.clone()),
+                            Some(d) => (d.id.clone(), d.name.clone()),
                             None => ("brick".to_string(), "this Brick".to_string()),
                         };
                         if dev.is_some() || !st.route.is_empty() {
-                            crate::ipc::request(&serde_json::json!({"cmd": "cast_to", "id": id}));
+                            let id = id.clone();
+                            // (AirPlay takes a moment to set up: don't hold the screen)
+                            std::thread::spawn(move || {
+                                crate::ipc::request_wait(&serde_json::json!({"cmd": "cast_to", "id": id}), 12_000);
+                            });
                             self.say(&format!("Playing on {name}"));
                         }
                         self.sheet = Sheet::None;
@@ -1551,7 +1626,20 @@ impl NpUi {
                 let devs = self.devs.clone();
                 std::thread::spawn(move || {
                     let v = crate::ipc::request_wait(&serde_json::json!({"cmd": "cast_scan"}), 10_000);
-                    let list = v.as_ref().and_then(|v| v["devices"].as_array()).map(|a| a.iter().map(|d| (d["id"].as_str().unwrap_or("").to_string(), d["name"].as_str().unwrap_or("TV").to_string())).collect()).unwrap_or_default();
+                    let list = v
+                        .as_ref()
+                        .and_then(|v| v["devices"].as_array())
+                        .map(|a| {
+                            a.iter()
+                                .map(|d| Dev {
+                                    id: d["id"].as_str().unwrap_or("").to_string(),
+                                    name: d["name"].as_str().unwrap_or("TV").to_string(),
+                                    airplay: d["kind"].as_str() == Some("airplay"),
+                                    paired: d["paired"].as_bool().unwrap_or(true),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     *devs.lock().unwrap() = Some(list);
                 });
             }
@@ -1674,8 +1762,16 @@ impl NpUi {
         let mut rows: Vec<(String, String, &str, bool)> = vec![]; // name, under it, glyph, playing here
         let (_, out) = sys.audio_out();
         rows.push(("This Brick".into(), out, sys.audio_icon(), np.st.route.is_empty()));
-        for (_, name) in devs.iter().flatten() {
-            rows.push((name.clone(), "TV or speaker · Wi-Fi".into(), "tv", np.st.route == *name));
+        if self.pin.is_some() {
+            return self.draw_pin(g, np);
+        }
+        for d in devs.iter().flatten() {
+            let sub = match (d.airplay, d.paired) {
+                (true, true) => "AirPlay",
+                (true, false) => "AirPlay · enter the TV's code once",
+                _ => "TV or speaker · Wi-Fi",
+            };
+            rows.push((d.name.clone(), sub.into(), if d.airplay { "airplay" } else { "tv" }, np.st.route == d.name));
         }
         let (w, row) = (540.0f32, 74.0f32);
         let extra = if devs.as_ref().is_none_or(|v| v.is_empty()) { 74.0 } else { 0.0 };
@@ -1714,6 +1810,47 @@ impl NpUi {
             _ => {}
         }
         wd::hints(g, &[("A", "Choose")], &[("B", "Close")]);
+    }
+
+    /// AirPlay Code: four boxes, like the iPhone's.
+    fn draw_pin(&mut self, g: &mut Gfx, np: &Np) {
+        let Some(p) = self.pin.as_ref() else { return };
+        let state = p.state.lock().unwrap().clone();
+        if state == "ok" {
+            let name = p.dev.name.clone();
+            self.pin = None;
+            self.sheet = Sheet::None;
+            self.say(&format!("Playing on {name}"));
+            return;
+        }
+        let (w, h) = (540.0f32, 330.0f32);
+        let (x, y) = (W as f32 / 2.0 - w / 2.0, H as f32 / 2.0 - h / 2.0);
+        g.shadow(x, y, w, h, 36.0, 2.5);
+        g.glass(x, y, w, h, 36.0);
+        g.pill(x, y, w, h, 36.0, 0x40000000);
+        g.glyph("airplay", W as f32 / 2.0, y + 50.0, 40.0, 0xffffffff);
+        g.text(F::Bold, 28.0, "AirPlay Code", W as f32 / 2.0, y + 108.0, 0xffffffff, Align::Center);
+        let sub = match state.as_str() {
+            "starting" => "Asking the TV for a code…".to_string(),
+            "checking" => "Checking…".to_string(),
+            s if s.starts_with("wrong") => format!("{} · A for a new code", s.trim_start_matches("wrong: ")),
+            _ => format!("Enter the code shown on {}", p.dev.name),
+        };
+        let sub = g.fit(F::Med, 19.0, &sub, w - 60.0);
+        g.text(F::Med, 19.0, &sub, W as f32 / 2.0, y + 140.0, if state.starts_with("wrong") { 0xffff6b6b } else { 0x99ffffff }, Align::Center);
+        let (bw, gap) = (78.0f32, 18.0f32);
+        let bx = W as f32 / 2.0 - (bw * 4.0 + gap * 3.0) / 2.0;
+        let ready = state == "ready";
+        for (i, d) in p.digits.iter().enumerate() {
+            let cx = bx + i as f32 * (bw + gap);
+            let on = ready && i == p.at;
+            g.pill(cx, y + 170.0, bw, 96.0, 20.0, if on { 0x40ffffff } else { 0x1fffffff });
+            if on {
+                g.pill(cx + bw / 2.0 - 14.0, y + 254.0, 28.0, 4.0, 2.0, np.accent | 0xff000000);
+            }
+            g.text(F::Bold, 46.0, &d.to_string(), cx + bw / 2.0, y + 234.0, if ready { 0xffffffff } else { 0x66ffffff }, Align::Center);
+        }
+        wd::hints(g, &[("A", "Done"), ("↕", "Digit")], &[("B", "Cancel")]);
     }
 
     fn draw_more(&mut self, g: &mut Gfx, np: &Np) {
@@ -1766,4 +1903,14 @@ impl NpUi {
 pub fn preview_lyrics(id: &str, lines: Vec<(i64, String)>) {
     *LYR_REQ.lock().unwrap() = id.to_string();
     *LYR.lock().unwrap() = Some((id.to_string(), true, lines));
+}
+
+/// Ask the TV to show its AirPlay code.
+fn pin_start(id: &str, state: &std::sync::Mutex<String>) {
+    let v = crate::ipc::request_wait(&serde_json::json!({"cmd": "air_pair_start", "id": id}), 12_000);
+    *state.lock().unwrap() = match v {
+        Some(v) if v["ok"].as_bool() == Some(true) => "ready".into(),
+        Some(v) => format!("wrong: {}", v["error"].as_str().unwrap_or("The TV didn't answer")),
+        None => "wrong: The TV didn't answer".into(),
+    };
 }

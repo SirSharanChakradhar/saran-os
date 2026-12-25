@@ -19,3 +19,4 @@ sha2 = "0.10"
 num-bigint = "0.4"
 plist = "1"
 getrandom = "0.2"
+mdns-sd = { version = "0.13", default-features = false }

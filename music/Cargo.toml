@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 saranpod-ui = { path = "../ui" }
+saran-airplay2 = { path = "../airplay2" }
 sdl2.workspace = true
 tiny-skia.workspace = true
 libc.workspace = true

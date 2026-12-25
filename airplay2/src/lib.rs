@@ -599,3 +599,259 @@ impl Drop for Player {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
+
+// ---------------------------------------------------------------- finding receivers
+
+/// An AirPlay receiver on the network.
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub name: String,
+    pub addr: SocketAddr,
+    pub id: String, // its device id (stable; names keys)
+}
+
+/// Look for AirPlay receivers for `wait`.
+pub fn discover(wait: Duration) -> Vec<Device> {
+    let Ok(d) = mdns_sd::ServiceDaemon::new() else { return vec![] };
+    let Ok(rx) = d.browse("_airplay._tcp.local.") else { return vec![] };
+    let end = std::time::Instant::now() + wait;
+    let mut out: Vec<Device> = vec![];
+    while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
+        let Ok(ev) = rx.recv_timeout(left) else { break };
+        if let mdns_sd::ServiceEvent::ServiceResolved(info) = ev {
+            let Some(ip) = info.get_addresses().iter().find(|a| a.is_ipv4()).copied() else { continue };
+            let name = info.get_fullname().split("._airplay").next().unwrap_or("").replace("\\032", " ").to_string();
+            let id = info.get_property_val_str("deviceid").unwrap_or("").to_string();
+            if !out.iter().any(|x| x.id == id && x.addr.ip() == ip) {
+                out.push(Device { name, addr: SocketAddr::new(ip, info.get_port()), id });
+            }
+        }
+    }
+    let _ = d.shutdown();
+    out
+}
+
+// ---------------------------------------------------------------- streaming sound
+
+/// Samples per packet (stereo frames), the rate, and how far ahead the TV buffers.
+pub const SPF: usize = 352;
+pub const SR: u32 = 44100;
+const LATENCY: u32 = 22050 + SR;
+
+fn ntp_u64() -> u64 {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    ((d.as_secs() + 2_208_988_800) << 32) | (((d.subsec_nanos() as u64) << 32) / 1_000_000_000)
+}
+
+/// A live sound stream to one receiver. `fill` is called for each packet (SPF stereo frames,
+/// interleaved i16) at the pace of real time, like a sound card's callback.
+pub struct Stream {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ctl: std::sync::mpsc::Sender<f32>,
+}
+
+impl Stream {
+    /// `volume` is 0..1 (None leaves the receiver's own volume alone).
+    pub fn start<F: FnMut(&mut [i16]) + Send + 'static>(addr: SocketAddr, k: &Keys, name: &str, volume: Option<f32>, mut fill: F) -> Res<Stream> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut c = Conn::open(addr)?;
+        let shared = verify(&mut c, k)?;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let fail = |e: String, stop: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            stop.store(true, Relaxed);
+            e
+        };
+        let tport = timing_server(stop.clone())?;
+        let mac = "AA:BB:CC:DD:EE:FF";
+        let base = d(&[
+            ("deviceID", mac.into()),
+            ("sessionUUID", uuid().into()),
+            ("timingPort", (tport as u64).into()),
+            ("timingProtocol", "NTP".into()),
+            ("isMultiSelectAirPlay", true.into()),
+            ("groupContainsGroupLeader", false.into()),
+            ("macAddress", mac.into()),
+            ("model", "iPhone14,3".into()),
+            ("name", name.into()),
+            ("osBuildVersion", "20F66".into()),
+            ("osName", "iPhone OS".into()),
+            ("osVersion", "16.5".into()),
+            ("senderSupportsRelay", false.into()),
+            ("sourceVersion", "690.7.1".into()),
+            ("statsCollectionEnabled", false.into()),
+        ]);
+        let r = c.rtsp("SETUP", None, Some(&base)).map_err(|e| fail(e, &stop))?;
+        if r.code != 200 {
+            return Err(fail(format!("SETUP: {}", r.code), &stop));
+        }
+        let ev = r.plist().and_then(|p| p.as_dictionary().and_then(|m| m.get("eventPort")).and_then(|v| v.as_unsigned_integer())).unwrap_or(0);
+        if ev > 0 {
+            event_channel(SocketAddr::new(addr.ip(), ev as u16), shared.clone(), stop.clone());
+        }
+        // the sound key: any 32 bytes we both know
+        let shk = hkdf("Events-Salt", "Events-Write-Encryption-Key", &shared);
+        let ctl_sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| fail(e.to_string(), &stop))?;
+        let ctl_port = ctl_sock.local_addr().map_err(|e| e.to_string())?.port();
+        let stream = d(&[(
+            "streams",
+            plist::Value::Array(vec![d(&[
+                ("audioFormat", 0x800u64.into()),
+                ("audioMode", "default".into()),
+                ("controlPort", (ctl_port as u64).into()),
+                ("ct", 1u64.into()),
+                ("isMedia", true.into()),
+                ("latencyMax", 88200u64.into()),
+                ("latencyMin", 11025u64.into()),
+                ("shk", plist::Value::Data(shk.to_vec())),
+                ("spf", (SPF as u64).into()),
+                ("sr", (SR as u64).into()),
+                ("type", 0x60u64.into()),
+                ("supportsDynamicStreamID", false.into()),
+                ("streamConnectionID", (c.session_id as u64).into()),
+            ])]),
+        )]);
+        let r = c.rtsp("SETUP", None, Some(&stream)).map_err(|e| fail(e, &stop))?;
+        if r.code != 200 {
+            return Err(fail(format!("SETUP stream: {}", r.code), &stop));
+        }
+        let p = r.plist().ok_or_else(|| fail("SETUP stream: no answer".into(), &stop))?;
+        let s0 = p.as_dictionary().and_then(|m| m.get("streams")).and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_dictionary()).cloned().ok_or_else(|| fail("SETUP stream: no streams".into(), &stop))?;
+        let port = |k: &str| s0.get(k).and_then(|v| v.as_unsigned_integer()).unwrap_or(0) as u16;
+        let (data_port, their_ctl) = (port("dataPort"), port("controlPort"));
+        if data_port == 0 {
+            return Err(fail("no data port".into(), &stop));
+        }
+        let ssrc = c.session_id;
+        let start_ts = ((ntp_u64() >> 16) * SR as u64 >> 16) as u32;
+        let seq0 = u16::from_le_bytes(rand(2).try_into().unwrap());
+        c.rtsp("RECORD", None, None).map_err(|e| fail(e, &stop))?;
+        let sess = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("Session")).map(|(_, v)| v.clone()).unwrap_or_else(|| "1".into());
+        let u = format!("rtsp://{}/{}", c.local_ip(), c.session_id);
+        let _ = c.req("FLUSH", &u, "RTSP/1.0", None, &[("Range", "npt=0-".into()), ("Session", sess), ("RTP-Info", format!("seq={seq0};rtptime={LATENCY}"))], &[]);
+        let set_vol = |c: &mut Conn, v: f32| {
+            let db = if v <= 0.001 { -144.0 } else { -30.0 + 30.0 * v.clamp(0.0, 1.0) };
+            let u = format!("rtsp://{}/{}", c.local_ip(), c.session_id);
+            let _ = c.req("SET_PARAMETER", &u, "RTSP/1.0", Some("text/parameters"), &[], format!("volume: {db:.6}\r\n").as_bytes());
+        };
+        if let Some(v) = volume {
+            set_vol(&mut c, v);
+        }
+
+        // the RTSP connection: feedback every 2 s, volume changes
+        let (ctl, crx) = std::sync::mpsc::channel::<f32>();
+        {
+            let (stop, alive) = (stop.clone(), alive.clone());
+            std::thread::spawn(move || {
+                let mut last = std::time::Instant::now();
+                while !stop.load(Relaxed) {
+                    if let Ok(v) = crx.recv_timeout(Duration::from_millis(250)) {
+                        set_vol(&mut c, v);
+                    }
+                    if last.elapsed() >= Duration::from_secs(2) {
+                        last = std::time::Instant::now();
+                        if c.rtsp("POST", Some("/feedback"), None).is_err() {
+                            alive.store(false, Relaxed);
+                            stop.store(true, Relaxed);
+                        }
+                    }
+                }
+                let _ = c.rtsp("TEARDOWN", None, None);
+            });
+        }
+
+        // the sound itself, plus sync packets and resends
+        let data = UdpSocket::bind("0.0.0.0:0").map_err(|e| fail(e.to_string(), &stop))?;
+        let data_to = SocketAddr::new(addr.ip(), data_port);
+        let ctl_to = SocketAddr::new(addr.ip(), their_ctl);
+        ctl_sock.set_read_timeout(Some(Duration::from_millis(2))).ok();
+        {
+            let stop = stop.clone();
+            std::thread::Builder::new().name("airplay".into()).spawn(move || {
+                let key: [u8; 32] = shk;
+                let cipher = ChaCha20Poly1305::new((&key).into());
+                let mut backlog: std::collections::VecDeque<(u16, Vec<u8>)> = Default::default();
+                let mut pcm = vec![0i16; SPF * 2];
+                let mut seq = seq0;
+                let mut sent: u64 = 0; // frames
+                let mut counter: u64 = 0;
+                let t0 = std::time::Instant::now();
+                let mut next_sync = t0;
+                let mut first = true;
+                while !stop.load(Relaxed) {
+                    let head = start_ts.wrapping_add(sent as u32);
+                    let rtptime = (sent as u32).wrapping_add(LATENCY);
+                    if std::time::Instant::now() >= next_sync {
+                        next_sync += Duration::from_secs(1);
+                        let ntp = (((head as u64) << 16) / SR as u64) << 16;
+                        let mut s = vec![if first { 0x90 } else { 0x80 }, 0xd4, 0x00, 0x07];
+                        s.extend_from_slice(&rtptime.wrapping_sub(LATENCY).to_be_bytes());
+                        s.extend_from_slice(&((ntp >> 32) as u32).to_be_bytes());
+                        s.extend_from_slice(&(ntp as u32).to_be_bytes());
+                        s.extend_from_slice(&rtptime.to_be_bytes());
+                        let _ = ctl_sock.send_to(&s, ctl_to);
+                    }
+                    fill(&mut pcm);
+                    let mut pkt = vec![0x80, if first { 0xe0 } else { 0x60 }];
+                    pkt.extend_from_slice(&seq.to_be_bytes());
+                    pkt.extend_from_slice(&rtptime.to_be_bytes());
+                    pkt.extend_from_slice(&ssrc.to_be_bytes());
+                    let body: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+                    let mut nonce = [0u8; 12];
+                    nonce[4..].copy_from_slice(&counter.to_le_bytes());
+                    let ct = cipher.encrypt(&nonce.into(), Payload { msg: &body, aad: &pkt[4..12] }).expect("seal");
+                    pkt.extend_from_slice(&ct);
+                    pkt.extend_from_slice(&counter.to_le_bytes());
+                    let _ = data.send_to(&pkt, data_to);
+                    backlog.push_back((seq, pkt));
+                    if backlog.len() > 1000 {
+                        backlog.pop_front();
+                    }
+                    counter += 1;
+                    seq = seq.wrapping_add(1);
+                    sent += SPF as u64;
+                    first = false;
+                    // resend what the TV missed
+                    let mut buf = [0u8; 64];
+                    while let Ok((n, from)) = ctl_sock.recv_from(&mut buf) {
+                        if n >= 8 && buf[1] & 0x7f == 0x55 {
+                            let (lost, count) = (u16::from_be_bytes([buf[4], buf[5]]), u16::from_be_bytes([buf[6], buf[7]]));
+                            for i in 0..count {
+                                let want = lost.wrapping_add(i);
+                                if let Some((_, p)) = backlog.iter().find(|(s, _)| *s == want) {
+                                    let mut r = vec![0x80, 0xd6];
+                                    r.extend_from_slice(&p[2..4]);
+                                    r.extend_from_slice(p);
+                                    let _ = ctl_sock.send_to(&r, from);
+                                }
+                            }
+                        }
+                    }
+                    // keep to real time
+                    let due = Duration::from_secs_f64(sent as f64 / SR as f64);
+                    let now = t0.elapsed();
+                    if due > now {
+                        std::thread::sleep(due - now);
+                    }
+                }
+            }).map_err(|e| e.to_string())?;
+        }
+        Ok(Stream { stop, alive, ctl })
+    }
+
+    pub fn volume(&self, v: f32) {
+        let _ = self.ctl.send(v);
+    }
+
+    /// False once the receiver went away.
+    pub fn alive(&self) -> bool {
+        self.alive.load(std::sync::atomic::Ordering::Relaxed) && !self.stop.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}

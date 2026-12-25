@@ -1505,6 +1505,29 @@ impl Gfx {
                 self.stroke(pb, s * 0.09, c);
                 self.pill(cx - s * 0.22, cy + h / 2.0 + s * 0.04, s * 0.44, s * 0.08, s * 0.04, c);
             }
+            "airplay" => {
+                // a screen open at the bottom, a triangle rising into it
+                let (w, h, b) = (s * 0.86, s * 0.6, s * 0.08);
+                let (l, t, r) = (cx - w / 2.0, cy - s * 0.4, cx + w / 2.0);
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx - s * 0.2, t + h);
+                pb.line_to(l + b, t + h);
+                pb.quad_to(l, t + h, l, t + h - b);
+                pb.line_to(l, t + b);
+                pb.quad_to(l, t, l + b, t);
+                pb.line_to(r - b, t);
+                pb.quad_to(r, t, r, t + b);
+                pb.line_to(r, t + h - b);
+                pb.quad_to(r, t + h, r - b, t + h);
+                pb.line_to(cx + s * 0.2, t + h);
+                self.stroke(pb, s * 0.08, c);
+                let mut tri = PathBuilder::new();
+                tri.move_to(cx, cy + s * 0.1);
+                tri.line_to(cx + s * 0.25, cy + s * 0.44);
+                tri.line_to(cx - s * 0.25, cy + s * 0.44);
+                tri.close();
+                self.fill_path(tri, c);
+            }
             "phone" => {
                 let (w, h) = (s * 0.48, s * 0.86);
                 if let Some(p) = rrect(cx - w / 2.0, cy - h / 2.0, w, h, s * 0.1) {

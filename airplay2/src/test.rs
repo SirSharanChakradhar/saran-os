@@ -36,6 +36,26 @@ fn main() {
             p.stop();
             eprintln!("stopped");
         }
+        Some("stream") => {
+            // a WAV-less test: plays a file decoded elsewhere? no: a soft 440 Hz tone, 6 s
+            let k = saran_airplay2::Keys::from_text(&std::fs::read_to_string(KEYS).expect("keys")).expect("keys");
+            let mut t = 0f32;
+            let s = saran_airplay2::Stream::start(addr, &k, "SaranPod", Some(0.3), move |out: &mut [i16]| {
+                for f in out.chunks_mut(2) {
+                    let v = ((t * 440.0 * std::f32::consts::TAU / 44100.0).sin() * 6000.0) as i16;
+                    f[0] = v;
+                    f[1] = v;
+                    t += 1.0;
+                }
+            }).expect("stream");
+            for _ in 0..8 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                eprintln!("alive {}", s.alive());
+            }
+            drop(s);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            eprintln!("stopped");
+        }
         Some("probe") => {
             // try other ways of asking for /play (nothing plays unless the TV accepts)
             let k = saran_airplay2::Keys::from_text(&std::fs::read_to_string(KEYS).expect("keys")).expect("keys");

@@ -49,7 +49,7 @@ pub fn run(srv: Server) {
                     return;
                 }
                 // a search or a list of songs waits on the server
-                let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs" | "cast_scan")) { 12 } else { 2 };
+                let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs" | "cast_scan" | "cast_to" | "air_pair_start" | "air_pair_finish")) { 12 } else { 2 };
                 if let Ok(resp) = rrx.recv_timeout(Duration::from_secs(wait)) {
                     let mut w = &conn;
                     let _ = w.write_all(format!("{resp}\n").as_bytes());
@@ -70,6 +70,10 @@ pub fn run(srv: Server) {
     std::thread::spawn(move || crate::cast::worker(cast_wrx, cast_etx));
     let found: std::sync::Arc<std::sync::Mutex<Vec<crate::cast::Renderer>>> = Default::default();
     let mut casting: Option<Casting> = None;
+    // AirPlay: the player's own sound, sent live to a TV or speaker (the Brick stays the player)
+    let air_found: std::sync::Arc<std::sync::Mutex<Vec<saran_airplay2::Device>>> = Default::default();
+    let mut air: Option<(String, saran_airplay2::Stream)> = None;
+    let mut air_pair: Option<(saran_airplay2::Device, saran_airplay2::Conn, Vec<u8>, Vec<u8>)> = None;
     log("service ready");
     loop {
         let mut quit = false;
@@ -78,17 +82,84 @@ pub fn run(srv: Server) {
             match cmd {
                 // ---- casting
                 "cast_scan" => {
-                    let found = found.clone();
+                    let (found, air_found) = (found.clone(), air_found.clone());
                     std::thread::spawn(move || {
+                        let ap = std::thread::spawn(|| saran_airplay2::discover(Duration::from_millis(3000)));
                         let list = crate::cast::discover(Duration::from_millis(3500));
-                        let v: Vec<Value> = list.iter().map(|r| json!({"id": r.id, "name": r.name})).collect();
+                        let aps = ap.join().unwrap_or_default();
+                        // AirPlay first; the same TV's DLNA entry is left out (AirPlay is the better way)
+                        let mut v: Vec<Value> = aps.iter().map(|d| json!({"id": format!("air:{}", d.id), "name": d.name, "kind": "airplay", "paired": air_keys(&d.id).is_some()})).collect();
+                        v.extend(list.iter().filter(|r| !aps.iter().any(|d| r.av.contains(&format!("//{}:", d.addr.ip())))).map(|r| json!({"id": r.id, "name": r.name, "kind": "dlna", "paired": true})));
                         *found.lock().unwrap() = list;
+                        *air_found.lock().unwrap() = aps;
                         let _ = rtx.send(json!({"devices": v}));
                     });
                     continue;
                 }
+                "air_pair_start" => {
+                    // the receiver shows a code; air_pair_finish takes it
+                    let id = req["id"].as_str().unwrap_or("").trim_start_matches("air:").to_string();
+                    let d = air_found.lock().unwrap().iter().find(|d| d.id == id).cloned();
+                    let r = match d {
+                        None => json!({"error": "not found"}),
+                        Some(d) => match saran_airplay2::Conn::open(d.addr).and_then(|mut c| saran_airplay2::pair_start(&mut c).map(|(salt, pk)| (c, salt, pk))) {
+                            Ok((c, salt, pk)) => {
+                                air_pair = Some((d, c, salt, pk));
+                                json!({"ok": true})
+                            }
+                            Err(e) => json!({"error": e}),
+                        },
+                    };
+                    let _ = rtx.send(r);
+                    continue;
+                }
+                "air_pair_finish" => {
+                    let pin = req["pin"].as_str().unwrap_or("").to_string();
+                    let r = match air_pair.take() {
+                        None => json!({"error": "start again"}),
+                        Some((d, mut c, salt, pk)) => match saran_airplay2::pair_finish(&mut c, &salt, &pk, &pin) {
+                            Ok(k) => {
+                                save_air_keys(&d.id, &k);
+                                log(&format!("airplay: paired with {}", d.name));
+                                json!({"ok": true})
+                            }
+                            Err(e) => json!({"error": e}),
+                        },
+                    };
+                    let _ = rtx.send(r);
+                    continue;
+                }
+                "cast_to" if req["id"].as_str().unwrap_or("").starts_with("air:") => {
+                    let id = req["id"].as_str().unwrap_or("").trim_start_matches("air:").to_string();
+                    let d = air_found.lock().unwrap().iter().find(|d| d.id == id).cloned();
+                    if let Some((d, k)) = d.and_then(|d| air_keys(&d.id).map(|k| (d, k))) {
+                        if let Some(c) = casting.take() {
+                            let _ = cast_tx.send(crate::cast::Cmd::Stop);
+                            player.send(Cmd::Seek(c.pos));
+                        }
+                        air = None;
+                        let sh = player.sh.clone();
+                        match saran_airplay2::Stream::start(d.addr, &k, "SaranPod", None, move |out: &mut [i16]| crate::player::fill(&sh, out)) {
+                            Ok(st) => {
+                                log(&format!("airplay: to {}", d.name));
+                                let title = player.current().map(|s| s.title).unwrap_or_default();
+                                saranpod_ui::notify::post("Music", "tv", &format!("Playing on {}", d.name), &title);
+                                air = Some((d.name, st));
+                            }
+                            Err(e) => {
+                                log(&format!("airplay: {e}"));
+                                saranpod_ui::notify::post("Music", "tv", &format!("Couldn't reach {}", d.name), &e);
+                            }
+                        }
+                    }
+                }
                 "cast_to" => {
                     let id = req["id"].as_str().unwrap_or("");
+                    if let Some((name, _)) = air.take() {
+                        if id.is_empty() || id == "brick" {
+                            saranpod_ui::notify::post("Music", "speaker", "Back on this Brick", &format!("Stopped playing on {name}"));
+                        }
+                    }
                     let r = found.lock().unwrap().iter().find(|r| r.id == id).cloned();
                     match (r, player.current()) {
                         (Some(r), Some(song)) => {
@@ -229,6 +300,9 @@ pub fn run(srv: Server) {
             }
             let mut v = status(&player);
             v["art"] = json!(art.lock().unwrap().clone());
+            if let Some((name, _)) = &air {
+                v["route"] = json!(name);
+            }
             if let Some(c) = &casting {
                 v["route"] = json!(c.name);
                 v["playing"] = json!(!c.paused);
@@ -283,6 +357,13 @@ pub fn run(srv: Server) {
                 }
             }
         }
+        // AirPlay: the receiver went away
+        if air.as_ref().is_some_and(|(_, st)| !st.alive()) {
+            let (name, _) = air.take().unwrap();
+            player.sh.paused.store(true, Relaxed);
+            log(&format!("airplay: lost {name}"));
+            saranpod_ui::notify::post("Music", "tv", &format!("Lost {name}"), "Paused");
+        }
         // current cover → /tmp (RAM) for the theme's music widget
         let cover = player.current().map(|s| s.cover).unwrap_or_default();
         if cover != art_cover {
@@ -323,7 +404,11 @@ pub fn run(srv: Server) {
             speak_until = Instant::now() + Duration::from_secs(1);
         }
         // (while casting the sound is on the TV: this Brick's speaker stays shut)
-        let playing = (player.playing() && casting.is_none()) || speaking || Instant::now() < speak_until;
+        // (on AirPlay the sound, voice too, goes to the receiver: same)
+        let playing = air.is_none() && ((player.playing() && casting.is_none()) || speaking || Instant::now() < speak_until);
+        if air.is_some() && player.playing() {
+            idle_since = Instant::now();
+        }
         if playing {
             idle_since = Instant::now();
             if dev.is_none() {
@@ -358,6 +443,23 @@ pub fn run(srv: Server) {
     drop(dev);
     let _ = std::fs::remove_file(SOCK);
     log("service stopped");
+}
+
+/// Where the keys from pairing with one AirPlay receiver live (this Brick only).
+fn air_keys_file(id: &str) -> String {
+    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    format!("/usr/saranpod/data/settings/airplay-{id}.keys")
+}
+
+fn air_keys(id: &str) -> Option<saran_airplay2::Keys> {
+    saran_airplay2::Keys::from_text(&std::fs::read_to_string(air_keys_file(id)).ok()?)
+}
+
+fn save_air_keys(id: &str, k: &saran_airplay2::Keys) {
+    use std::os::unix::fs::PermissionsExt;
+    let f = air_keys_file(id);
+    let _ = std::fs::write(&f, k.to_text());
+    let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
 }
 
 /// The audio output sysd picked (state/hw-live.cfg "sink=": device, Bluetooth, USB).

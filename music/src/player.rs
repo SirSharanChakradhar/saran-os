@@ -127,35 +127,41 @@ pub struct Sink(pub Arc<Shared>);
 impl sdl2::audio::AudioCallback for Sink {
     type Channel = i16;
     fn callback(&mut self, out: &mut [i16]) {
-        let mut voice = self.0.voice.lock().unwrap();
-        if self.0.paused.load(Relaxed) {
-            out.fill(0);
-            let k = out.len().min(voice.len());
-            for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
-                *o = s;
-            }
-            return;
-        }
-        let speaking = !voice.is_empty();
-        let mut r = self.0.ring.lock().unwrap();
-        let n = out.len().min(r.len());
-        let mut peak = 0i32;
-        for (o, s) in out.iter_mut().zip(r.drain(..n)) {
-            *o = s;
-            peak = peak.max((s as i32).abs());
-        }
-        out[n..].fill(0);
-        drop(r);
-        if speaking {
-            // the music dips to a quarter while the voice speaks
-            let k = out.len().min(voice.len());
-            for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
-                *o = (*o as i32 / 4 + s as i32).clamp(-32768, 32767) as i16;
-            }
-        }
-        self.0.played.fetch_add((n / 2) as u64, Relaxed);
-        self.0.vu.store(peak as u64, Relaxed);
+        fill(&self.0, out);
     }
+}
+
+/// The next stretch of sound (stereo, interleaved) for whatever plays it: this Brick's
+/// speaker, or a TV over AirPlay.
+pub fn fill(me: &Shared, out: &mut [i16]) {
+    let mut voice = me.voice.lock().unwrap();
+    if me.paused.load(Relaxed) {
+        out.fill(0);
+        let k = out.len().min(voice.len());
+        for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
+            *o = s;
+        }
+        return;
+    }
+    let speaking = !voice.is_empty();
+    let mut r = me.ring.lock().unwrap();
+    let n = out.len().min(r.len());
+    let mut peak = 0i32;
+    for (o, s) in out.iter_mut().zip(r.drain(..n)) {
+        *o = s;
+        peak = peak.max((s as i32).abs());
+    }
+    out[n..].fill(0);
+    drop(r);
+    if speaking {
+        // the music dips to a quarter while the voice speaks
+        let k = out.len().min(voice.len());
+        for (o, s) in out.iter_mut().zip(voice.drain(..k)) {
+            *o = (*o as i32 / 4 + s as i32).clamp(-32768, 32767) as i16;
+        }
+    }
+    me.played.fetch_add((n / 2) as u64, Relaxed);
+    me.vu.store(peak as u64, Relaxed);
 }
 
 // ---- growing in-memory buffer, readable while the download continues
