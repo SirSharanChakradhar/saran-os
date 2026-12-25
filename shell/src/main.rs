@@ -2656,9 +2656,18 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
             let (bx, bw) = (x + 24.0, w - 48.0);
             // one row per storage: name, "free of total", used bar
             let row = |g: &mut Gfx, yy: f32, label: &str, free: f64, total: f64, c: u32| {
-                g.text(F::Med, 19.0, label, bx, yy, 0xb3ffffff, Align::Left);
                 let val = if total > 0.0 { format!("{} GB free of {}", gb(free), gb(total)) } else { "Not found".into() };
-                g.text(F::Semi, 19.0, &val, bx + bw, yy, 0xffffffff, Align::Right);
+                // side by side when there is room; else the name over its value
+                let lw = g.fonts.width(F::Med, 19.0, label) + 14.0;
+                if lw + g.fonts.width(F::Semi, 19.0, &val) <= bw {
+                    g.text(F::Med, 19.0, label, bx, yy, 0xb3ffffff, Align::Left);
+                    g.text(F::Semi, 19.0, &val, bx + bw, yy, 0xffffffff, Align::Right);
+                } else {
+                    g.text(F::Med, 17.0, label, bx, yy - 24.0, 0xb3ffffff, Align::Left);
+                    let short = if total > 0.0 { format!("{} GB free", gb(free)) } else { val.clone() };
+                    let v = g.fit(F::Semi, 19.0, &short, bw);
+                    g.text(F::Semi, 19.0, &v, bx, yy, 0xffffffff, Align::Left);
+                }
                 let used = if total > 0.0 { (1.0 - free / total) as f32 } else { 0.0 };
                 g.pill(bx, yy + 10.0, bw, 7.0, 3.5, 0x33ffffff);
                 g.pill(bx, yy + 10.0, (bw * used.clamp(0.0, 1.0)).max(7.0), 7.0, 3.5, if used > 0.9 { 0xffff9f0a } else { c });

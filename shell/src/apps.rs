@@ -840,15 +840,23 @@ impl Apps {
                 g.glyph("remote", x + pad + 16.0, y + pad + 16.0, 18.0, 0xffffffff);
                 g.text(F::Semi, 20.0, "TV Remote", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
                 let name = if t.name.is_empty() { self.cfg.get("tv").map(|_| "Android TV".to_string()).unwrap_or("Not set up".into()) } else { t.name.clone() };
-                // the little d-pad takes the right; the name fits what is left of it
-                let dr = (h * 0.3).min(62.0).min(_w * 0.2);
-                let name = g.fit(F::Bold, 30.0, &name, _w - 2.0 * pad - 2.0 * dr - 16.0);
-                g.text(F::Bold, 30.0, &name, x + pad, y + h * 0.56, 0xffffffff, Align::Left);
+                // wide: the little d-pad on the right, the name beside it; narrow (a tall
+                // half-width widget): the name across the top, the d-pad centred under it
+                let narrow = _w < 300.0;
+                let dr = if narrow { (_w * 0.3).min(h * 0.2).min(62.0) } else { (h * 0.3).min(62.0).min(_w * 0.2) };
+                let room = if narrow { _w - 2.0 * pad } else { _w - 2.0 * pad - 2.0 * dr - 16.0 };
+                let mut ns = 30.0;
+                while ns > 20.0 && g.fonts.width(F::Bold, ns, &name) > room {
+                    ns -= 2.0;
+                }
+                let name = g.fit(F::Bold, ns, &name, room);
+                let ny = if narrow { y + pad + 74.0 } else { y + h * 0.56 };
+                g.text(F::Bold, ns, &name, x + pad, ny, 0xffffffff, Align::Left);
                 let st = if t.connected { "Connected · A to open".to_string() } else if t.status.is_empty() { "A to open".into() } else { t.status.clone() };
-                let st = g.fit(F::Med, 18.0, &st, _w - 2.0 * pad - 2.0 * dr - 16.0);
+                let st = g.fit(F::Med, 18.0, &st, if narrow { _w - 2.0 * pad } else { _w - 2.0 * pad - 2.0 * dr - 16.0 });
                 g.text(F::Med, 18.0, &st, x + pad, y + h - 20.0, 0x99ffffff, Align::Left);
                 // little d-pad on the right
-                let (dx, dy) = (x + _w - pad - dr - 6.0, y + h / 2.0 + 10.0);
+                let (dx, dy) = if narrow { (x + _w / 2.0, (ny + 16.0 + y + h - 44.0) / 2.0) } else { (x + _w - pad - dr - 6.0, y + h / 2.0 + 10.0) };
                 g.circle(dx, dy, dr, 0x1fffffff);
                 g.circle(dx, dy, dr * 0.39, 0x33ffffff);
                 let o = dr * 0.68;

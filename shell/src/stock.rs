@@ -872,14 +872,35 @@ impl Stock {
                         crate::panchang::compute(now, off, self.weather.coords)
                     }
                 };
-                let s = (h * 0.32).min(56.0);
+                // the moon top right, sized to the widget; the words fit the room beside it
+                let s = (h * 0.32).min(w * 0.26).min(56.0);
                 moon_phase(g, x + w - pad - s * 0.6, y + pad + s * 0.6, s * 0.5, d.lit, d.waxing ^ self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false));
-                g.text(F::Semi, 16.0, &d.paksha.to_uppercase(), x + pad, y + pad + 16.0, 0xffffa53d, Align::Left);
-                g.text(F::Bold, 30.0, &d.tithi.0, x + pad, y + pad + 54.0, 0xffffffff, Align::Left);
-                let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), w - 2.0 * pad);
+                let tw = w - 2.0 * pad - s * 1.2 - 8.0;
+                let pk = g.fit(F::Semi, 16.0, &d.paksha.to_uppercase(), tw);
+                g.text(F::Semi, 16.0, &pk, x + pad, y + pad + 16.0, 0xffffa53d, Align::Left);
+                let mut ts = 30.0;
+                while ts > 20.0 && g.fonts.width(F::Bold, ts, &d.tithi.0) > tw {
+                    ts -= 2.0;
+                }
+                let tt = g.fit(F::Bold, ts, &d.tithi.0, tw);
+                g.text(F::Bold, ts, &tt, x + pad, y + pad + 54.0, 0xffffffff, Align::Left);
+                let nw = if pad + 82.0 > pad + s * 1.15 { w - 2.0 * pad } else { tw };
+                let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), nw);
                 g.text(F::Med, 18.0, &nf, x + pad, y + pad + 82.0, 0xccffffff, Align::Left);
                 if let Some(k) = d.kalam.iter().find(|k| k.0 == "Rahu Kalam") {
-                    g.text(F::Semi, 17.0, &format!("Rahu Kalam {} – {}", at(k.1), at(k.2)), x + pad, y + h - 22.0, 0xffff6961, Align::Left);
+                    // the full line, or shorter when the widget is narrow
+                    let full = format!("Rahu Kalam {} – {}", at(k.1), at(k.2));
+                    let line = if g.fonts.width(F::Semi, 17.0, &full) <= w - 2.0 * pad { full } else {
+                        // "10:03–11:47 AM": the AM/PM once when both share it
+                        let (a, b) = (at(k.1), at(k.2));
+                        let a = match (a.rsplit_once(' '), b.rsplit_once(' ')) {
+                            (Some((t, sa)), Some((_, sb))) if sa == sb => t.to_string(),
+                            _ => a,
+                        };
+                        format!("Rahu {a}–{b}")
+                    };
+                    let line = g.fit(F::Semi, 17.0, &line, w - 2.0 * pad);
+                    g.text(F::Semi, 17.0, &line, x + pad, y + h - 22.0, 0xffff6961, Align::Left);
                 }
             }
             "torch" => {
