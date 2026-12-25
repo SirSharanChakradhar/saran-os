@@ -460,7 +460,7 @@ impl Server {
 
     /// Save a server song to the SD card (Music/Downloaded/Artist - Title.ext), the original
     /// file. Ok(false) when it was already there.
-    pub fn download(&self, sg: &Song) -> Result<bool, String> {
+    pub fn download(&self, sg: &Song, stop: &std::sync::atomic::AtomicBool) -> Result<bool, String> {
         if sg.id.starts_with("file:") || sg.id.starts_with("radio:") {
             return Ok(false);
         }
@@ -473,10 +473,27 @@ impl Server {
         let (mut rd, _, _) = self.open(&url)?;
         let tmp = format!("{path}.part");
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        std::io::copy(&mut rd, &mut f).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            e.to_string()
-        })?;
+        // in pieces, so B can stop a big file part-way
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                drop(f);
+                let _ = std::fs::remove_file(&tmp);
+                return Err("Stopped".into());
+            }
+            let n = match std::io::Read::read(&mut rd, &mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e.to_string());
+                }
+            };
+            if let Err(e) = std::io::Write::write_all(&mut f, &buf[..n]) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.to_string());
+            }
+        }
         drop(f);
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
         local::forget();

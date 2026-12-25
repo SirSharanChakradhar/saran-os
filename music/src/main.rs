@@ -110,6 +110,7 @@ struct App {
     dl: HashSet<String>,        // downloaded songs (api::local::download_name, lower case)
     y_down: Option<Instant>,    // Y held: a tap loves, a hold downloads
     dl_busy: bool,
+    dl_stop: std::sync::Arc<std::sync::atomic::AtomicBool>, // B sets it: the download stops
 }
 
 fn music_home() -> Page {
@@ -302,8 +303,9 @@ impl App {
             _ => return self.toast("Hold Y on a song, album or playlist to download it"),
         };
         self.dl_busy = true;
-        self.toast("Downloading…");
-        let (srv, tx) = (self.srv.clone(), self.tx.clone());
+        self.dl_stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.toast("Downloading… B stops");
+        let (srv, tx, stop) = (self.srv.clone(), self.tx.clone(), self.dl_stop.clone());
         std::thread::spawn(move || {
             let songs = match what {
                 What::Songs(v) => v,
@@ -313,12 +315,19 @@ impl App {
             let n = songs.len();
             let (mut got, mut failed) = (0, 0);
             for (i, sg) in songs.iter().enumerate() {
-                let _ = tx.send(Msg::Dl(format!("Downloading {} of {n}", i + 1), false));
-                match srv.download(sg) {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let _ = tx.send(Msg::Dl(format!("Downloading {} of {n} · B stops", i + 1), false));
+                match srv.download(sg, &stop) {
                     Ok(true) => got += 1,
                     Ok(false) => {}
                     Err(_) => failed += 1,
                 }
+            }
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = tx.send(Msg::Dl(format!("Download stopped · {got} saved"), true));
+                return;
             }
             let msg = match (got, failed) {
                 (0, 0) => "Already on this Brick".to_string(),
@@ -860,6 +869,7 @@ fn main() {
         dl: api::local::downloaded(),
         y_down: None,
         dl_busy: false,
+        dl_stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
 
     let mut events = sdl.event_pump().unwrap();
@@ -936,6 +946,10 @@ fn main() {
                         {
                             app.activate();
                         }
+                    }
+                    B_B if app.dl_busy && !app.now => {
+                        app.dl_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                        app.toast("Stopping download…");
                     }
                     B_B => {
                         if app.now {
