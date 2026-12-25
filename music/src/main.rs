@@ -50,6 +50,7 @@ enum Load {
     Songs,
     Recent,
     Starred,
+    Downloaded,
     Artist(String),
     Album(String),
     Playlist(String),
@@ -79,6 +80,8 @@ enum Msg {
     Loaded(u64, Result<Vec<Entry>, String>),
     Cover(String, Option<Pixmap>),
     PlayNow(Result<Vec<Entry>, String>),
+    /// a download's progress for the toast; true when it is all done
+    Dl(String, bool),
 }
 
 struct App {
@@ -104,6 +107,9 @@ struct App {
     npui: saranpod_ui::nowplaying::NpUi,
     blank: Pixmap, // Album Flow's cover for albums without one
     flow_keys: HashSet<String>, // the covers Album Flow shows now
+    dl: HashSet<String>,        // downloaded songs (api::local::download_name, lower case)
+    y_down: Option<Instant>,    // Y held: a tap loves, a hold downloads
+    dl_busy: bool,
 }
 
 fn music_home() -> Page {
@@ -119,6 +125,7 @@ fn music_home() -> Page {
             m("Songs", "songs", "note"),
             m("Recently Added", "recent", "recent"),
             m("Favourites", "starred", "heart"),
+            m("Downloaded", "downloaded", "down"),
             m("Shuffle All", "shuffle", "shuffle"),
         ],
         st: ListState::new(),
@@ -145,6 +152,7 @@ impl App {
                 Load::Songs => srv.all_songs(),
                 Load::Recent => srv.album_list("newest", 100),
                 Load::Starred => srv.starred(),
+                Load::Downloaded => Ok(api::local::songs()),
                 Load::Artist(id) => srv.artist_albums(&id),
                 Load::Album(id) => srv.album(&id),
                 Load::Playlist(id) => srv.playlist(&id),
@@ -191,6 +199,7 @@ impl App {
                 "songs" => self.open(t.into(), String::new(), Load::Songs, false),
                 "recent" => self.open(t.into(), String::new(), Load::Recent, false),
                 "starred" => self.open(t.into(), String::new(), Load::Starred, true),
+                "downloaded" => self.open(t.into(), String::new(), Load::Downloaded, true),
                 "shuffle" => {
                     self.toast("Shuffling your library…");
                     let (srv, tx) = (self.srv.clone(), self.tx.clone());
@@ -243,6 +252,81 @@ impl App {
                 self.quit = true;
             }
         }
+    }
+
+    /// Is this song on the Brick (a local file, or downloaded)?
+    fn is_dl(&self, sg: &Song) -> bool {
+        sg.id.starts_with("file:") || self.dl.contains(&api::local::download_name(&sg.artist, &sg.title).to_lowercase())
+    }
+
+    /// Y tapped: love the chosen song, or else the one playing.
+    fn love(&mut self) {
+        let p = self.stack.last_mut().unwrap();
+        let sel = p.st.sel;
+        if let Some(Row::E(Entry { kind: Kind::Song(sg), .. })) = p.rows.get_mut(sel) {
+            sg.starred = !sg.starred;
+            let (id, on) = (sg.id.clone(), sg.starred);
+            if id.starts_with("file:") {
+                return self.toast("Songs on this Brick can't be loved yet");
+            }
+            let (srv, id2) = (self.srv.clone(), id.clone());
+            std::thread::spawn(move || srv.star(&id2, on));
+            if self.state.song.as_ref().is_some_and(|s| s.id == id) {
+                ipc::send("star");
+            }
+            return self.toast(if on { "Loved" } else { "Removed from Favourites" });
+        }
+        if self.state.song.is_some() {
+            let on = !self.state.song.as_ref().map(|s| s.starred).unwrap_or(false);
+            ipc::send("star");
+            self.toast(if on { "Loved the playing song" } else { "Removed from Favourites" });
+        }
+    }
+
+    /// Y held: save the chosen song, album or playlist (or this page's songs) to the SD card.
+    fn download(&mut self) {
+        if self.dl_busy {
+            return self.toast("Already downloading");
+        }
+        let p = self.stack.last().unwrap();
+        enum What {
+            Songs(Vec<Song>),
+            Album(String),
+            Playlist(String),
+        }
+        let what = match p.rows.get(p.st.sel) {
+            Some(Row::E(Entry { kind: Kind::Song(sg), .. })) => What::Songs(vec![sg.clone()]),
+            Some(Row::E(Entry { kind: Kind::Album, id, .. })) => What::Album(id.clone()),
+            Some(Row::E(Entry { kind: Kind::Playlist, id, .. })) => What::Playlist(id.clone()),
+            Some(Row::Play) | Some(Row::Shuffle) => What::Songs(p.songs()),
+            _ => return self.toast("Hold Y on a song, album or playlist to download it"),
+        };
+        self.dl_busy = true;
+        self.toast("Downloading…");
+        let (srv, tx) = (self.srv.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let songs = match what {
+                What::Songs(v) => v,
+                What::Album(id) => srv.album(&id).unwrap_or_default().into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect(),
+                What::Playlist(id) => srv.playlist(&id).unwrap_or_default().into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect(),
+            };
+            let n = songs.len();
+            let (mut got, mut failed) = (0, 0);
+            for (i, sg) in songs.iter().enumerate() {
+                let _ = tx.send(Msg::Dl(format!("Downloading {} of {n}", i + 1), false));
+                match srv.download(sg) {
+                    Ok(true) => got += 1,
+                    Ok(false) => {}
+                    Err(_) => failed += 1,
+                }
+            }
+            let msg = match (got, failed) {
+                (0, 0) => "Already on this Brick".to_string(),
+                (g, 0) => format!("Downloaded {g} song{}", if g == 1 { "" } else { "s" }),
+                (g, f) => format!("Downloaded {g}, {f} failed"),
+            };
+            let _ = tx.send(Msg::Dl(msg, true));
+        });
     }
 
     fn toast(&mut self, s: &str) {
@@ -376,20 +460,24 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
     for (k, i) in (first..n).take(fit + 1).enumerate() {
         let y = y0 + k as f32 * rh;
-        let (label, sub, more, playing) = match &app.stack.last().unwrap().rows[i] {
-            Row::Menu(t, a, _) => (t.to_string(), String::new(), *a != "shuffle", false),
-            Row::Play => ("Play".to_string(), String::new(), false, false),
-            Row::Shuffle => ("Shuffle".to_string(), String::new(), false, false),
+        let (label, sub, more, playing, marks) = match &app.stack.last().unwrap().rows[i] {
+            Row::Menu(t, a, _) => (t.to_string(), String::new(), *a != "shuffle", false, (false, false)),
+            Row::Play => ("Play".to_string(), String::new(), false, false, (false, false)),
+            Row::Shuffle => ("Shuffle".to_string(), String::new(), false, false, (false, false)),
             Row::E(e) => {
                 let song = matches!(e.kind, Kind::Song(_));
                 let playing = matches!(&e.kind, Kind::Song(s) if s.id == current);
-                (e.title.clone(), if song { e.sub.clone() } else { String::new() }, !song, playing)
+                let marks = match &e.kind {
+                    Kind::Song(s) => (s.starred, app.is_dl(s)),
+                    _ => (false, false),
+                };
+                (e.title.clone(), if song { e.sub.clone() } else { String::new() }, !song, playing, marks)
             }
         };
         if i == sel {
             g.glass(26.0, y, ax - 26.0, rh - 8.0, (rh - 8.0) / 2.0);
         }
-        let w = ax - 56.0 - 60.0;
+        let w = ax - 56.0 - 60.0 - if marks.0 || marks.1 { 50.0 } else { 0.0 };
         if sub.is_empty() {
             let l = g.fit(F::Semi, 34.0, &label, w);
             g.text(F::Semi, 34.0, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
@@ -402,11 +490,25 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         if more {
             g.arrow(ax - 34.0, y + 39.0, 18.0, 0x73ffffff, "right");
         }
+        song_marks(g, marks, ax - 22.0, y + 39.0);
     }
     let _ = RAIL_EDGE;
     music_rail(g, app);
     if !app.sys.wifi() && !api::no_server() {
         wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
+    }
+}
+
+/// Small marks at the right end of a song row: loved (pink heart), on this Brick (arrow down).
+fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), right: f32, cy: f32) {
+    let mut x = right - 12.0;
+    if dl {
+        g.circle(x, cy, 13.0, 0x40ffffff);
+        g.arrow(x, cy, 12.0, 0xffffffff, "down");
+        x -= 34.0;
+    }
+    if loved {
+        g.heart(x, cy, 22.0, 0xffff375f);
     }
 }
 
@@ -486,6 +588,10 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         let Row::E(e) = &app.stack.last().unwrap().rows[i] else { continue };
         let (t, sub) = (e.title.clone(), e.sub.clone());
         let playing = matches!(&e.kind, Kind::Song(s) if s.id == current);
+        let marks = match &e.kind {
+            Kind::Song(s) => (s.starred, app.is_dl(s)),
+            _ => (false, false),
+        };
         if i == sel {
             g.glass(lx - 8.0, ry, right - lx + 16.0, rh - 6.0, (rh - 6.0) / 2.0);
         } else if k > 0 {
@@ -493,7 +599,8 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         }
         let num = format!("{}", i - first_song + 1);
         g.text(F::Med, 26.0, &num, lx + 22.0, ry + 49.0, if playing { 0xffff6482 } else { 0x73ffffff }, Align::Center);
-        let tw = right - lx - 70.0;
+        song_marks(g, marks, right - 10.0, ry + 39.0);
+        let tw = right - lx - 70.0 - if marks.0 || marks.1 { 56.0 } else { 0.0 };
         let tt = g.fit(F::Semi, 30.0, &t, tw);
         g.text(F::Semi, 30.0, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
         if !sub.is_empty() {
@@ -750,6 +857,9 @@ fn main() {
         npui: saranpod_ui::nowplaying::NpUi::new(),
         blank: flow::blank(),
         flow_keys: HashSet::new(),
+        dl: api::local::downloaded(),
+        y_down: None,
+        dl_busy: false,
     };
 
     let mut events = sdl.event_pump().unwrap();
@@ -858,13 +968,7 @@ fn main() {
                     B_R1 => {
                         ipc::send("next");
                     }
-                    B_Y => {
-                        if app.state.song.is_some() {
-                            let on = !app.state.song.as_ref().map(|s| s.starred).unwrap_or(false);
-                            ipc::send("star");
-                            app.toast(if on { "Added to Favourites" } else { "Removed from Favourites" });
-                        }
-                    }
+                    B_Y => app.y_down = Some(Instant::now()),
                     B_X => {
                         ipc::send("shuffle_rest");
                         app.toast("Up Next shuffled");
@@ -872,6 +976,7 @@ fn main() {
                     B_MENU => break 'run,
                     _ => {}
                 },
+                Event::JoyButtonUp { button_idx: B_Y, .. } if app.y_down.take().is_some() => app.love(),
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
                     let dy = match state {
@@ -910,6 +1015,11 @@ fn main() {
                 }
                 _ => {}
             }
+        }
+        if app.y_down.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+            app.y_down = None;
+            app.download();
+            dirty = true;
         }
         if let Some((dy, since, lastr)) = held {
             if since.elapsed() > Duration::from_millis(350) && lastr.elapsed() > Duration::from_millis(70) {
@@ -957,6 +1067,13 @@ fn main() {
                         let keep = &app.flow_keys;
                         app.covers.retain(|k, _| k.ends_with("@600") || keep.contains(k));
                         app.asked.retain(|k| k.ends_with("@600") || keep.contains(k));
+                    }
+                }
+                Msg::Dl(t, done) => {
+                    app.toast(&t);
+                    if done {
+                        app.dl_busy = false;
+                        app.dl = api::local::downloaded();
                     }
                 }
                 Msg::PlayNow(r) => match r {

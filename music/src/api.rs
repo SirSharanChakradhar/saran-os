@@ -458,6 +458,31 @@ impl Server {
         or_local(self.random_net(n), || local::random(n as usize))
     }
 
+    /// Save a server song to the SD card (Music/Downloaded/Artist - Title.ext), the original
+    /// file. Ok(false) when it was already there.
+    pub fn download(&self, sg: &Song) -> Result<bool, String> {
+        if sg.id.starts_with("file:") || sg.id.starts_with("radio:") {
+            return Ok(false);
+        }
+        let path = local::download_path(sg);
+        if std::path::Path::new(&path).exists() {
+            return Ok(false);
+        }
+        let _ = std::fs::create_dir_all(local::DL_DIR);
+        let url = self.url("download", &format!("&id={}", enc(&sg.id)));
+        let (mut rd, _, _) = self.open(&url)?;
+        let tmp = format!("{path}.part");
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        std::io::copy(&mut rd, &mut f).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })?;
+        drop(f);
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        local::forget();
+        Ok(true)
+    }
+
     pub fn star(&self, id: &str, on: bool) {
         if id.starts_with("file:") || id.starts_with("radio:") {
             return;
@@ -570,6 +595,30 @@ pub mod local {
     use std::time::{Duration, Instant, UNIX_EPOCH};
 
     const DIR: &str = "/mnt/SDCARD/Music";
+    pub const DL_DIR: &str = "/mnt/SDCARD/Music/Downloaded";
+
+    /// Where a server song is saved: "Artist - Title.ext", which the scan reads back.
+    pub fn download_path(sg: &Song) -> String {
+        format!("{DL_DIR}/{}.{}", download_name(&sg.artist, &sg.title), if sg.suffix.is_empty() { "mp3" } else { &sg.suffix })
+    }
+
+    pub fn download_name(artist: &str, title: &str) -> String {
+        let clean = |s: &str| s.chars().map(|c| if "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect::<String>().trim().to_string();
+        let a = clean(artist);
+        if a.is_empty() { clean(title) } else { format!("{a} - {}", clean(title)) }
+    }
+
+    /// The names (without extension, lower case) of every downloaded song.
+    pub fn downloaded() -> std::collections::HashSet<String> {
+        std::fs::read_dir(DL_DIR)
+            .map(|rd| rd.flatten().filter_map(|e| e.file_name().to_string_lossy().rsplit_once('.').map(|(s, _)| s.to_lowercase())).collect())
+            .unwrap_or_default()
+    }
+
+    /// The songs saved on the Brick (everything in Music, downloads included).
+    pub fn forget() {
+        *CACHE.lock().unwrap() = None;
+    }
     const EXTS: [&str; 8] = ["flac", "mp3", "m4a", "aac", "ogg", "oga", "wav", "alac"];
 
     struct Track {
