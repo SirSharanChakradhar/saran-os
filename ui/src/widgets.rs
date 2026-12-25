@@ -429,6 +429,12 @@ pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: O
             "play" => play_tri(g, cx + 2.0, y, 28.0, c),
             "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
             "pause" => g.pause(cx, y, 30.0, c),
+            gl if gl.starts_with("txt:") => {
+                let t = &gl[4..];
+                let n = t.chars().count();
+                let size = if n <= 1 { 40.0 } else if n <= 3 { 24.0 } else { 18.0 };
+                g.text(F::Bold, size, t, cx, y + size * 0.36, c, Align::Center);
+            }
             gl => g.glyph(gl, cx, y, 38.0, c),
         }
         if !t.key.is_empty() {
@@ -464,4 +470,45 @@ pub fn app_wallpaper() -> Option<Pixmap> {
     let mut p = raw("wp").filter(|w| !w.is_empty()).and_then(|w| th.file(&w, 1024)).or_else(|| th.wallpaper(None))?;
     crate::gfx::blur(&mut p, 2);
     Some(p)
+}
+
+/// A screen's button hints as the side rail: B, A, X, Y in that order (design guide §3), a glyph
+/// for each from its label; other buttons (START, L1/R1, SELECT) stay as small hints below.
+pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
+    let all: Vec<(&str, &str)> = left.iter().chain(right.iter()).copied().collect();
+    let glyph = |k: &str, l: &str| -> String {
+        let lo = l.to_lowercase();
+        let g = match lo.as_str() {
+            "close" | "back" | "cancel" | "done" => "back",
+            "start" | "play" | "resume" => "play",
+            "pause" | "stop" => "pause",
+            "add" | "add city" | "new" | "new note" => "plus",
+            "remove" | "delete" | "deny" | "forget" => "xmark",
+            "reset" | "clear" | "refresh" | "test again" | "scan again" | "restart" => "restart",
+            "options" | "settings" | "more" => "sliders",
+            "search" => "search",
+            "lap" => "txt:Lap",
+            "=" => "txt:=",
+            _ if k == "B" => "back",
+            _ if k == "A" => "check",
+            _ => "",
+        };
+        if g.is_empty() {
+            format!("txt:{}", l.chars().take(5).collect::<String>())
+        } else {
+            g.to_string()
+        }
+    };
+    let mut items: Vec<RailItem> = vec![];
+    let names: Vec<(String, &str, &str)> = ["B", "A", "X", "Y"].iter().filter_map(|k| all.iter().find(|h| h.0 == *k).map(|h| (glyph(k, h.1), *k, h.1))).collect();
+    for (gl, k, l) in &names {
+        items.push(RailItem { glyph: gl.as_str(), key: k, name: l, tint: *k == "A" });
+    }
+    if !items.is_empty() {
+        side_rail(g, &items, None);
+    }
+    let rest: Vec<(&str, &str)> = all.iter().filter(|h| !["B", "A", "X", "Y", "MENU"].contains(&h.0)).copied().collect();
+    if !rest.is_empty() {
+        hints(g, &rest, &[]);
+    }
 }

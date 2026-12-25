@@ -403,7 +403,7 @@ impl Apps {
         if crate::stock::is_stock(k) {
             self.stock.draw(g, k, sys);
             let (l, r) = self.stock.hints(k);
-            wd::hints(g, &l, &r);
+            wd::rail_hints(g, &l, &r);
             return;
         }
         let behind = gfx::backdrop(&g.px);

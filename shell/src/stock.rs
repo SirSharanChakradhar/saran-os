@@ -523,6 +523,28 @@ impl Stock {
 }
 
 #[allow(dead_code)]
+/// The apps' width: they end where the side rail begins (plus the usual 48 px margin).
+const APP_W: f32 = wd::RAIL_EDGE + 48.0;
+
+thread_local! {
+    static WALL: std::cell::RefCell<Option<Option<tiny_skia::Pixmap>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The person's wallpaper, dimmed for reading, behind the apps (loaded once).
+fn app_bg(g: &mut Gfx) {
+    WALL.with(|w| {
+        let mut w = w.borrow_mut();
+        let p = w.get_or_insert_with(wd::app_wallpaper);
+        match p {
+            Some(p) => {
+                g.image(p, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
+                g.rect(0.0, 0.0, W as f32, H as f32, 0xb3000000);
+            }
+            None => g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000),
+        }
+    });
+}
+
 fn title(g: &mut Gfx, x: f32, y: f32, glyph: &str, name: &str, sub: &str, c: u32) {
     g.circle(x + 40.0, y + 52.0, 24.0, c);
     g.glyph(glyph, x + 40.0, y + 52.0, 26.0, 0xffffffff);
@@ -952,8 +974,8 @@ impl Stock {
 
     fn draw_clock(&mut self, g: &mut Gfx) {
         let c = &self.clock;
-        let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let (w, h) = (APP_W, H as f32);
+        app_bg(g);
         const TITLES: [&str; 3] = ["World Clock", "Stopwatch", "Timer"];
         const ICONS: [&str; 3] = ["recent", "now", "bolt"];
         // the tab bar along the bottom, like iOS
@@ -1112,8 +1134,8 @@ impl Stock {
 
     fn draw_calc(&mut self, g: &mut Gfx) {
         let c = &self.calc;
-        let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let (w, h) = (APP_W, H as f32);
+        app_bg(g);
         // keypad on the right, round keys
         let (cols, rows) = (4.0f32, 5.0f32);
         let kx0 = w - 48.0 - cols * 112.0;
@@ -1171,7 +1193,7 @@ impl Stock {
 
     fn draw_weather(&mut self, g: &mut Gfx) {
         let wt = &self.weather;
-        let (w, h) = (W as f32, H as f32);
+        let (w, h) = (APP_W, H as f32);
         let code = wt.now.map(|n| n.2).unwrap_or(2);
         // the sky: colour by the weather and the time of day
         let (top, bottom) = if !wt.day {
@@ -1185,7 +1207,7 @@ impl Stock {
                 _ => (0xff364354, 0xff667589),
             }
         };
-        g.vgradient(0.0, 0.0, w, h, top, bottom);
+        g.vgradient(0.0, 0.0, W as f32, h, top, bottom);
         let Some((t, feels, code, hum, wind)) = wt.now else {
             let msg = if wt.loading { "Updating…" } else if let Some(e) = &wt.error { e.as_str() } else { "Press A to look" };
             g.text(F::Semi, 30.0, msg, w / 2.0, h / 2.0, 0xffffffff, Align::Center);
@@ -1506,8 +1528,8 @@ impl Stock {
     }
 
     fn draw_notes(&mut self, g: &mut Gfx) {
-        let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let (w, h) = (APP_W, H as f32);
+        app_bg(g);
         let n = &self.notes;
         if let Some(scroll) = n.view {
             let Some(m) = n.list.get(n.sel) else { return };
@@ -1619,12 +1641,12 @@ impl Stock {
     }
 
     fn draw_panchang(&mut self, g: &mut Gfx) {
-        let (w, h) = (W as f32, H as f32);
+        let (w, h) = (APP_W, H as f32);
         let south = self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false);
         let place = self.weather.place.clone();
         let d = self.panchang().clone();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        g.vgradient(0.0, 0.0, w, h, 0xff120a24, 0xff3a1424);
+        g.vgradient(0.0, 0.0, W as f32, h, 0xff120a24, 0xff3a1424);
         const SAFFRON: u32 = 0xffffa53d;
         // left: the moon, the tithi, the year and month
         let (lx, mx, my, r) = (48.0, 230.0, 236.0, 92.0);
@@ -1694,8 +1716,9 @@ impl Stock {
             let y = ky + 9.0 + i as f32 * rh;
             let dot = if *good { 0xff30d158 } else { 0xffff453a };
             g.circle(cx0 + 30.0, y + rh / 2.0, 6.0, dot);
-            g.text(F::Semi, 22.0, name, cx0 + 48.0, y + 33.0, 0xffffffff, Align::Left);
-            g.text(F::Med, 20.0, &format!("{} – {}", at(*a), at(*b)), cx0 + cw * 0.44, y + 33.0, 0xd9ffffff, Align::Left);
+            // the name over its times: the column beside the rail is too narrow for both in a row
+            g.text(F::Semi, 20.0, name, cx0 + 48.0, y + 22.0, 0xffffffff, Align::Left);
+            g.text(F::Med, 16.0, &format!("{} – {}", at(*a), at(*b)), cx0 + 48.0, y + 43.0, 0xb3ffffff, Align::Left);
             let (chip, col) = if now >= *a && now < *b {
                 ("Now".to_string(), dot)
             } else if now < *a {
@@ -1832,8 +1855,8 @@ impl Stock {
     }
 
     fn draw_calendar(&mut self, g: &mut Gfx) {
-        let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let (w, h) = (APP_W, H as f32);
+        app_bg(g);
         let sel = self.cal_day();
         let today = Self::today();
         let (y, m, _) = civil(sel);
@@ -1919,7 +1942,7 @@ impl Stock {
     // ---------------------------------------------------------------- Battery
 
     fn draw_battery(&mut self, g: &mut Gfx) {
-        let (w, h) = (W as f32, H as f32);
+        let (w, h) = (APP_W, H as f32);
         let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/power_supply/axp2202-battery/{f}")).unwrap_or_default().trim().to_string();
         let pct: i32 = rd("capacity").parse().unwrap_or(0);
         let chg = std::fs::read_to_string("/sys/class/power_supply/axp2202-usb/online").map(|s| s.trim() == "1").unwrap_or(false);
@@ -1938,7 +1961,7 @@ impl Stock {
             .collect();
         // the colour of the moment: green, amber under 30, red under 15 (charging: green)
         let col = if chg { 0xff30d158 } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { 0xff30d158 };
-        g.vgradient(0.0, 0.0, w, h, 0xff05120a, 0xff000000);
+        g.vgradient(0.0, 0.0, W as f32, h, 0xff05120a, 0xff000000);
         // the ring: level all the way round, a glow behind it
         let (rx, ry, rr) = (220.0, 330.0, 150.0);
         g.circle(rx, ry, rr + 30.0, (col & 0x00ffffff) | 0x14000000);
@@ -2182,8 +2205,8 @@ impl Stock {
     }
 
     fn draw_files(&mut self, g: &mut Gfx) {
-        let (w, h) = (W as f32, H as f32);
-        g.rect(0.0, 0.0, w, h, 0xff000000);
+        let (w, h) = (APP_W, H as f32);
+        app_bg(g);
         const BLUE: u32 = 0xff0a84ff;
         let f = &self.files;
         if let Some((lines, sc)) = &f.view {
