@@ -255,7 +255,7 @@ impl Stock {
                 c.pick = true;
             }
             "files" => self.files_hat(dy),
-            "storeapp" => self.store.hat(dy),
+            "storeapp" => self.store.hat(dx, dy),
             "torch" => {
                 let t = &mut self.torch;
                 t.level = (t.level - dy).clamp(1, 10);

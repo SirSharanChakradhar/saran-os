@@ -7,7 +7,7 @@
 //! and only then swaps it into place, so a failed or cut-off install never leaves half an app.
 //! The App Library (main.rs) lists what is in STORE_APPS.
 use crate::STORE_APPS;
-use saranpod_ui::gfx::{Align, F, Gfx, H, W};
+use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -58,6 +58,8 @@ pub struct Store {
     pub launch: Option<String>, // OPEN pressed: Home starts this launch.sh
     accent: u32,
     page: bool,                // an app's own page is open
+    today: bool,               // the Today tab (big feature cards); false = the Apps list
+    tsel: usize,               // the card Today shows
     wall: Option<Pixmap>,      // the person's wallpaper, behind everything
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -66,7 +68,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Store {
         let (tx, rx) = channel();
-        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: 0xffff453a, page: false, wall: None, tx, rx }
+        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: 0xffff453a, page: false, today: true, tsel: 0, wall: None, tx, rx }
     }
 }
 
@@ -244,6 +246,26 @@ pub const CUSCON: [(&str, &str); 10] = [
 ];
 
 /// The Cuscon picture for a Store app, if it has one.
+/// A Today card's colours (top, bottom): each Saran app its own, else from its icon.
+fn card_colours(id: &str, icon: Option<&Pixmap>) -> (u32, u32) {
+    match id {
+        "browser" => (0xff3478f6, 0xff0d2a6b),
+        "bt" => (0xff00a3b4, 0xff00424d),
+        "github" => (0xff6e40c9, 0xff24124d),
+        "hn" => (0xffff6a00, 0xff7a2600),
+        "lobsters" => (0xffc2271f, 0xff4a0805),
+        "news" => (0xffe5383b, 0xff5c0f12),
+        "podcasts" => (0xff9b51e0, 0xff3b1466),
+        "radio" => (0xff12a194, 0xff053d38),
+        "videos" => (0xffff1744, 0xff66000f),
+        "wifi" => (0xff1db954, 0xff0a4d22),
+        _ => {
+            let base = icon.map(gfx::avg_color).unwrap_or(0xff3a3a6e);
+            (gfx::shade(base, 0.9) | 0xff000000, gfx::shade(base, 0.35) | 0xff000000)
+        }
+    }
+}
+
 pub fn cuscon_file(id: &str) -> Option<String> {
     let n = CUSCON.iter().find(|c| c.0 == id)?.1;
     let f = format!("res/cuscon/{n}.png");
@@ -256,6 +278,8 @@ impl Store {
         self.msg = None;
         self.confirm = None;
         self.page = false;
+        self.today = true;
+        self.tsel = 0;
         self.wall = saranpod_ui::widgets::app_wallpaper();
         for (id, _) in CUSCON {
             if let Some(p) = cuscon_file(id).and_then(|f| std::fs::read(f).ok()).and_then(|b| saranpod_ui::gfx::decode(&b, 160)) {
@@ -358,11 +382,33 @@ impl Store {
     }
 
     fn cur(&self) -> Option<Entry> {
+        if self.today {
+            return self.today_order().get(self.tsel).map(|&i| self.apps[i].clone());
+        }
         self.order().get(self.sel).map(|&i| self.apps[i].clone())
     }
 
-    pub fn hat(&mut self, dy: i32) {
+    /// Today's cards: updates first, then apps not on the Brick yet, then the rest.
+    fn today_order(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = (0..self.apps.len()).collect();
+        v.sort_by_key(|&i| match self.section(&self.apps[i]) {
+            0 => 0,
+            2 => 1,
+            _ => 2,
+        });
+        v
+    }
+
+    pub fn hat(&mut self, dx: i32, dy: i32) {
         if self.page {
+            return;
+        }
+        if self.today {
+            let n = self.apps.len();
+            if n > 0 && dx != 0 {
+                self.tsel = (self.tsel as i32 + dx).clamp(0, n as i32 - 1) as usize;
+                self.confirm = None;
+            }
             return;
         }
         let n = self.apps.len();
@@ -374,8 +420,12 @@ impl Store {
 
     /// A button. Returns true to close.
     pub fn button(&mut self, b: u8) -> bool {
-        use crate::{B_A, B_B, B_MENU, B_X, B_Y};
+        use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
         match b {
+            B_L1 | B_R1 if !self.page => {
+                self.today = !self.today;
+                self.confirm = None;
+            }
             B_B if self.page => {
                 self.page = false;
                 self.confirm = None;
@@ -456,8 +506,22 @@ impl Store {
         };
         let bad = sub.starts_with("Couldn't") || sub.starts_with("Can't") || sub.starts_with("The ") || sub.contains("not installed");
         let tw = g.fonts.width(F::Bold, 68.0, "Store");
-        let sub = g.fit(F::Med, 26.0, &sub, right - x0 - tw - 30.0);
-        g.text(F::Med, 26.0, &sub, x0 + tw + 24.0, 138.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
+        // the two tabs, right of the title (L1/R1 switch them)
+        let tabs = ["Today", "Apps"];
+        let tabw: Vec<f32> = tabs.iter().map(|t| g.fonts.width(F::Semi, 24.0, t) + 40.0).collect();
+        let mut tx = right - tabw.iter().sum::<f32>() - 8.0;
+        let tabs_x = tx;
+        g.pill(tx - 4.0, 100.0, tabw.iter().sum::<f32>() + 8.0, 52.0, 26.0, 0x26ffffff);
+        for (k, t) in tabs.iter().enumerate() {
+            let on = (k == 0) == self.today;
+            if on {
+                g.pill(tx, 104.0, tabw[k], 44.0, 22.0, 0xffffffff);
+            }
+            g.text(F::Semi, 24.0, t, tx + tabw[k] / 2.0, 134.0, if on { 0xff111114 } else { 0xccffffff }, Align::Center);
+            tx += tabw[k];
+        }
+        let sub = g.fit(F::Med, 24.0, &sub, tabs_x - x0 - tw - 50.0);
+        g.text(F::Med, 24.0, &sub, x0 + tw + 24.0, 136.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
 
         let act = cur.as_ref().map(Self::action).unwrap_or("Get");
         let rail = [
@@ -473,6 +537,11 @@ impl Store {
                 saranpod_ui::widgets::no_wifi(g, "No connection");
             }
             side_rail(g, &rail[..1], None);
+            return;
+        }
+        if self.today {
+            self.draw_today(g, x0, right);
+            side_rail(g, &rail, None);
             return;
         }
         // lay the list out: a heading before each section, then its rows
@@ -525,6 +594,85 @@ impl Store {
             self.row_button(g, e, right - 12.0, y + rh / 2.0, on);
         }
         side_rail(g, &rail, None);
+    }
+
+    /// Today: one big card per app, like the App Store's Today; the next card peeks in.
+    fn draw_today(&self, g: &mut Gfx, x0: f32, right: f32) {
+        let order = self.today_order();
+        let (cy, ch) = (176.0f32, 548.0f32);
+        let cw = ((right - x0) * 0.86).floor();
+        let gap = 24.0;
+        // the chosen card at the left edge, earlier ones off to the left, the next peeking
+        for (k, &i) in order.iter().enumerate() {
+            let cx = x0 + (k as f32 - self.tsel as f32) * (cw + gap);
+            if cx > right + 10.0 || cx + cw < 0.0 {
+                continue;
+            }
+            let e = &self.apps[i];
+            let on = k == self.tsel;
+            let (top, bottom) = card_colours(&e.id, self.icons.get(&e.id));
+            // the next card: only a strip of its colour peeks in, up to the rail
+            if k == self.tsel + 1 {
+                let pw = (right - cx).max(0.0);
+                if pw > 4.0 {
+                    g.pill_gradient(cx, cy + 24.0, pw + 36.0, ch - 48.0, 30.0, top, bottom);
+                }
+                continue;
+            }
+            if k != self.tsel {
+                continue;
+            }
+            if on {
+                g.shadow(cx, cy, cw, ch, 36.0, 2.0);
+            }
+            g.pill_gradient(cx, cy, cw, ch, 36.0, top, bottom);
+            g.ring_rrect(cx, cy, cw, ch, 36.0, 1.5, if on { 0x59ffffff } else { 0x26ffffff });
+            if !on {
+                g.pill(cx, cy, cw, ch, 36.0, 0x66000000);
+            }
+            let label = match self.section(e) {
+                0 => "UPDATE READY",
+                2 => "NEW FOR YOU",
+                _ => "YOURS",
+            };
+            g.text(F::Bold, 20.0, label, cx + 32.0, cy + 48.0, 0xccffffff, Align::Left);
+            let tw = cw - 64.0 - 190.0;
+            let mut ts = 60.0;
+            while ts > 36.0 && g.fonts.width(F::Bold, ts, &e.name) > tw {
+                ts -= 2.0;
+            }
+            let n = g.fit(F::Bold, ts, &e.name, tw);
+            g.text(F::Bold, ts, &n, cx + 32.0, cy + 112.0, 0xffffffff, Align::Left);
+            let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
+            for (j, line) in saranpod_ui::widgets::wrap(g, F::Semi, 28.0, &about, tw, 3).iter().enumerate() {
+                g.text(F::Semi, 28.0, line, cx + 32.0, cy + 164.0 + j as f32 * 38.0, 0xe6ffffff, Align::Left);
+            }
+            // the big icon, top right, lifted
+            let bs = 168.0;
+            g.shadow(cx + cw - bs - 32.0, cy + 40.0, bs, bs, bs * 0.23, 1.0);
+            self.icon(g, &e.id, cx + cw - bs - 32.0, cy + 40.0, bs);
+            // the strip along the bottom: small icon, name, category, the button
+            let sy = cy + ch - 116.0;
+            g.pill(cx + 16.0, sy, cw - 32.0, 100.0, 30.0, 0x33000000);
+            self.icon(g, &e.id, cx + 32.0, sy + 16.0, 68.0);
+            let nn = g.fit(F::Semi, 28.0, &e.name, cw - 330.0);
+            g.text(F::Semi, 28.0, &nn, cx + 116.0, sy + 44.0, 0xffffffff, Align::Left);
+            let cat = if e.developer.is_empty() { e.category.clone() } else { format!("{} · {}", e.category, e.developer) };
+            let cat = g.fit(F::Med, 21.0, &cat, cw - 330.0);
+            g.text(F::Med, 21.0, &cat, cx + 116.0, sy + 76.0, 0xb3ffffff, Align::Left);
+            self.row_button(g, e, cx + cw - 36.0, sy + 50.0, on);
+        }
+        // where you are among the cards
+        let n = order.len();
+        if n > 1 {
+            let dot = 10.0;
+            let total = n as f32 * dot + (n as f32 - 1.0) * 8.0;
+            let mut dx = (x0 + right) / 2.0 - total / 2.0;
+            for k in 0..n {
+                g.circle(dx + dot / 2.0, cy + ch + 24.0, dot / 2.0, if k == self.tsel { 0xffffffff } else { 0x59ffffff });
+                dx += dot + 8.0;
+            }
+        }
     }
 
     /// An app's own page: what it is, the facts, and its actions on the rail.

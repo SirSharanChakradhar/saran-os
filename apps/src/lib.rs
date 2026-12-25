@@ -365,7 +365,8 @@ pub fn run<S: Source>(src: S) {
                 let empty = empty_of(&s.list);
                 let t = ui.g.fit(F::Bold, 50.0, &s.parent.title, W as f32 - 2.0 * wd::EDGE);
                 wd::header(&mut ui.g, &t, "", false, accent, None, None);
-                wd::list(&mut ui.g, accent, &rows, &mut s.st, wd::card_rect(), &empty);
+                let _ = rows;
+                duo_list(&mut ui.g, accent, &s.list, &mut s.st, &empty);
                 ui.hints(&[("B".into(), "Back".into())], &[("Y".into(), "Refresh".into()), ("A".into(), src.sub_label().into())]);
             }
             None => {
@@ -373,7 +374,8 @@ pub fn run<S: Source>(src: S) {
                 let empty = empty_of(&lists[tab]);
                 wd::header(&mut ui.g, src.name(), "", false, accent, None, None);
                 draw_tabs(&mut ui, src.name(), &tabs, tab, accent);
-                wd::list(&mut ui.g, accent, &rows, &mut states[tab], wd::card_rect(), &empty);
+                let _ = rows;
+                duo_list(&mut ui.g, accent, &lists[tab], &mut states[tab], &empty);
                 if matches!(&lists[tab], Some(Err(e)) if short_err(e) == "Can't reach the internet") {
                     wd::no_wifi(&mut ui.g, "No connection");
                 }
@@ -386,6 +388,78 @@ pub fn run<S: Source>(src: S) {
         }
         ui.present();
     }
+}
+
+/// The list as on iPhone Duo: single-line titles on the left with a glass lens on the chosen
+/// one; on the right, a glass card with the chosen item whole (its badge, the full title, the
+/// line under it), so long headlines read without opening. No network: only what the list has.
+fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<Item>, String>>, st: &mut ListState, empty: &str) {
+    let (top, bottom) = (wd::card_rect().1, H as f32 - 24.0);
+    let lx = wd::EDGE;
+    let lw = ((wd::RAIL_EDGE - lx) * 0.52).floor();
+    let items: &[Item] = match l {
+        Some(Ok(v)) => v,
+        _ => &[],
+    };
+    if items.is_empty() {
+        g.text(F::Semi, 28.0, empty, (lx + wd::RAIL_EDGE) / 2.0, (top + bottom) / 2.0, 0xa6ffffff, Align::Center);
+        return;
+    }
+    let n = items.len();
+    st.sel = st.sel.min(n - 1);
+    let rh = 64.0;
+    // rows stop above the small hint line at the bottom
+    let vis = ((bottom - 40.0 - top) / rh) as usize;
+    let first = st.sel.saturating_sub(vis.saturating_sub(2)).min(n.saturating_sub(vis));
+    for (k, i) in (first..n).take(vis).enumerate() {
+        let y = top + k as f32 * rh;
+        let it = &items[i];
+        let on = i == st.sel;
+        if on {
+            g.glass(lx - 10.0, y, lw + 10.0, rh - 6.0, (rh - 6.0) / 2.0);
+        }
+        let mut tx = lx + 14.0;
+        if !it.badge.is_empty() {
+            let b = g.fit(F::Bold, 17.0, &it.badge, 44.0);
+            g.text(F::Bold, 17.0, &b, lx + 34.0, y + 36.0, if on { 0xffffffff } else { 0x99ffffff }, Align::Center);
+            tx = lx + 66.0;
+        }
+        let t = g.fit(F::Semi, 24.0, &it.title, lx + lw - 16.0 - tx);
+        g.text(F::Semi, 24.0, &t, tx, y + 38.0, if on { 0xffffffff } else { 0xd9ffffff }, Align::Left);
+    }
+    // more below / above: a thin scroll mark
+    if n > vis {
+        let th = ((bottom - top) * vis as f32 / n as f32).max(30.0);
+        let ty = top + (bottom - top - th) * first as f32 / (n - vis) as f32;
+        g.pill(lx + lw + 6.0, ty, 4.0, th, 2.0, 0x66ffffff);
+    }
+    // the right: the chosen item whole
+    let it = &items[st.sel];
+    let (px, pw) = (lx + lw + 24.0, wd::RAIL_EDGE - (lx + lw + 24.0));
+    let ph = bottom - top;
+    g.glass(px, top, pw, ph, 32.0);
+    let mut y = top + 30.0;
+    if !it.badge.is_empty() {
+        let bw = g.fonts.width(F::Bold, 22.0, &it.badge) + 32.0;
+        g.pill(px + 24.0, y, bw, 40.0, 20.0, accent | 0xff000000);
+        g.text(F::Bold, 22.0, &it.badge, px + 24.0 + bw / 2.0, y + 28.0, 0xffffffff, Align::Center);
+        y += 64.0;
+    }
+    let lines = wd::wrap(g, F::Bold, 34.0, &it.title, pw - 48.0, 7);
+    for line in &lines {
+        y += 42.0;
+        g.text(F::Bold, 34.0, line, px + 24.0, y, 0xffffffff, Align::Left);
+    }
+    y += 22.0;
+    for line in wd::wrap(g, F::Med, 22.0, &it.sub, pw - 48.0, 4) {
+        y += 30.0;
+        if y > top + ph - 50.0 {
+            break;
+        }
+        g.text(F::Med, 22.0, &line, px + 24.0, y, 0xb3ffffff, Align::Left);
+    }
+    let k = format!("{} of {n}", st.sel + 1);
+    g.text(F::Med, 19.0, &k, px + 24.0, top + ph - 22.0, 0x73ffffff, Align::Left);
 }
 
 fn rows_of(l: &Option<Result<Vec<Item>, String>>) -> Vec<Row> {
