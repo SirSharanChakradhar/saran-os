@@ -2109,6 +2109,8 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
 /// App Library: category folders (2×2 icon previews), or the icon grid of one category.
 fn draw_library(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
+    // the library's width: it ends where the side rail begins
+    const LW: f32 = wd::RAIL_EDGE + 26.0;
     let wp = wallpaper(app, None);
     wd::backdrop(g, wp.as_ref(), accent, 0x66000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
@@ -2121,13 +2123,13 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             // iOS: a glass "search" bar that says App Library
             let _ = total;
             page_dots(g, 2);
-            let (bx, bw) = (180.0f32, W as f32 - 360.0);
+            let (bx, bw) = (150.0f32, LW - 300.0);
             g.glass(bx, 74.0, bw, 62.0, 31.0);
             let tw = g.fonts.width(F::Semi, 28.0, "App Library");
-            g.glyph("search", W as f32 / 2.0 - tw / 2.0 - 26.0, 105.0, 30.0, 0xffffffff);
-            g.text(F::Semi, 28.0, "App Library", W as f32 / 2.0 - tw / 2.0 + 4.0, 115.0, 0xffffffff, Align::Left);
-            let (tw, gap, rowh) = (210.0f32, 40.0f32, 270.0f32);
-            let x0 = (W as f32 - (LIB_COLS as f32 * tw + (LIB_COLS as f32 - 1.0) * gap)) / 2.0;
+            g.glyph("search", LW / 2.0 - tw / 2.0 - 26.0, 105.0, 30.0, 0xffffffff);
+            g.text(F::Semi, 28.0, "App Library", LW / 2.0 - tw / 2.0 + 4.0, 115.0, 0xffffffff, Align::Left);
+            let (tw, gap, rowh) = (190.0f32, 24.0f32, 270.0f32);
+            let x0 = (LW - (LIB_COLS as f32 * tw + (LIB_COLS as f32 - 1.0) * gap)) / 2.0;
             let first_row = (sel / LIB_COLS).saturating_sub(1);
             for (i, (name, list)) in cats.iter().enumerate() {
                 let (r, c) = (i / LIB_COLS, i % LIB_COLS);
@@ -2165,12 +2167,12 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 let label = g.fit(F::Semi, 24.0, name, tw + 30.0);
                 g.text(F::Semi, 24.0, &label, x + tw / 2.0, y + tw + 34.0, if on { 0xffffffff } else { 0xccffffff }, Align::Center);
             }
-            wd::hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]);
+            wd::rail_hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]);
         }
         Some((ci, ai)) => {
             let (name, list) = &cats[ci];
             wd::header(g, name, "‹ App Library", true, accent, None, Some(list.len()));
-            let cw = (W as f32 - 64.0) / GRID_COLS as f32;
+            let cw = (LW - 64.0) / GRID_COLS as f32;
             let (isz, rowh) = (112.0f32, 178.0f32);
             let first_row = (ai / GRID_COLS).saturating_sub(2);
             for (i, (an, cmd)) in list.iter().enumerate() {
@@ -2220,12 +2222,12 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                                 };
                                 g.text(F::Semi, 25.0, label, mx + 32.0, y + rh / 2.0 + 9.0, col, Align::Left);
                             }
-                            wd::hints(g, &[], &[("B", "Close"), ("A", "Choose")]);
+                            wd::rail_hints(g, &[], &[("B", "Close"), ("A", "Choose")]);
                         }
-                        None => wd::hints(g, &[("MENU", "Home"), ("Y", y), ("X", "Options")], &[("B", "Back"), ("A", "Open")]),
+                        None => wd::rail_hints(g, &[("MENU", "Home"), ("Y", y), ("X", "Options")], &[("B", "Back"), ("A", "Open")]),
                     }
                 }
-                None => wd::hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]),
+                None => wd::rail_hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]),
             }
         }
     }

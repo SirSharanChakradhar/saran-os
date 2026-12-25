@@ -409,7 +409,7 @@ impl Apps {
         let behind = gfx::backdrop(&g.px);
         g.blit(&behind);
         g.rect(0.0, 0.0, W as f32, H as f32, 0x59000000);
-        let (x, y, w, h) = (56.0f32, 64.0f32, W as f32 - 112.0, H as f32 - 128.0);
+        let (x, y, w, h) = (40.0f32, 64.0f32, wd::RAIL_EDGE - 40.0, H as f32 - 96.0);
         g.shadow(x, y, w, h, 44.0, 2.0);
         g.glass(x, y, w, h, 44.0);
         match k {
@@ -420,15 +420,15 @@ impl Apps {
                 self.draw_claude(g, x, y, w, h);
                 let sw = if self.approvals_on() { "Stop answering here" } else { "Answer here" };
                 if self.claude().pending.is_empty() {
-                    wd::hints(g, &[("Y", sw)], &[("B", "Close")]);
+                    wd::rail_hints(g, &[("Y", sw)], &[("B", "Close")]);
                 } else {
-                    wd::hints(g, &[("Y", sw)], &[("X", "Deny"), ("A", "Allow")]);
+                    wd::rail_hints(g, &[("Y", sw)], &[("X", "Deny"), ("A", "Allow")]);
                 }
                 return;
             }
             "tv" => {
                 self.draw_tv(g, x, y, w, h);
-                wd::hints(g, &[("MENU", "Close"), ("Y", "Home"), ("X", "Play")], &[("B", "Back"), ("A", "OK")]);
+                wd::rail_hints(g, &[("MENU", "Close"), ("Y", "Home"), ("X", "Play")], &[("B", "Back"), ("A", "OK")]);
                 return;
             }
             _ => {}
@@ -443,8 +443,8 @@ impl Apps {
         };
         let left: &[(&str, &str)] = if k == "memos" && self.now_playing.is_some() { &[("X", "Post Now Playing")] } else { &[] };
         match act {
-            Some(a) => wd::hints(g, left, &[("B", "Close"), ("A", a)]),
-            None => wd::hints(g, left, &[("B", "Close")]),
+            Some(a) => wd::rail_hints(g, left, &[("B", "Close"), ("A", a)]),
+            None => wd::rail_hints(g, left, &[("B", "Close")]),
         }
     }
 
