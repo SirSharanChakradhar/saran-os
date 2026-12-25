@@ -2,7 +2,7 @@
 // The app is a remote for the background music service (service.rs), so music keeps
 // playing after you leave the app, and the SaranPod theme shows it on the home screen.
 mod api;
-mod cast;
+pub use saranpod_ui::cast;
 mod flow;
 mod player;
 mod service;

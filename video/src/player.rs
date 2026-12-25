@@ -48,7 +48,9 @@ fn mmss(t: f64) -> String {
 /// Play a video until it ends or the user closes it. `fresh` gives its address (and a
 /// separate sound address, if any); it is asked again at each seek, since stream links expire.
 /// Returns an error message if it never started.
-pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option<String>), String>) -> Result<(), String> {
+/// `tv`, when given, is the address a TV can play (one file, picture and sound): X then
+/// offers Play on TV.
+pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option<String>), String>, tv: Option<&dyn Fn() -> Result<String, String>>) -> Result<(), String> {
     quiet_music();
     let shared: Shared = Arc::new(Mutex::new(None));
     let audio = ui.sdl().audio().map_err(|e| e.to_string())?;
@@ -119,6 +121,33 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                         }
                         0.0
                     }
+                    K::X if tv.is_some() => {
+                        // Play on TV: the Brick goes quiet and becomes the remote
+                        dev.pause();
+                        if let Some(r) = crate::tv::pick(ui, &frame) {
+                            draw_wait(ui, title, "Asking for a TV version…", &frame, have_frame);
+                            match tv.unwrap()() {
+                                Ok(url) => match crate::tv::remote(ui, title, r, &url, clock, &frame) {
+                                    crate::tv::End::Back(at) => {
+                                        start = at;
+                                        pause_at = at;
+                                        paused = false;
+                                        *shared.lock().unwrap() = None;
+                                        continue 'open;
+                                    }
+                                    crate::tv::End::Quit => break 'open,
+                                },
+                                Err(e) => {
+                                    draw_wait(ui, title, &e, &frame, have_frame);
+                                    std::thread::sleep(Duration::from_secs(2));
+                                }
+                            }
+                        }
+                        if !paused {
+                            dev.resume();
+                        }
+                        0.0
+                    }
                     K::Left => -10.0,
                     K::Right => 10.0,
                     K::L1 => -60.0,
@@ -160,7 +189,7 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                     ui.g.text(F::Semi, 30.0, "Loading…", W as f32 / 2.0, H as f32 / 2.0, 0x99ffffff, Align::Center);
                 }
                 if controls {
-                    overlay(ui, title, clock, v.duration, paused);
+                    overlay(ui, title, clock, v.duration, paused, tv.is_some());
                 }
                 ui.present();
             }
@@ -186,7 +215,7 @@ fn draw_wait(ui: &mut Ui, title: &str, msg: &str, frame: &[u8], have: bool) {
 }
 
 /// Title at the top; time and a progress bar at the bottom, on soft shades.
-fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool) {
+fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool, tv: bool) {
     let (w, h) = (W as f32, H as f32);
     let g = &mut ui.g;
     g.vgradient(0.0, 0.0, w, 130.0, 0xb3000000, 0x00000000);
@@ -205,8 +234,10 @@ fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool) {
         g.text(F::Bold, 40.0, "Paused", w / 2.0, h / 2.0 + 14.0, 0xffffffff, Align::Center);
     }
     let _ = wd::FG;
-    ui.hints_bar(
-        &[("B".into(), "Close".into()), ("LEFT RIGHT".into(), "10 s".into()), ("L1 R1".into(), "1 min".into())],
-        &[("A".into(), if paused { "Play" } else { "Pause" }.into())],
-    );
+    let mut right: Vec<(String, String)> = vec![];
+    if tv {
+        right.push(("X".into(), "Play on TV".into()));
+    }
+    right.push(("A".into(), if paused { "Play" } else { "Pause" }.into()));
+    ui.hints_bar(&[("B".into(), "Close".into()), ("LEFT RIGHT".into(), "10 s".into()), ("L1 R1".into(), "1 min".into())], &right);
 }

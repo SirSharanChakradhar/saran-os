@@ -20,6 +20,7 @@ extern "C" {
 pub const RATE: i32 = 44100;
 
 pub mod player;
+pub mod tv;
 
 pub struct Video {
     p: *mut VP,

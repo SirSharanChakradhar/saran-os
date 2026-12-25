@@ -2,6 +2,7 @@
 pub use saranpod_hw::conf;
 pub mod panchang;
 pub mod app;
+pub mod cast;
 pub mod claude;
 pub mod gfx;
 pub mod ipc;

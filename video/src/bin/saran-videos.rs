@@ -105,6 +105,19 @@ impl Videos {
     }
 }
 
+impl Videos {
+    /// One file with picture and sound, for a TV: 720p when YouTube still has it, else 360p.
+    fn tv_stream(&self, id: &str) -> Result<String, String> {
+        let base = self.base()?;
+        let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true")).map_err(unreachable)?;
+        if let Some(e) = v["error"].as_str() {
+            return Err(e.to_string());
+        }
+        let has = |itag: &str| v["formatStreams"].as_array().is_some_and(|a| a.iter().any(|f| f["itag"].as_str() == Some(itag)));
+        ["22", "18"].iter().find(|i| has(i)).map(|it| format!("{base}/latest_version?id={id}&itag={it}&local=true")).ok_or_else(|| "No version of this video a TV can play".to_string())
+    }
+}
+
 impl Source for Videos {
     fn name(&self) -> &str {
         "Videos"
@@ -140,7 +153,7 @@ impl Source for Videos {
         Ok(vec![Para::Text(it.sub.clone())])
     }
     fn open(&self, it: &Item, ui: &mut Ui) -> bool {
-        let r = saran_video::player::play(ui, &it.title, &|| self.streams(&it.id));
+        let r = saran_video::player::play(ui, &it.title, &|| self.streams(&it.id), Some(&|| self.tv_stream(&it.id)));
         if let Err(e) = r {
             // say why on a plain screen for a moment
             ui.backdrop(true, 0x99000000);
