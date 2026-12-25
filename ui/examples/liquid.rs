@@ -5,7 +5,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mut g = Gfx::new(Fonts::load(&a[1]));
     let img = gfx::decode(&std::fs::read(&a[2]).unwrap(), 1600).unwrap();
-    gfx::set_look("liquid");
+    gfx::set_look(a.get(4).map(|s| s.as_str()).unwrap_or("liquid"));
     g.image(&img, 0.0, 0.0, gfx::W as f32, gfx::H as f32, 0.0, 1.0);
     g.glass(40.0, 60.0, 250.0, 250.0, 40.0);
     g.glass(320.0, 60.0, 660.0, 250.0, 40.0);

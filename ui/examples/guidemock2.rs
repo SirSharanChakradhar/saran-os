@@ -320,6 +320,16 @@ fn store(g: &mut Gfx, a: &str) {
         let tx = x0 + 104.0;
         g.text(F::Semi, 38.0, name, tx, y + 48.0, 0xffffffff, Align::Left);
         g.text(F::Med, 28.0, sub, tx, y + 84.0, SEC, Align::Left);
+        if i == 0 {
+            // updating: a ring that fills, with the percentage beside it
+            let (rx, ry) = (RIGHT - 44.0, y + h / 2.0);
+            g.ring(rx, ry, 22.0, 5.0, 0x33ffffff);
+            g.arc(rx, ry, 22.0, -1.5708, -1.5708 + 6.2832 * 0.62, 5.0, BLUE);
+            g.rect(rx - 6.0, ry - 6.0, 12.0, 12.0, 0xffffffff);
+            g.text(F::Semi, 26.0, "62%", rx - 40.0, ry + 9.0, SEC, Align::Right);
+            y += h + 4.0;
+            continue;
+        }
         let bw = g.fonts.width(F::Bold, 26.0, act) + 48.0;
         let bx = RIGHT - 12.0 - bw;
         let col = if on && *upd { BLUE } else { 0x2effffff };
@@ -335,6 +345,42 @@ struct Art {
     smd: Pixmap,
     boy: Pixmap,
     diya: Pixmap,
+}
+
+/// The app's own page: what it is, what's new, and its actions on the rail.
+fn store_app(g: &mut Gfx, a: &str) {
+    backdrop(g, &load(&format!("{a}/wall.jpg")), 0x9a000000);
+    status(g);
+    let x0 = 44.0;
+    let ic = load(&format!("{a}/icons/Kodi.png"));
+    for k in 0..8 {
+        g.pill(x0 - k as f32, 104.0 + 8.0, 168.0 + 2.0 * k as f32, 168.0 + k as f32, 38.0 + k as f32, 0x10000000);
+    }
+    g.image(&ic, x0, 100.0, 168.0, 168.0, 38.0, 1.0);
+    let tx = x0 + 196.0;
+    g.text(F::Bold, 56.0, "Kodi", tx, 160.0, 0xffffffff, Align::Left);
+    g.text(F::Med, 30.0, "Films, shows and music", tx, 204.0, SEC, Align::Left);
+    g.text(F::Med, 26.0, "Version 21.2 · 48 MB · Update 21.3 ready", tx, 246.0, TER, Align::Left);
+    // facts in a row, split by thin lines: no boxes
+    let facts = [("Category", "Media"), ("Size", "48 MB"), ("Last opened", "Yesterday")];
+    let fw = (RIGHT - x0) / 3.0;
+    for (i, (k, v)) in facts.iter().enumerate() {
+        let fx = x0 + i as f32 * fw;
+        if i > 0 {
+            g.rect(fx - 1.0, 306.0, 1.5, 70.0, 0x2effffff);
+        }
+        g.text(F::Semi, 22.0, &k.to_uppercase(), fx + if i > 0 { 20.0 } else { 0.0 }, 326.0, TER, Align::Left);
+        g.text(F::Semi, 32.0, v, fx + if i > 0 { 20.0 } else { 0.0 }, 366.0, 0xffffffff, Align::Left);
+    }
+    g.text(F::Bold, 34.0, "What's new", x0, 446.0, 0xffffffff, Align::Left);
+    g.text(F::Med, 26.0, "Version 21.3 · 2 days ago", x0, 482.0, TER, Align::Left);
+    let lines = ["Faster start on small handhelds.", "Fixes subtitles that came too late.", "Remembers where you stopped in a film."];
+    for (i, l) in lines.iter().enumerate() {
+        g.text(F::Med, 30.0, l, x0, 532.0 + i as f32 * 44.0, 0xd9ffffff, Align::Left);
+    }
+    let mut upd = it("down", "A", "Update");
+    upd.tint = true;
+    rail(g, &[it("back", "B", "Back"), upd, it("apps", "X", "Open"), it("xmark", "Y", "Remove")], Some(1), None, true);
 }
 
 fn music_rail(g: &mut Gfx, art: &Art, focus: Option<usize>) {
@@ -506,8 +552,9 @@ fn main() {
         boy: load(&format!("{assets}/art/0a242928.jpg")),
         diya: load(&format!("{assets}/art/0afa9b27.jpg")),
     };
-    let jobs: [(&str, fn(&mut Gfx, &str, &Art)); 6] = [
+    let jobs: [(&str, fn(&mut Gfx, &str, &Art)); 7] = [
         ("store", |g, a, _| store(g, a)),
+        ("store-app", |g, a, _| store_app(g, a)),
         ("music-a-columns", music_columns),
         ("music-b-ipod", music_ipod),
         ("music-c-coverflow", music_coverflow),

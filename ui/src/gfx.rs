@@ -309,17 +309,26 @@ pub fn set_font_choice(key: &str) {
 
 /// Saran's looks: "glass" (frosted, colourful) or "noir" (black and white: near-black
 /// cards with a thin bright rim, like light catching the edge).
-pub const LOOKS: [(&str, &str); 3] = [("glass", "Glass"), ("noir", "Noir"), ("liquid", "Liquid")];
+pub const LOOKS: [(&str, &str); 4] = [("glass", "Glass"), ("noir", "Noir"), ("liquid", "Liquid · Clear"), ("tinted", "Liquid · Tinted")];
 static NOIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Liquid: clear glass over the wallpaper that bends it at the rim (a port of the desktop's
 /// liquid-glass widgets).
 static LIQUID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Liquid glass, tinted: the rust-glass material (github.com/MasterKPG/rust-glass, MIT/Apache):
+/// the backdrop is blurred, enriched and mapped into a dark range so text on it reads well.
+static TINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Liquid glass is the tinted kind.
+pub fn tinted() -> bool {
+    noir();
+    TINTED.load(std::sync::atomic::Ordering::Relaxed)
+}
 static NOIR_READ: std::sync::Once = std::sync::Once::new();
 
 
 /// The chosen look's key.
 pub fn look() -> &'static str {
-    if noir() { "noir" } else if liquid() { "liquid" } else { "glass" }
+    if noir() { "noir" } else if tinted() { "tinted" } else if liquid() { "liquid" } else { "glass" }
 }
 
 pub fn liquid() -> bool {
@@ -332,7 +341,8 @@ pub fn noir() -> bool {
     NOIR_READ.call_once(|| {
         let l = crate::conf::value(crate::conf::LOOK).unwrap_or_default();
         NOIR.store(l.trim() == "noir", std::sync::atomic::Ordering::Relaxed);
-        LIQUID.store(l.trim() == "liquid", std::sync::atomic::Ordering::Relaxed);
+        LIQUID.store(l.trim() == "liquid" || l.trim() == "tinted", std::sync::atomic::Ordering::Relaxed);
+        TINTED.store(l.trim() == "tinted", std::sync::atomic::Ordering::Relaxed);
     });
     NOIR.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -376,7 +386,8 @@ pub fn set_look(key: &str) {
     noir();
     let _ = crate::conf::write(crate::conf::LOOK, key);
     NOIR.store(key == "noir", std::sync::atomic::Ordering::Relaxed);
-    LIQUID.store(key == "liquid", std::sync::atomic::Ordering::Relaxed);
+    LIQUID.store(key == "liquid" || key == "tinted", std::sync::atomic::Ordering::Relaxed);
+    TINTED.store(key == "tinted", std::sync::atomic::Ordering::Relaxed);
 }
 
 impl Fonts {
@@ -666,6 +677,8 @@ impl Gfx {
     /// same maths as the desktop's liquidglass shader, done on the CPU.
     pub fn liquid(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let sh = shape();
+        let tint = tinted();
+        let blur_r = if tint { sh.blur.max(6) } else { sh.blur };
         self.shadow(x, y, w, h, r, 0.6);
         let (x0, y0) = (x.floor().max(0.0) as i32, y.floor().max(0.0) as i32);
         let (x1, y1) = (((x + w).ceil() as i32).min(W as i32), ((y + h).ceil() as i32).min(H as i32));
@@ -684,8 +697,8 @@ impl Gfx {
                 d[row * rw * 4..(row + 1) * rw * 4].copy_from_slice(&s[a..a + rw * 4]);
             }
         }
-        if sh.blur > 0 {
-            blur(&mut src, sh.blur);
+        if blur_r > 0 {
+            blur(&mut src, blur_r);
         }
         let sd = src.data();
         let sample = |sx: f32, sy: f32, ch: usize| -> f32 {
@@ -711,7 +724,7 @@ impl Gfx {
                 // cheap test first: deep inside with nothing to do
                 let qx = px.abs() - bx + r;
                 let qy = py.abs() - by + r;
-                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && sh.blur == 0 {
+                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && blur_r == 0 {
                     continue;
                 }
                 let (d, nx, ny) = sq_sdf(px, py, bx, by, r, n);
@@ -739,11 +752,29 @@ impl Gfx {
                     c[1] = sample(lu + dx, lv + dy, 1);
                     c[2] = sample(lu + dx - chx, lv + dy - chy, 2);
                 }
-                // tint: towards black
-                for v in c.iter_mut() {
-                    *v *= 1.0 - sh.tint;
+                if tint {
+                    // rust-glass's REGULAR material on dark glass: richer colour, the backdrop's
+                    // brightness mapped into 6-52 %, a thin dark line inside the edge and a
+                    // rim lit from the top left, with a soft glow on the far side
+                    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                    let depth = depth.max(0.0);
+                    let facing = nx * ldx + ny * ldy;
+                    let (near, far) = (facing.max(0.0), (-facing).max(0.0));
+                    let prof = (-((depth - 1.4) / 1.9).powi(2)).exp();
+                    let lit = (0.75 * (0.34 + 0.66 * near.powf(1.5)) * prof + 0.26 * far * far * prof + 0.16 * far * (-depth / 10.0).exp()).min(1.0);
+                    let dark = 0.22 * (-((depth - 3.2) / 1.6).powi(2)).exp();
+                    for v in c.iter_mut() {
+                        let s = (lum + (*v - lum) * 1.45).max(0.0) / 255.0;
+                        let m = (0.06 + s * 0.46) * (1.0 - dark);
+                        *v = (m + (1.0 - m) * lit) * 255.0;
+                    }
+                } else {
+                    // tint: towards black
+                    for v in c.iter_mut() {
+                        *v *= 1.0 - sh.tint;
+                    }
                 }
-                if sh.shine > 0.0 {
+                if sh.shine > 0.0 && !tint {
                     // the lip: a thin highlight right on the edge, brighter facing the light
                     let lip = 1.0 - smooth(0.0, 3.0, depth.max(0.0));
                     let facing = 0.35 + 0.65 * ((nx * ldx + ny * ldy) * 0.5 + 0.5).clamp(0.0, 1.0);
