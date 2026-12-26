@@ -212,13 +212,13 @@ fn claude_test() {
 }
 
 /// Time zones offered in General › Date & Time: (zone, shown as).
-pub const ALL_ZONES: [(&str, &str); 36] = [
+pub const ALL_ZONES: [(&str, &str); 30] = [
     ("Pacific/Honolulu", "Honolulu"), ("America/Los_Angeles", "Los Angeles"), ("America/Vancouver", "Vancouver"), ("America/Denver", "Denver"),
     ("America/Chicago", "Chicago"), ("America/Mexico_City", "Mexico City"), ("America/New_York", "New York"), ("America/Toronto", "Toronto"),
     ("America/Sao_Paulo", "São Paulo"), ("UTC", "UTC"), ("Europe/London", "London"), ("Europe/Lisbon", "Lisbon"), ("Europe/Paris", "Paris"),
-    ("Europe/Berlin", "Berlin"), ("Africa/Johannesburg", "Johannesburg"), ("Africa/Cairo", "Cairo"), ("Europe/Istanbul", "Istanbul"),
-    ("Africa/Nairobi", "Nairobi"), ("Europe/Moscow", "Moscow"), ("Asia/Dubai", "Dubai"), ("Asia/Karachi", "Karachi"), ("Asia/Kolkata", "India"),
-    ("Asia/Dhaka", "Dhaka"), ("Asia/Bangkok", "Bangkok"), ("Asia/Jakarta", "Jakarta"), ("Asia/Singapore", "Singapore"), ("Asia/Shanghai", "China"),
+    ("Europe/Berlin", "Berlin"), ("Africa/Johannesburg", "Johannesburg"), 
+    ("Africa/Nairobi", "Nairobi"), ("Europe/Moscow", "Moscow"), ("Asia/Kolkata", "India"),
+    ("Asia/Bangkok", "Bangkok"), ("Asia/Singapore", "Singapore"), ("Asia/Shanghai", "China"),
     ("Australia/Perth", "Perth"), ("Asia/Tokyo", "Tokyo"), ("Asia/Seoul", "Seoul"), ("Australia/Darwin", "Darwin"), ("Australia/Adelaide", "Adelaide"),
     ("Australia/Brisbane", "Brisbane"), ("Australia/Sydney", "Sydney · Melbourne"), ("Australia/Hobart", "Hobart"), ("Pacific/Auckland", "Auckland"),
 ];
