@@ -22,6 +22,7 @@ pub struct Ent {
     pub state: String,
     pub unit: String,
     pub class: String, // device class: temperature, humidity, door…
+    pub extra: String, // weather: the temperature; sun: the next change
 }
 
 #[derive(Clone, Default)]
@@ -91,16 +92,25 @@ fn states(url: &str, token: &str) -> Result<HashMap<String, Ent>, String> {
         let id = s["entity_id"].as_str().unwrap_or("").to_string();
         let domain = id.split('.').next().unwrap_or("").to_string();
         let a = &s["attributes"];
-        let name = a["friendly_name"].as_str().map(str::to_string).unwrap_or_else(|| id.clone());
+        // AirPlay names reach Home Assistant with ^ for the apostrophe
+        let name = a["friendly_name"].as_str().map(|n| n.replace('^', "’")).unwrap_or_else(|| id.clone());
         out.insert(
             id.clone(),
             Ent {
                 id,
                 name,
-                domain,
+                domain: domain.clone(),
                 state: s["state"].as_str().unwrap_or("").to_string(),
                 unit: a["unit_of_measurement"].as_str().unwrap_or("").to_string(),
                 class: a["device_class"].as_str().unwrap_or("").to_string(),
+                extra: match domain.as_str() {
+                    "weather" => a["temperature"].as_f64().map(|t| format!("{}{}", t.round(), a["temperature_unit"].as_str().unwrap_or("°"))).unwrap_or_default(),
+                    "sun" => {
+                        let k = if s["state"].as_str() == Some("above_horizon") { "next_setting" } else { "next_rising" };
+                        a[k].as_str().map(local_hm).unwrap_or_default()
+                    }
+                    _ => String::new(),
+                },
             },
         );
     }
@@ -119,6 +129,39 @@ fn areas(url: &str, token: &str) -> Result<Vec<(String, Vec<String>)>, String> {
         .collect())
 }
 
+/// "2026-12-26T08:44:00+00:00" as local hours and minutes ("6:44 pm").
+fn local_hm(iso: &str) -> String {
+    let Some((d, t)) = iso.split_once('T') else { return String::new() };
+    let n = |s: &str| s.parse::<i64>().unwrap_or(0);
+    let dp: Vec<i64> = d.split('-').map(n).collect();
+    let tp: Vec<i64> = t.get(..8).unwrap_or("").split(':').map(n).collect();
+    if dp.len() < 3 || tp.len() < 2 {
+        return String::new();
+    }
+    // days since 1970 (civil calendar), then the time in this Brick's zone
+    let (y, m, day) = (if dp[1] <= 2 { dp[0] - 1 } else { dp[0] }, dp[1], dp[2]);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    let mut off = tp[0] * 3600 + tp[1] * 60;
+    if let Some(z) = t.get(8..).filter(|z| z.len() >= 6) {
+        let sign = if z.starts_with('-') { -1 } else { 1 };
+        off -= sign * (n(&z[1..3]) * 3600 + n(&z[4..6]) * 60);
+    }
+    let unix = days * 86400 + off;
+    let tt = unix as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&tt, &mut tm) };
+    let h = tm.tm_hour % 12;
+    format!("{}:{:02} {}", if h == 0 { 12 } else { h }, tm.tm_min, if tm.tm_hour < 12 { "am" } else { "pm" })
+}
+
+/// What the Home overview shows even with no accessories: weather, who is home, the sun.
+fn overview(e: &Ent) -> bool {
+    matches!(e.domain.as_str(), "weather" | "person" | "sun")
+}
+
 /// Things you can press.
 fn controllable(e: &Ent) -> bool {
     matches!(e.domain.as_str(), "light" | "switch" | "fan" | "cover" | "input_boolean" | "lock" | "media_player" | "scene" | "script" | "climate")
@@ -132,6 +175,12 @@ fn reading(e: &Ent) -> bool {
 fn build(areas: Vec<(String, Vec<String>)>, ents: &HashMap<String, Ent>) -> Vec<Room> {
     let mut placed = std::collections::HashSet::new();
     let mut rooms: Vec<Room> = vec![];
+    // first, like the Home app's summary: weather, people, the sun, and any temperature readings
+    let mut home: Vec<String> = ents.values().filter(|e| overview(e) || (e.domain == "sensor" && e.class == "temperature")).map(|e| e.id.clone()).collect();
+    home.sort_by_key(|id| (["weather", "person", "sun", "sensor"].iter().position(|d| *d == ents[id].domain).unwrap_or(9), ents[id].name.to_lowercase()));
+    if !home.is_empty() {
+        rooms.push(Room { name: "Home".into(), ents: home });
+    }
     for (name, list) in areas {
         let mut keep: Vec<String> = list.into_iter().filter(|id| ents.get(id).is_some_and(|e| (controllable(e) && !matches!(e.domain.as_str(), "scene" | "script")) || reading(e))).collect();
         if keep.is_empty() {
@@ -196,6 +245,9 @@ fn look(e: &Ent) -> (&'static str, String) {
         "scene" | "script" => "sparkle",
         "climate" => "sun",
         "binary_sensor" => "dot",
+        "weather" => "sun",
+        "person" => "house",
+        "sun" => if e.state == "above_horizon" { "sun" } else { "moon" },
         _ if e.class == "humidity" => "dot",
         _ => "info",
     };
@@ -209,6 +261,13 @@ fn look(e: &Ent) -> (&'static str, String) {
         "media_player" => capital(&e.state),
         "scene" | "script" => "Run".into(),
         "climate" => capital(&e.state),
+        "weather" => if e.extra.is_empty() { capital(&e.state) } else { format!("{} · {}", capital(&e.state), e.extra) },
+        "person" => match e.state.as_str() {
+            "home" => "Home".into(),
+            "not_home" => "Away".into(),
+            z => capital(z),
+        },
+        "sun" => if e.state == "above_horizon" { format!("Sets {}", e.extra) } else { format!("Rises {}", e.extra) },
         "binary_sensor" => match e.class.as_str() {
             "door" | "window" => st("Open", "Closed"),
             _ => st("Detected", "Clear"),
@@ -287,7 +346,10 @@ impl HomeApp {
                     self.error = None;
                 }
                 Msg::States(Err(e)) => self.error = Some(e),
-                Msg::Done(Err(e)) => self.note = Some((e, Instant::now())),
+                Msg::Done(Err(e)) => {
+                    self.note = Some((e, Instant::now()));
+                    self.refetch = Some(Instant::now()); // undo the guess: ask for the real state
+                }
                 Msg::Done(Ok(())) => self.refetch = Some(Instant::now() + Duration::from_millis(700)),
             }
         }
@@ -342,7 +404,11 @@ impl HomeApp {
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let r = agent().post(&format!("{url}/api/services/{domain}/{service}")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "entity_id": e.id })).map(|_| ()).map_err(why);
+            let r = agent().post(&format!("{url}/api/services/{domain}/{service}")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "entity_id": e.id })).map(|_| ()).map_err(|err| match err {
+                // e.g. a TV that sleeps off the network can be turned off but not on
+                ureq::Error::Status(400, _) => format!("{} can't be {} from here", e.name, if is_on(&e) { "switched off" } else { "turned on" }),
+                other => why(other),
+            });
             let _ = tx.send(Msg::Done(r));
         });
     }
@@ -388,7 +454,10 @@ impl HomeApp {
             (_, Some(_)) if self.rooms.is_empty() => String::new(), // said in the middle already
             (_, Some(e)) => e.clone(),
             _ if self.loading => "Loading…".into(),
-            _ => format!("{} rooms · {on} on", self.rooms.iter().filter(|r| r.name != "Scenes").count()),
+            _ => {
+                let n = self.rooms.iter().filter(|r| !matches!(r.name.as_str(), "Scenes" | "Home")).count();
+                if n == 0 { "No accessories yet".into() } else { format!("{n} room{} · {on} on", if n == 1 { "" } else { "s" }) }
+            }
         };
         let sub = g.fit(F::Med, 24.0, &sub, right - x0 - tw - 30.0);
         g.text(F::Med, 24.0, &sub, x0 + tw + 24.0, 136.0, if self.error.is_some() && self.note.is_none() { 0xffff6961 } else { 0xa6ffffff }, Align::Left);
