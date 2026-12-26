@@ -1917,12 +1917,12 @@ impl NpUi {
             let text = match k {
                 0 if starred => "Remove from Favourites".to_string(),
                 0 => "Add to Favourites".to_string(),
-                4 => format!("Repeat: {}", ["Off", "All", "This song"][st.repeat as usize % 3]),
+                5 => format!("Repeat: {}", ["Off", "All", "This song"][st.repeat as usize % 3]),
                 _ => label.to_string(),
             };
             g.text(F::Semi, 24.0, &text, x + 36.0, ry + 38.0, 0xffffffff, Align::Left);
-            let gl = ["heart", "now", "playlist", "shuffle", "", "palette"][k];
-            if k == 4 {
+            let gl = ["heart", "album", "now", "playlist", "shuffle", "", "palette"].get(k).copied().unwrap_or("");
+            if k == 5 {
                 repeat(g, x + w - 48.0, ry + 29.0, 28.0, 0xccffffff);
             } else if k == 0 {
                 g.heart(x + w - 48.0, ry + 29.0, 24.0, if starred { np.accent } else { 0xccffffff });

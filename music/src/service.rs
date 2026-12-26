@@ -209,6 +209,7 @@ pub fn run(srv: Server) {
                     let songs: Vec<Song> = req["songs"].as_array().map(|a| a.iter().map(Song::from_json).collect()).unwrap_or_default();
                     let i = req["index"].as_u64().unwrap_or(0) as usize;
                     if !songs.is_empty() {
+                        player.sh.endless.store(false, std::sync::atomic::Ordering::Relaxed);
                         player.send(Cmd::Play(songs, i.min(usize::MAX)));
                     }
                 }
@@ -216,8 +217,9 @@ pub fn run(srv: Server) {
                     // a mix of the whole library (headphone Play with nothing open); fetched on
                     // a thread, the server can be slow
                     let (srv, ptx) = (srv.clone(), player.sender());
+                    player.sh.endless.store(true, std::sync::atomic::Ordering::Relaxed);
                     std::thread::spawn(move || {
-                        let songs: Vec<Song> = srv.random(50).unwrap_or_default().into_iter().filter_map(|e| if let crate::api::Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
+                        let songs: Vec<Song> = srv.random(100).unwrap_or_default().into_iter().filter_map(|e| if let crate::api::Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
                         if !songs.is_empty() {
                             let _ = ptx.send(Cmd::Play(songs, 0));
                         }

@@ -30,6 +30,8 @@ pub struct Shared {
     pub vu: AtomicU64,     // recent peak level, for a little meter
     pub repeat: std::sync::atomic::AtomicU8, // 0 off, 1 all, 2 one
     pub voice: Mutex<VecDeque<i16>>, // an announcement (Home mode) spoken over the music, which dips
+    /// Shuffle All: the queue never ends (more of the library is added near its end)
+    pub endless: AtomicBool,
 }
 
 /// A spoken announcement: a WAV file (16-bit PCM, as Piper writes it) as stereo samples at
@@ -92,6 +94,7 @@ impl Player {
             status: Mutex::new(Status::default()),
             vu: AtomicU64::new(0),
             repeat: std::sync::atomic::AtomicU8::new(0),
+            endless: AtomicBool::new(false),
             voice: Mutex::new(VecDeque::new()),
         });
         let (tx, rx) = channel();
@@ -301,6 +304,10 @@ fn run(srv: Server, sh: Arc<Shared>, rx: Receiver<Cmd>) {
             if idx >= len {
                 break;
             }
+            // Shuffle All: two songs before the end, another 100 from the library
+            if sh.endless.load(Relaxed) && idx + 2 >= len {
+                more_shuffle(&srv, &sh);
+            }
             match play_one(&srv, &sh, &rx, idx) {
                 Flow::Ended => {
                     if sh.repeat.load(Relaxed) != 2 {
@@ -320,6 +327,26 @@ fn run(srv: Server, sh: Arc<Shared>, rx: Receiver<Cmd>) {
             sh.paused.store(true, Relaxed);
         }
     }
+}
+
+/// Adds up to 100 random songs not already in the queue (on a thread: the server can be slow).
+fn more_shuffle(srv: &Server, sh: &Arc<Shared>) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Relaxed) {
+        return;
+    }
+    let (srv, sh) = (srv.clone(), sh.clone());
+    std::thread::spawn(move || {
+        let more: Vec<Song> = srv.random(100).unwrap_or_default().into_iter().filter_map(|e| if let crate::api::Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
+        if sh.endless.load(Relaxed) {
+            let mut st = sh.status.lock().unwrap();
+            let have: std::collections::HashSet<String> = st.queue.iter().map(|s| s.id.clone()).collect();
+            let n0 = st.queue.len();
+            st.queue.extend(more.into_iter().filter(|s| !have.contains(&s.id)));
+            saranpod_ui::log(&format!("shuffle all: {} more songs", st.queue.len() - n0));
+        }
+        BUSY.store(false, Relaxed);
+    });
 }
 
 fn play_one(srv: &Server, sh: &Arc<Shared>, rx: &Receiver<Cmd>, idx: usize) -> Flow {

@@ -205,10 +205,9 @@ impl App {
                 "downloaded" => self.open(t.into(), String::new(), Load::Downloaded, true),
                 "shuffle" => {
                     self.toast("Shuffling your library…");
-                    let (srv, tx) = (self.srv.clone(), self.tx.clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Msg::PlayNow(srv.random(100)));
-                    });
+                    // the player shuffles the whole library, and keeps adding more as it plays
+                    ipc::send("shuffle");
+                    self.now = true;
                 }
                 _ => {}
             },
