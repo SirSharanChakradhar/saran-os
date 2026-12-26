@@ -403,7 +403,12 @@ impl Apps {
         if crate::stock::is_stock(k) {
             self.stock.draw(g, k, sys);
             let (l, r) = self.stock.hints(k);
-            wd::rail_hints(g, &l, &r);
+            // wide screens (Calendar) take their buttons as a dock along the bottom
+            if crate::stock::horizontal(k) {
+                wd::rail_hints_h(g, &l, &r);
+            } else {
+                wd::rail_hints(g, &l, &r);
+            }
             return;
         }
         g.frost_behind();

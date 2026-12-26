@@ -663,7 +663,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 wd::RailItem { glyph: "heart", key: "Y", name: if sg.starred { "Loved" } else { "Love" }, tint: false },
                 wd::RailItem { glyph: "playlist", key: "X", name: "More", tint: false },
             ];
-            wd::side_rail(g, &items, None);
+            wd::side_rail_fixed(g, &items, None);
         }
         // ---- Queue: Up Next down the left, the cover and the controls on the right (iPhone Duo)
         16 => {
@@ -736,7 +736,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 wd::RailItem { glyph: "heart", key: "Y", name: if sg.starred { "Loved" } else { "Love" }, tint: false },
                 wd::RailItem { glyph: "playlist", key: "X", name: "More", tint: false },
             ];
-            wd::side_rail(g, &items, None);
+            wd::side_rail_fixed(g, &items, None);
         }
         // ---- Noir: one black card with a thin rim light; artwork left, details right,
         //      hairlines and plain white controls (like the desktop's music widget)

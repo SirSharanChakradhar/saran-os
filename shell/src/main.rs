@@ -3852,6 +3852,9 @@ fn main() {
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
                     app.last_input = Instant::now();
+                    if state != Centered {
+                        saranpod_ui::widgets::rail_moved();
+                    }
                     let dy = match state {
                         Up => -1,
                         Down => 1,
@@ -4204,7 +4207,7 @@ fn main() {
             saranpod_ui::sys::boost_tick();
         }
         let hud = DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) && last_draw.elapsed() > Duration::from_secs(1);
-        let full = dirty || animating || toast_live || marquee || island_live || hud || last_draw.elapsed() > Duration::from_millis(period);
+        let full = dirty || animating || toast_live || marquee || island_live || hud || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
         if !full && cover_moving && screen_on && !app.standby {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {

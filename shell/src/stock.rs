@@ -26,6 +26,11 @@ pub const STOCK: [(&str, &str, &str); 14] = [
     ("gallery", "Gallery", "photos"),
 ];
 
+/// Apps whose buttons sit in a dock along the bottom, so their content can use the full width.
+pub fn horizontal(key: &str) -> bool {
+    key == "calapp"
+}
+
 pub fn is_stock(key: &str) -> bool {
     STOCK.iter().any(|s| s.0 == key)
 }
@@ -293,6 +298,10 @@ impl Stock {
             "clockapp" => self.clock_hat(dx, dy),
             "notes" => self.notes_hat(dx, dy),
             "calapp" => {
+                // 0 means today: start from today, not 1 January 1970
+                if self.cal.day == 0 {
+                    self.cal.day = Self::today().max(1) as u64;
+                }
                 let c = &mut self.cal;
                 c.day = c.day.saturating_add_signed((dx + dy * 7) as i64);
                 c.pick = true;
@@ -1938,7 +1947,8 @@ impl Stock {
     }
 
     fn draw_calendar(&mut self, g: &mut Gfx) {
-        let (w, h) = (APP_W, H as f32);
+        // the full width: Calendar's buttons are a dock along the bottom
+        let (w, h) = (W as f32, H as f32);
         app_bg(g);
         let sel = self.cal_day();
         let today = Self::today();
@@ -1956,7 +1966,7 @@ impl Stock {
         g.text(F::Bold, 44.0, MONTHS[(m - 1) as usize], 40.0, 130.0, 0xffffffff, Align::Left);
         let mw = g.fonts.width(F::Bold, 44.0, MONTHS[(m - 1) as usize]);
         g.text(F::Bold, 44.0, &y.to_string(), 52.0 + mw, 130.0, RED, Align::Left);
-        let (gx, gy, cw, ch) = (32.0, 186.0, 88.0, 78.0);
+        let (gx, gy, cw, ch) = (32.0, 186.0, 92.0, 78.0);
         for (i, dn) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
             g.text(F::Semi, 17.0, dn, gx + cw * (i as f32 + 0.5), gy - 14.0, GREY_TXT, Align::Center);
         }
@@ -1986,8 +1996,9 @@ impl Stock {
             }
         }
         // the day panel on the right
-        let (px, pw) = (668.0, w - 668.0 - 32.0);
-        g.pill(px, 96.0, pw, h - 96.0 - 70.0, 26.0, 0xff1c1c1e);
+        let (px, pw) = (700.0, w - 700.0 - 32.0);
+        let card_end = h - 128.0; // clear of the dock
+        g.pill(px, 96.0, pw, card_end - 96.0, 26.0, 0xff1c1c1e);
         let (yy, mm, dd) = civil(sel);
         let wd = ((sel + 4).rem_euclid(7)) as usize;
         let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
@@ -2017,8 +2028,8 @@ impl Stock {
             _ => "",
         };
         if !note.is_empty() {
-            g.pill(px + 24.0, h - 140.0, pw - 48.0, 44.0, 22.0, 0x26ffa53d);
-            g.text(F::Semi, 19.0, note, px + pw / 2.0, h - 111.0, 0xffffa53d, Align::Center);
+            g.pill(px + 24.0, card_end - 68.0, pw - 48.0, 44.0, 22.0, 0x26ffa53d);
+            g.text(F::Semi, 19.0, note, px + pw / 2.0, card_end - 39.0, 0xffffa53d, Align::Center);
         }
     }
 

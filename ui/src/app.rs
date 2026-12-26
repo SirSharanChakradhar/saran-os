@@ -166,6 +166,7 @@ impl Ui {
         if out.is_empty() {
             let w = match self.held {
                 Some(_) => wait.min(Duration::from_millis(40)),
+                None if wd::rail_busy() => wait.min(Duration::from_millis(30)), // the rail is folding
                 None => wait,
             };
             if let Some(e) = self.pump.wait_event_timeout(w.as_millis().max(1) as u32) {
@@ -177,6 +178,9 @@ impl Ui {
             match e {
                 Event::JoyButtonDown { button_idx, .. } => out.extend(K::from_button(button_idx)),
                 Event::JoyHatMotion { state, .. } => {
+                    if state != HatState::Centered {
+                        wd::rail_moved();
+                    }
                     let k = match state {
                         HatState::Up => Some(K::Up),
                         HatState::Down => Some(K::Down),

@@ -1048,6 +1048,9 @@ fn main() {
                 Event::JoyButtonUp { button_idx: B_Y, .. } if app.y_down.take().is_some() => app.love(),
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
+                    if state != Centered {
+                        saranpod_ui::widgets::rail_moved();
+                    }
                     let dy = match state {
                         Up => -1,
                         Down => 1,
@@ -1210,7 +1213,7 @@ fn main() {
         }
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
-        let full = dirty || animating || toast_live || marquee || last_draw.elapsed() > Duration::from_millis(period);
+        let full = dirty || animating || toast_live || marquee || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
         if !full && saranpod_ui::motion::due() {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {

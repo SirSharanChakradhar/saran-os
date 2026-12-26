@@ -399,12 +399,59 @@ pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
     side_rail_np(g, items, focus, None)
 }
 
+// ---- every app's rail folds into its Home button while the d-pad moves, and comes back
+// out 2.5 s after it stops (design: the content is what you are looking at while browsing)
+
+static RAIL_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RAIL_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RAIL_FOLD: std::sync::Mutex<(f32, u64)> = std::sync::Mutex::new((0.0, 0));
+const RAIL_BACK_MS: u64 = 2500;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// The d-pad moved: the rail folds away.
+pub fn rail_moved() {
+    RAIL_MOVED.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A folding rail is on screen and still moving (or about to come back): keep drawing.
+pub fn rail_busy() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let now = now_ms();
+    if now.saturating_sub(RAIL_SEEN.load(Relaxed)) > 600 {
+        return false;
+    }
+    let f = RAIL_FOLD.lock().map(|f| f.0).unwrap_or(0.0);
+    now.saturating_sub(RAIL_MOVED.load(Relaxed)) < RAIL_BACK_MS + 100 || f > 0.001
+}
+
+/// How far folded the rail is now (0 open, 1 folded), stepped toward where it is going.
+fn rail_fold_now() -> f32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let now = now_ms();
+    RAIL_SEEN.store(now, Relaxed);
+    let to = if now.saturating_sub(RAIL_MOVED.load(Relaxed)) < RAIL_BACK_MS { 1.0 } else { 0.0 };
+    let mut st = RAIL_FOLD.lock().unwrap();
+    let dt = if st.1 == 0 { 0.0 } else { (now.saturating_sub(st.1) as f32 / 1000.0).min(0.1) };
+    st.1 = now;
+    let step = dt / 0.3;
+    st.0 = if st.0 < to { (st.0 + step).min(to) } else { (st.0 - step).max(to) };
+    st.0
+}
+
+/// A rail that never folds (Now Playing's controls are what you move between).
+pub fn side_rail_fixed(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
+    rail_plain(g, items, focus, None)
+}
+
 /// The side rail folding away into its Home button: `fold` 0 is open, 1 is folded (only Home
 /// shows, in the bottom corner). The buttons slide down into Home, shrinking and fading.
 pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
     let f = fold.clamp(0.0, 1.0);
     if f <= 0.001 {
-        return side_rail(g, items, None);
+        return rail_plain(g, items, None, None);
     }
     let e = f * f * (3.0 - 2.0 * f); // ease in-out
     let lerp = |a: f32, b: f32| a + (b - a) * e;
@@ -446,6 +493,17 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
 pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
+    // a rail you are moving on stays; otherwise it folds while the d-pad moves
+    if focus.is_none() {
+        let f = rail_fold_now();
+        if f > 0.001 {
+            return side_rail_fold(g, items, f);
+        }
+    }
+    rail_plain(g, items, focus, np)
+}
+
+fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
     let (step, item) = (92.0f32, 80.0f32);
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
@@ -536,6 +594,63 @@ pub fn app_wallpaper() -> Option<Pixmap> {
 /// A screen's button hints as the side rail: B, A, X, Y in that order (design guide §3), a glyph
 /// for each from its label; other buttons (START, L1/R1, SELECT) stay as small hints below.
 pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
+    rail_hints_as(g, left, right, false)
+}
+
+/// The same buttons as a horizontal dock along the bottom (for wide screens like Calendar).
+pub fn rail_hints_h(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
+    rail_hints_as(g, left, right, true)
+}
+
+/// A horizontal dock: the buttons in a glass capsule at the bottom right, Home at its end.
+/// Like the side rail, it folds (to the right, into Home) while the d-pad moves.
+pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
+    let f = rail_fold_now();
+    let e = f * f * (3.0 - 2.0 * f);
+    let (item, step, home) = (66.0f32, 80.0f32, 80.0f32);
+    let cy = H as f32 - 22.0 - home / 2.0;
+    let hx = W as f32 - 24.0 - home / 2.0; // Home's centre
+    let capw = items.len() as f32 * step + 12.0;
+    let cap_x1 = hx - home / 2.0 - 14.0;
+    let cap_x0 = cap_x1 - capw;
+    let lerp = |a: f32, b: f32| a + (b - a) * e;
+    let vis = (1.0 - e * 1.4).max(0.0);
+    let fade = |c: u32| ((((c >> 24) as f32) * vis) as u32) << 24 | (c & 0xffffff);
+    if vis > 0.0 && !items.is_empty() {
+        let x0 = lerp(cap_x0, hx - home / 2.0);
+        g.glass(x0, cy - (item + 14.0) / 2.0, lerp(capw, home), item + 14.0, (item + 14.0) / 2.0);
+        let mut x = cap_x0 + 6.0 + step / 2.0;
+        for t in items {
+            let xx = lerp(x, hx);
+            let s = 1.0 - e * 0.8;
+            g.circle(xx, cy, item / 2.0 * s, fade(if t.tint { 0xff0a84ff } else { 0x1affffff }));
+            let c = fade(0xffffffff);
+            match t.glyph {
+                "play" => play_tri(g, xx + 2.0, cy, 24.0 * s, c),
+                "back" => g.arrow(xx - 3.0, cy, 26.0 * s, c, "left"),
+                "pause" => g.pause(xx, cy, 26.0 * s, c),
+                gl if gl.starts_with("txt:") => {
+                    let t = &gl[4..];
+                    let n = t.chars().count();
+                    let size = (if n <= 1 { 34.0 } else if n <= 3 { 21.0 } else { 16.0 }) * s;
+                    g.text(F::Bold, size, t, xx, cy + size * 0.36, c, Align::Center);
+                }
+                gl => g.glyph(gl, xx, cy, 32.0 * s, c),
+            }
+            if !t.key.is_empty() && e < 0.05 {
+                let (kx, ky) = (xx + 23.0, cy + 23.0);
+                g.circle(kx, ky, 13.0, 0xf2141416);
+                g.ring(kx, ky, 13.0, 1.5, 0x80ffffff);
+                g.text(F::Bold, 16.0, t.key, kx, ky + 5.5, 0xffffffff, Align::Center);
+            }
+            x += step;
+        }
+    }
+    g.glass(hx - home / 2.0, cy - home / 2.0, home, home, home / 2.0);
+    g.glyph("house", hx, cy, 36.0, 0xffffffff);
+}
+
+fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], horizontal: bool) {
     let all: Vec<(&str, &str)> = left.iter().chain(right.iter()).copied().collect();
     let glyph = |k: &str, l: &str| -> String {
         let lo = l.to_lowercase();
@@ -578,7 +693,9 @@ pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
     for (gl, k, l) in &names {
         items.push(RailItem { glyph: gl.as_str(), key: k, name: l, tint: *k == "A" });
     }
-    if !items.is_empty() {
+    if horizontal {
+        bottom_dock(g, &items);
+    } else if !items.is_empty() {
         side_rail(g, &items, None);
     }
     let rest: Vec<(&str, &str)> = all.iter().filter(|h| !["B", "A", "X", "Y", "MENU"].contains(&h.0)).copied().collect();
