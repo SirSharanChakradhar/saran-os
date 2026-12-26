@@ -21,7 +21,7 @@ fn green() -> u32 {
 
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 18] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp", "fitapp", "notifs", "homeapp"];
+pub const APPS: [&str; 19] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp", "fitapp", "notifs", "homeapp", "gallery"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)

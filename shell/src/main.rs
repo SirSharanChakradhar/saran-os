@@ -13,6 +13,7 @@ pub use saranpod_ui::panchang;
 mod stock;
 mod store;
 mod homeapp;
+mod gallery;
 mod tasks;
 mod wallpick;
 
@@ -1081,9 +1082,10 @@ impl App {
         self.toast = Some((s.into(), Instant::now()));
     }
 
-    fn launch(&mut self, cmd: String) {
-        // pause music so the app/game gets the sound device
-        if self.music.playing {
+    /// Runs an app or game in place of Home. `sound`: it plays sound of its own (a game, a
+    /// music or video app), so Saran's music pauses for it; quiet apps leave the music on.
+    fn launch(&mut self, cmd: String, sound: bool) {
+        if sound && self.music.playing {
             ipc::send("pause");
         }
         let _ = std::fs::write("/tmp/next", cmd);
@@ -1115,7 +1117,8 @@ impl App {
         };
         let pn = pak_name(launch_sh);
         self.opening = Some(("app", pn.clone(), display_name_of(&pn)));
-        self.launch(format!("{stop}{prep}{run}{sh}{after}"));
+        let games = CATS[0].1.contains(&display_name_of(&pn).as_str());
+        self.launch(format!("{stop}{prep}{run}{sh}{after}"), media || games);
     }
 
     fn launch_rom(&mut self, r: &Rom) {
@@ -1125,7 +1128,7 @@ impl App {
                 self.opening = Some(("", String::new(), r.name.clone()));
                 // through saranpod-paks: it gives the emulator the card's folders (cores, saves, BIOS)
                 let run = if std::path::Path::new(PAKS).exists() { format!("{PAKS} run ") } else { String::new() };
-                self.launch(format!("{run}'{emu}' '{}'", r.path.replace('\'', "'\\''")));
+                self.launch(format!("{run}'{emu}' '{}'", r.path.replace('\'', "'\\''")), true);
             }
             None => self.toast(&format!("No emulator for {}", r.system)),
         }
@@ -1462,6 +1465,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "fitapp" => (0xff30d158, "bolt"),
         "notifs" => (0xffff3b30, "info"),
         "homeapp" => (0xff18bcf2, "house"),
+        "gallery" => (0xffff6b5e, "photo"),
         _ => return false,
     };
     let r = s * 0.225;
