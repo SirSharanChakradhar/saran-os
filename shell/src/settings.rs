@@ -225,7 +225,7 @@ fn claude_test() {
 }
 
 /// Time zones offered in General › Date & Time: (zone, shown as).
-pub const ALL_ZONES: [(&str, &str); 30] = [
+pub const ALL_ZONES: [(&str, &str); 47] = [
     ("Pacific/Honolulu", "Honolulu"), ("America/Los_Angeles", "Los Angeles"), ("America/Vancouver", "Vancouver"), ("America/Denver", "Denver"),
     ("America/Chicago", "Chicago"), ("America/Mexico_City", "Mexico City"), ("America/New_York", "New York"), ("America/Toronto", "Toronto"),
     ("America/Sao_Paulo", "São Paulo"), ("UTC", "UTC"), ("Europe/London", "London"), ("Europe/Lisbon", "Lisbon"), ("Europe/Paris", "Paris"),
@@ -234,6 +234,8 @@ pub const ALL_ZONES: [(&str, &str); 30] = [
     ("Asia/Bangkok", "Bangkok"), ("Asia/Singapore", "Singapore"), ("Asia/Shanghai", "China"),
     ("Australia/Perth", "Perth"), ("Asia/Tokyo", "Tokyo"), ("Asia/Seoul", "Seoul"), ("Australia/Darwin", "Darwin"), ("Australia/Adelaide", "Adelaide"),
     ("Australia/Brisbane", "Brisbane"), ("Australia/Sydney", "Sydney · Melbourne"), ("Australia/Hobart", "Hobart"), ("Pacific/Auckland", "Auckland"),
+    // cities in India: India's time ("zone#city" names the city; zone_offset uses the zone)
+    ("Asia/Kolkata#New Delhi", "New Delhi"), ("Asia/Kolkata#Mumbai", "Mumbai"), ("Asia/Kolkata#Bengaluru", "Bengaluru"), ("Asia/Kolkata#Chennai", "Chennai"), ("Asia/Kolkata#Kolkata", "Kolkata"), ("Asia/Kolkata#Pune", "Pune"), ("Asia/Kolkata#Ahmedabad", "Ahmedabad"), ("Asia/Kolkata#Jaipur", "Jaipur"), ("Asia/Kolkata#Lucknow", "Lucknow"), ("Asia/Kolkata#Varanasi", "Varanasi"), ("Asia/Kolkata#Ayodhya", "Ayodhya"), ("Asia/Kolkata#Visakhapatnam", "Visakhapatnam"), ("Asia/Kolkata#Vijayawada", "Vijayawada"), ("Asia/Kolkata#Tirupati", "Tirupati"), ("Asia/Kolkata#Sriharikota", "Sriharikota"), ("Asia/Kolkata#Kochi", "Kochi"), ("Asia/Kolkata#Thiruvananthapuram", "Thiruvananthapuram"),
 ];
 
 /// The cities Saran offers: India first, then the rest west to east, without any place the
@@ -249,8 +251,8 @@ pub fn zones() -> &'static [(&'static str, &'static str)] {
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .collect();
         let shown = |z: &&(&str, &str)| !hidden.iter().any(|h| *h == z.0.to_lowercase() || *h == z.1.to_lowercase());
-        let india = ALL_ZONES.iter().filter(|z| z.0 == "Asia/Kolkata");
-        india.chain(ALL_ZONES.iter().filter(|z| z.0 != "Asia/Kolkata")).filter(shown).copied().collect()
+        let india = |z: &&(&str, &str)| z.0.split('#').next() == Some("Asia/Kolkata");
+        ALL_ZONES.iter().filter(india).chain(ALL_ZONES.iter().filter(|z| !india(z))).filter(shown).copied().collect()
     })
 }
 
@@ -267,7 +269,8 @@ pub fn zone_now() -> String {
 
 /// The list for the pop-up: the zones above, plus the current one if it isn't among them.
 fn zone_list() -> Vec<(String, &'static str)> {
-    let mut v: Vec<(String, &'static str)> = zones().iter().map(|z| (z.0.to_string(), z.1)).collect();
+    // the Brick's own time zone: real zones only (the Indian cities all share India's)
+    let mut v: Vec<(String, &'static str)> = zones().iter().filter(|z| !z.0.contains('#')).map(|z| (z.0.to_string(), z.1)).collect();
     let cur = zone_now();
     if !v.iter().any(|z| z.0 == cur) {
         let label: &'static str = Box::leak(cur.replace('_', " ").into_boxed_str());

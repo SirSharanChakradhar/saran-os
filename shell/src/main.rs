@@ -2482,6 +2482,7 @@ fn time_at(off: Option<i64>) -> (i32, i32, i32, i64) {
 /// the system's zone database once a minute per zone.
 fn zone_offset(zone: &str) -> Option<i64> {
     use std::sync::Mutex;
+    let zone = zone.split('#').next().unwrap_or(zone); // "Asia/Kolkata#Tirupati": a city in a zone
     static CACHE: Mutex<Option<(String, u64, Option<i64>)>> = Mutex::new(None);
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let mut c = CACHE.lock().unwrap();
