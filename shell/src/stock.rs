@@ -432,7 +432,7 @@ impl Stock {
             match b {
                 B_A => {
                     let mut v = Self::cities();
-                    let z = crate::settings::ZONES[p].0.to_string();
+                    let z = crate::settings::zones()[p].0.to_string();
                     if !v.contains(&z) {
                         v.push(z);
                         Self::save_cities(&v);
@@ -499,7 +499,7 @@ impl Stock {
     fn clock_hat(&mut self, dx: i32, dy: i32) {
         let c = &mut self.clock;
         if let Some(p) = c.picking.as_mut() {
-            *p = (*p as i32 + dy + dx * 6).clamp(0, crate::settings::ZONES.len() as i32 - 1) as usize;
+            *p = (*p as i32 + dy + dx * 6).clamp(0, crate::settings::zones().len() as i32 - 1) as usize;
             return;
         }
         if dx != 0 {
@@ -1073,7 +1073,7 @@ impl Stock {
         }
         if let Some(p) = c.picking {
             g.text(F::Bold, 44.0, "Choose a City", 48.0, 130.0, 0xffffffff, Align::Left);
-            let zones = crate::settings::ZONES;
+            let zones = crate::settings::zones();
             let (cols, rows) = (3usize, 8usize);
             let first = (p / (cols * rows)) * cols * rows;
             let cw = (w - 96.0) / cols as f32;
@@ -1103,7 +1103,7 @@ impl Stock {
                     let ry = top + (i - first) as f32 * rh;
                     let off = crate::zone_offset(z).unwrap_or(0);
                     let (hh, mm, _, _) = crate::time_at(Some(off));
-                    let name = crate::settings::ZONES.iter().find(|q| q.0 == z).map(|q| q.1.to_string()).unwrap_or_else(|| z.rsplit('/').next().unwrap_or(z).replace('_', " "));
+                    let name = crate::settings::ALL_ZONES.iter().find(|q| q.0 == z).map(|q| q.1.to_string()).unwrap_or_else(|| z.rsplit('/').next().unwrap_or(z).replace('_', " "));
                     if i == c.sel {
                         g.pill(24.0, ry + 4.0, w - 48.0, rh - 8.0, 22.0, 0xff1c1c1e);
                     }

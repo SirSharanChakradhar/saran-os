@@ -212,7 +212,7 @@ fn claude_test() {
 }
 
 /// Time zones offered in General › Date & Time: (zone, shown as).
-pub const ZONES: [(&str, &str); 36] = [
+pub const ALL_ZONES: [(&str, &str); 36] = [
     ("Pacific/Honolulu", "Honolulu"), ("America/Los_Angeles", "Los Angeles"), ("America/Vancouver", "Vancouver"), ("America/Denver", "Denver"),
     ("America/Chicago", "Chicago"), ("America/Mexico_City", "Mexico City"), ("America/New_York", "New York"), ("America/Toronto", "Toronto"),
     ("America/Sao_Paulo", "São Paulo"), ("UTC", "UTC"), ("Europe/London", "London"), ("Europe/Lisbon", "Lisbon"), ("Europe/Paris", "Paris"),
@@ -223,9 +223,27 @@ pub const ZONES: [(&str, &str); 36] = [
     ("Australia/Brisbane", "Brisbane"), ("Australia/Sydney", "Sydney · Melbourne"), ("Australia/Hobart", "Hobart"), ("Pacific/Auckland", "Auckland"),
 ];
 
+/// The cities Saran offers: India first, then the rest west to east, without any place the
+/// person chose to hide (one time zone or city name a line in the SD card's
+/// Saran/Data/hidden-places.txt; lines starting with # are notes).
+pub fn zones() -> &'static [(&'static str, &'static str)] {
+    static Z: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+    Z.get_or_init(|| {
+        let hidden: Vec<String> = std::fs::read_to_string("/mnt/SDCARD/Saran/Data/hidden-places.txt")
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_lowercase())
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        let shown = |z: &&(&str, &str)| !hidden.iter().any(|h| *h == z.0.to_lowercase() || *h == z.1.to_lowercase());
+        let india = ALL_ZONES.iter().filter(|z| z.0 == "Asia/Kolkata");
+        india.chain(ALL_ZONES.iter().filter(|z| z.0 != "Asia/Kolkata")).filter(shown).copied().collect()
+    })
+}
+
 /// A short city name for a clock face: "SYD", "IND", "UTC".
 pub fn zone_short(zone: &str) -> String {
-    let label = ZONES.iter().find(|z| z.0 == zone).map(|z| z.1.to_string()).unwrap_or_else(|| zone.rsplit('/').next().unwrap_or(zone).replace('_', " "));
+    let label = ALL_ZONES.iter().find(|z| z.0 == zone).map(|z| z.1.to_string()).unwrap_or_else(|| zone.rsplit('/').next().unwrap_or(zone).replace('_', " "));
     label.chars().filter(|c| c.is_alphabetic()).take(3).collect::<String>().to_uppercase()
 }
 
@@ -236,7 +254,7 @@ pub fn zone_now() -> String {
 
 /// The list for the pop-up: the zones above, plus the current one if it isn't among them.
 fn zone_list() -> Vec<(String, &'static str)> {
-    let mut v: Vec<(String, &'static str)> = ZONES.iter().map(|z| (z.0.to_string(), z.1)).collect();
+    let mut v: Vec<(String, &'static str)> = zones().iter().map(|z| (z.0.to_string(), z.1)).collect();
     let cur = zone_now();
     if !v.iter().any(|z| z.0 == cur) {
         let label: &'static str = Box::leak(cur.replace('_', " ").into_boxed_str());
@@ -555,7 +573,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("clocks", "Clock widgets", Ctl::Toggle(app.cfg.clocks)),
                     row("standby", "StandBy while charging", Ctl::Toggle(app.cfg.standby)),
                     row("standby_off", "StandBy screen off", Ctl::Popup(app.cfg.standby_off, crate::STANDBY_OFF.iter().map(|a| a.0).collect(), vec![])),
-                    row("world", "World Clock city", Ctl::Popup(ZONES.iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), ZONES.iter().map(|z| z.1).collect(), vec![])),
+                    row("world", "World Clock city", Ctl::Popup(zones().iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), zones().iter().map(|z| z.1).collect(), vec![])),
                 ],
             },
             ];
@@ -648,7 +666,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     rows: vec![
                         row("open-clockapp", "Open Clock", Ctl::Button(String::new())),
                         info("World cities", format!("{cities} · add in Clock › World")),
-                        row("world", "World Clock widget city", Ctl::Popup(ZONES.iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), ZONES.iter().map(|z| z.1).collect(), vec![])),
+                        row("world", "World Clock widget city", Ctl::Popup(zones().iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), zones().iter().map(|z| z.1).collect(), vec![])),
                         row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
                     ],
                 },
@@ -1058,7 +1076,7 @@ fn choose(app: &mut App, key: &str, i: usize) {
             }
         }
         "world" => {
-            if let Some(z) = ZONES.get(i) {
+            if let Some(z) = zones().get(i) {
                 app.cfg.world = z.0.to_string();
                 app.cfg.save();
                 app.toast(&format!("World Clock: {}", z.1));
