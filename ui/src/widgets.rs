@@ -399,6 +399,51 @@ pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
     side_rail_np(g, items, focus, None)
 }
 
+/// The side rail folding away into its Home button: `fold` 0 is open, 1 is folded (only Home
+/// shows, in the bottom corner). The buttons slide down into Home, shrinking and fading.
+pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
+    let f = fold.clamp(0.0, 1.0);
+    if f <= 0.001 {
+        return side_rail(g, items, None);
+    }
+    let e = f * f * (3.0 - 2.0 * f); // ease in-out
+    let lerp = |a: f32, b: f32| a + (b - a) * e;
+    let (step, item) = (92.0f32, 80.0f32);
+    let cx = RAIL_X + RAIL_W / 2.0;
+    let cap = items.len() as f32 * step + 16.0;
+    let foot = RAIL_W - 8.0;
+    let total = cap + 30.0 + foot;
+    let top = 76.0 + (H as f32 - 76.0 - 24.0 - total) / 2.0;
+    // Home: from under the capsule to the bottom corner, a little smaller
+    let (fy0, fy1) = (top + cap + 30.0 + foot / 2.0, H as f32 - 24.0 - 44.0);
+    let hy = lerp(fy0, fy1);
+    let hs = lerp(foot, 88.0);
+    // the capsule shrinks down into Home
+    let ch = lerp(cap, hs);
+    let cy0 = lerp(top, hy - hs / 2.0);
+    let fade = |c: u32, k: f32| ((((c >> 24) as f32) * k) as u32) << 24 | (c & 0xffffff);
+    let vis = (1.0 - e * 1.4).max(0.0);
+    if vis > 0.0 {
+        g.glass(RAIL_X + (RAIL_W - lerp(RAIL_W, hs)) / 2.0, cy0, lerp(RAIL_W, hs), ch, lerp(RAIL_W, hs) / 2.0);
+        let mut y = top + 8.0 + step / 2.0;
+        for t in items {
+            let yy = lerp(y, hy);
+            let rr = item / 2.0 * (1.0 - e * 0.8);
+            let bg = if t.tint { 0xff0a84ff } else { 0x1affffff };
+            g.circle(cx, yy, rr, fade(bg, vis));
+            let c = fade(0xffffffff, vis);
+            match t.glyph {
+                "play" => play_tri(g, cx + 2.0, yy, 28.0 * (1.0 - e * 0.8), c),
+                "back" => g.arrow(cx - 3.0, yy, 30.0 * (1.0 - e * 0.8), c, "left"),
+                gl => g.glyph(gl, cx, yy, 38.0 * (1.0 - e * 0.8), c),
+            }
+            y += step;
+        }
+    }
+    g.glass(cx - hs / 2.0, hy - hs / 2.0, hs, hs, hs / 2.0);
+    g.glyph("house", cx, hy, lerp(40.0, 34.0), 0xffffffff);
+}
+
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
 pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
     let (step, item) = (92.0f32, 80.0f32);

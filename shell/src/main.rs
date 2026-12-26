@@ -3505,6 +3505,15 @@ fn main() {
                         if !(which == TEST_PAD && answering) {
                             app.apps.button(button_idx);
                         }
+                        // Gallery: Y made a photo the wallpaper
+                        if let Some(p) = app.apps.stock.gallery.want_wallpaper.take() {
+                            app.cfg.wp = crate::wallpick::keep(&p);
+                            app.cfg.wallpaper = true;
+                            app.cfg.save();
+                            app.theme.forget();
+                            saranpod_ui::widgets::wallpaper_changed();
+                            saranpod_hw::journal::line("SaranPod", "gallery: wallpaper set");
+                        }
                         if app.apps.want_settings {
                             app.apps.want_settings = false;
                             app.set = Some(settings::SetUi::at("Apps"));
