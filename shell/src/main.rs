@@ -1516,6 +1516,25 @@ fn np_label(playing: bool, app: &str, saran: bool) -> String {
 
 /// Section timing for draw_home, while /tmp/saranpod-prof exists (see the frame log).
 static PROF_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Developer › Performance overlay: frame time, processor, temperature and battery on screen.
+pub static DEV_HUD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Developer › Deep sleep now.
+pub static DEV_SLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The overlay's text, read at most once a second.
+fn hud_text(frame_ms: f32) -> String {
+    static CACHE: std::sync::Mutex<Option<(Instant, String)>> = std::sync::Mutex::new(None);
+    let mut c = CACHE.lock().unwrap();
+    if c.as_ref().is_none_or(|(t, _)| t.elapsed() > Duration::from_secs(1)) {
+        let r = |p: &str| std::fs::read_to_string(p).unwrap_or_default().trim().to_string();
+        let mhz = r("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq").parse::<u32>().unwrap_or(0) / 1000;
+        let temp = r("/sys/class/thermal/thermal_zone0/temp").parse::<i32>().unwrap_or(0) / 1000;
+        let v = r("/sys/class/power_supply/axp2202-battery/voltage_now").parse::<f32>().unwrap_or(0.0) / 1e6;
+        let mem = r("/proc/meminfo").lines().find(|l| l.starts_with("MemAvailable")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1024;
+        *c = Some((Instant::now(), format!("{mhz} MHz · {temp}° · {v:.2} V · {mem} MB free")));
+    }
+    format!("{frame_ms:.0} ms · {}", c.as_ref().unwrap().1)
+}
 fn pmark(t: &mut (Instant, String), name: &str) {
     if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
         t.1.push_str(&format!(" {name} {:.1}", t.0.elapsed().as_secs_f32() * 1000.0));
@@ -3351,6 +3370,8 @@ fn main() {
 
     let mut events = sdl.event_pump().unwrap();
     let mut screen_on = true;
+    DEV_HUD.store(std::path::Path::new(&saranpod_ui::conf::settings("dev-hud")).exists(), std::sync::atomic::Ordering::Relaxed);
+    let mut hud_ms = 0f32;
     let mut off_since: Option<Instant> = None; // the screen went off at
     let mut woke_at: Option<Instant> = None; // back from deep sleep (the waking press is not a toggle)
     let mut held: Option<(i32, Instant, Instant)> = None;
@@ -4063,9 +4084,14 @@ fn main() {
             } else if off_since.is_none() {
                 off_since = Some(Instant::now());
             }
+            let forced = DEV_SLEEP.swap(false, std::sync::atomic::Ordering::Relaxed); // Developer › Deep sleep now
+            if forced {
+                screen_on = false;
+                app.sys.backlight(false);
+            }
             let deep = DEEP_SLEEP[app.cfg.deep_sleep].1;
-            let due = deep > 0 && off_since.is_some_and(|t| t.elapsed() > Duration::from_secs(deep));
-            let why = if due { keep_awake(&app) } else { None };
+            let due = forced || (deep > 0 && off_since.is_some_and(|t| t.elapsed() > Duration::from_secs(deep)));
+            let why = if due && !forced { keep_awake(&app) } else { None };
             if let Some(w) = why.filter(|_| off_since.is_some_and(|t| t.elapsed().as_secs() % 60 < 5)) {
                 log(&format!("deep sleep waits: {w}"));
             }
@@ -4149,7 +4175,8 @@ fn main() {
         } else {
             saranpod_ui::sys::boost_tick();
         }
-        let full = dirty || animating || toast_live || marquee || island_live || last_draw.elapsed() > Duration::from_millis(period);
+        let hud = DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) && last_draw.elapsed() > Duration::from_secs(1);
+        let full = dirty || animating || toast_live || marquee || island_live || hud || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
         if !full && cover_moving && screen_on && !app.standby {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
@@ -4268,12 +4295,19 @@ fn main() {
         }
         island.draw(&mut g);
         dynamic.draw(&mut g);
+        if DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) {
+            let t = hud_text(hud_ms);
+            let w = g.fonts.width(F::Semi, 18.0, &t) + 28.0;
+            g.pill(16.0, H as f32 - 44.0, w, 32.0, 16.0, 0xcc000000);
+            g.text(F::Semi, 18.0, &t, 30.0, H as f32 - 22.0, 0xff30d158, Align::Left);
+        }
         saranpod_ui::motion::end_frame();
         g.maybe_shot();
         let t_paint = t_draw.elapsed();
         tex.update(None, g.px.data(), (W * 4) as usize).ok();
         canvas.copy(&tex, None, None).ok();
         canvas.present();
+        hud_ms = t_draw.elapsed().as_secs_f32() * 1000.0;
         // frame timing, for tuning: touch /tmp/saranpod-prof to log it every 30 frames
         if prof_check.elapsed() > Duration::from_secs(2) {
             prof_check = Instant::now();

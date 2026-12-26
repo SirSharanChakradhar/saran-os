@@ -9,7 +9,7 @@ use saranpod_ui::widgets as wd;
 use tiny_skia::Pixmap;
 
 /// (name, glyph, icon colour) — iOS Settings colours.
-const CATS: [(&str, &str, u32); 14] = [
+const ALL_CATS: [(&str, &str, u32); 15] = [
     ("Wi-Fi", "wifi", 0xff0a84ff),
     ("Bluetooth", "bluetooth", 0xff0a84ff),
     ("Sound", "speaker", 0xffff375f),
@@ -23,8 +23,21 @@ const CATS: [(&str, &str, u32); 14] = [
     ("Sharing", "laptop", 0xff0a84ff),
     ("General", "gear", 0xff8e8e93),
     ("System", "sliders", 0xff636366),
+    ("Developer", "sliders", 0xff30b0c7),
     ("About", "info", 0xff8e8e93),
 ];
+
+/// Developer mode: turned on by pressing Saran's version in About seven times, like Android
+/// and iOS hide their developer options.
+pub fn developer() -> bool {
+    std::path::Path::new(&conf::settings("developer")).exists()
+}
+
+/// The sections shown: Developer only once Developer mode is on.
+fn cats() -> Vec<(&'static str, &'static str, u32)> {
+    let dev = developer();
+    ALL_CATS.iter().filter(|c| dev || c.0 != "Developer").copied().collect()
+}
 
 // ---------------------------------------------------------------- text settings in config files
 
@@ -316,9 +329,9 @@ struct Group {
 }
 
 impl SetUi {
-    /// Settings opened on one section (by its name in CATS), with the focus in it.
+    /// Settings opened on one section (by its name in ALL_CATS), with the focus in it.
     pub fn at(name: &str) -> SetUi {
-        SetUi { cat: CATS.iter().position(|c| c.0 == name).unwrap_or(0), right: true, ..Default::default() }
+        SetUi { cat: cats().iter().position(|c| c.0 == name).unwrap_or(0), right: true, ..Default::default() }
     }
 }
 
@@ -374,7 +387,7 @@ fn info(label: &str, v: impl Into<String>) -> SRow {
 fn page(app: &App, cat: usize) -> Vec<Group> {
     let st = saranpod_hw::load();
     let (out_kind, out_name) = app.sys.audio_out();
-    match CATS[cat].0 {
+    match cats().get(cat).map(|c| c.0).unwrap_or("About") {
         "System" => {
             use crate::tasks::Kind;
             let confirm = app.set.as_ref().and_then(|u| u.confirm.clone()).filter(|(_, t)| t.elapsed().as_secs() < 3).map(|(k, _)| k);
@@ -717,6 +730,49 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 Group { title: "", rows: vec![info("Keys", "Kept on this Brick only")] },
             ]
         }
+        "Developer" => {
+            let confirm = app.set.as_ref().and_then(|u| u.confirm.clone()).filter(|(_, t)| t.elapsed().as_secs() < 3).map(|(k, _)| k);
+            let twice = |k: &str, label: &str| Ctl::Button(if confirm.as_deref() == Some(k) { "Press A again".into() } else { label.into() });
+            let mhz = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq").parse::<u32>().map(|k| format!("{} MHz", k / 1000)).unwrap_or_default();
+            let temp = read_trim("/sys/class/thermal/thermal_zone0/temp").parse::<i32>().map(|t| format!("{} °C", t / 1000)).unwrap_or_default();
+            let gov = read_trim("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor");
+            let cpu_now = match gov.as_str() {
+                "performance" => 1,
+                "conservative" => 2,
+                _ => 0,
+            };
+            let journal = saranpod_hw::journal::today();
+            let (days, bytes) = std::fs::read_dir(saranpod_hw::journal::DIR).map(|d| d.flatten().fold((0, 0), |(n, sz), e| (n + 1, sz + e.metadata().map(|m| m.len()).unwrap_or(0)))).unwrap_or((0, 0));
+            let ip = if app.stats.ip.is_empty() { "not on Wi-Fi".to_string() } else { format!("ssh root@{}", app.stats.ip) };
+            vec![
+                Group {
+                    title: "See what's happening",
+                    rows: vec![
+                        row("dev-hud", "Performance overlay", Ctl::Toggle(crate::DEV_HUD.load(std::sync::atomic::Ordering::Relaxed))),
+                        row("dev-prof", "Frame times in the Home log", Ctl::Toggle(std::path::Path::new("/tmp/saranpod-prof").exists())),
+                        row(log_key(&journal), "Today's journal", Ctl::Button("Open".into())),
+                        info("Journal kept", format!("{days} days · {} KB", bytes / 1024)),
+                    ],
+                },
+                Group {
+                    title: "Processor",
+                    rows: vec![row("dev-cpu", "Speed", Ctl::Popup(cpu_now, vec!["Automatic", "Fastest", "Battery saver"], vec![])), info("Now", format!("{mhz} · {temp}"))],
+                },
+                Group {
+                    title: "Power and restarts",
+                    rows: vec![
+                        row("dev-sleep", "Deep sleep now", Ctl::Button("Sleep".into())),
+                        row("dev-home", "Restart Home screen", Ctl::Button("Restart".into())),
+                        row("dev-services", "Restart background services", Ctl::Button("Restart".into())),
+                        row("dev-reboot", "Restart the Brick", twice("dev-reboot", "Restart")),
+                        row("dev-stock", "Open TrimUI's own menu", twice("dev-stock", "Open")),
+                    ],
+                },
+                Group { title: "Connect from a computer", rows: vec![info("Command", ip), info("Journal folder", saranpod_hw::journal::DIR)] },
+                Group { title: "Storage", rows: vec![row("dev-clear", "Clear downloaded covers and caches", twice("dev-clear", "Clear"))] },
+                Group { title: "", rows: vec![row("dev-off", "Turn off Developer mode", Ctl::Button("Turn off".into()))] },
+            ]
+        }
         "General" => {
             let (tz, zones) = (zone_now(), zone_list());
             let now = format!("{} {}", saranpod_ui::clock(), saranpod_ui::ampm()).trim().to_string();
@@ -740,7 +796,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let serial = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default().lines().find_map(|l| l.strip_prefix("hwserial").map(|v| v.trim_start_matches([' ', '\t', ':']).to_string())).unwrap_or_default();
             let bt_mac = read_trim("/sys/class/bluetooth/hci0/address");
             vec![
-                Group { title: "", rows: vec![row("hometitle", "Name", Ctl::Button(app.cfg.title.clone())), info("Device", "TrimUI Brick"), info("Software", format!("Saran {}", crate::VERSION))] },
+                Group { title: "", rows: vec![row("hometitle", "Name", Ctl::Button(app.cfg.title.clone())), info("Device", "TrimUI Brick"), row("dev-tap", "Software", Ctl::Button(format!("Saran {}", crate::VERSION)))] },
                 Group {
                     title: "This Brick",
                     rows: vec![
@@ -804,6 +860,16 @@ fn toggle(app: &mut App, key: &str) {
             // saran-airplay reads this every pass: "0" hides the Brick from AirPlay lists
             let on = std::fs::read_to_string(conf::settings("airplay")).map(|s| s.trim() != "0").unwrap_or(true);
             let _ = conf::write("airplay", if on { "0" } else { "1" });
+        }
+        "dev-hud" => {
+            let on = !crate::DEV_HUD.load(std::sync::atomic::Ordering::Relaxed);
+            crate::DEV_HUD.store(on, std::sync::atomic::Ordering::Relaxed);
+            let f = conf::settings("dev-hud");
+            let _ = if on { std::fs::write(&f, "1") } else { std::fs::remove_file(&f) };
+        }
+        "dev-prof" => {
+            let f = "/tmp/saranpod-prof";
+            let _ = if std::path::Path::new(f).exists() { std::fs::remove_file(f) } else { std::fs::write(f, "") };
         }
         "motion" => {
             // moving album covers: on unless this file is there
@@ -971,7 +1037,47 @@ fn typed(app: &mut App, key: &str, text: String) {
 
 /// A on a button row.
 fn press(app: &mut App, key: &str) {
-    if key == "nd-test" {
+    use std::sync::atomic::Ordering::Relaxed;
+    if key == "dev-tap" {
+        // seven presses on the version, each within 2 s of the last
+        static TAPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+        let mut last = LAST.lock().unwrap();
+        if last.is_none_or(|t| t.elapsed().as_secs() >= 2) {
+            TAPS.store(0, Relaxed);
+        }
+        *last = Some(std::time::Instant::now());
+        let n = TAPS.fetch_add(1, Relaxed) + 1;
+        if developer() {
+            app.toast("Developer mode is already on");
+        } else if n >= 7 {
+            let _ = std::fs::write(conf::settings("developer"), "1");
+            app.toast("You are now a developer: Settings › Developer");
+        } else if n >= 3 {
+            app.toast(&format!("{} more to Developer mode", 7 - n));
+        }
+    } else if key == "dev-off" {
+        let _ = std::fs::remove_file(conf::settings("developer"));
+        crate::DEV_HUD.store(false, Relaxed);
+        let _ = std::fs::remove_file(conf::settings("dev-hud"));
+        app.toast("Developer mode is off");
+        if let Some(u) = app.set.as_mut() {
+            u.cat = 0;
+            u.right = false;
+        }
+    } else if key == "dev-sleep" {
+        crate::DEV_SLEEP.store(true, Relaxed);
+        app.set_close = true;
+    } else if key == "dev-home" {
+        saranpod_hw::journal::line("SaranPod", "Home screen restart asked in Developer");
+        std::process::exit(0);
+    } else if key == "dev-services" {
+        for p in ["saranpod-sysd", "saranpod-media", "saran-airplay", "saranpod-homemode"] {
+            let _ = std::process::Command::new("killall").arg(p).status();
+        }
+        saranpod_hw::journal::line("SaranPod", "background services restarted in Developer");
+        app.toast("Background services restarted");
+    } else if key == "nd-test" {
         nd_test(app.stats.ssid.clone());
     } else if key == "cl-test" {
         claude_test();
@@ -1093,6 +1199,9 @@ fn choose(app: &mut App, key: &str, i: usize) {
             if let Some(u) = CALC_DEC.get(i) {
                 cfg_set(APPS_CFG, "calc_decimals", u.0);
             }
+        }
+        "dev-cpu" => {
+            sysd(&["cpu", ["auto", "performance", "powersave"][i.min(2)]]);
         }
         "standby_off" => {
             app.cfg.standby_off = i.min(crate::STANDBY_OFF.len() - 1);
@@ -1261,6 +1370,39 @@ pub fn button(app: &mut App, b: u8) {
                     ui.confirm = Some((key.to_string(), std::time::Instant::now()));
                 }
             }
+            Some((k, false, None)) if matches!(k, "dev-reboot" | "dev-stock" | "dev-clear") => {
+                // the big ones need a second press
+                let again = ui.confirm.as_ref().is_some_and(|(c, t)| c == k && t.elapsed().as_secs() < 3);
+                if !again {
+                    ui.confirm = Some((k.to_string(), std::time::Instant::now()));
+                } else {
+                    ui.confirm = None;
+                    match k {
+                        "dev-reboot" => {
+                            saranpod_hw::journal::line("SaranPod", "restart asked in Developer");
+                            let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").arg("reboot").spawn();
+                        }
+                        "dev-stock" => {
+                            saranpod_hw::journal::line("SaranPod", "TrimUI's own menu asked in Developer");
+                            let _ = std::fs::write("/tmp/saranpod_exit", "");
+                            std::process::exit(0);
+                        }
+                        _ => {
+                            // covers and loops fetched from the internet come back when needed;
+                            // your own loops (own/) stay
+                            let dir = std::env::var("SARAN_MOTION_DIR").unwrap_or_else(|_| "/mnt/SDCARD/Saran/Data/motion".into());
+                            let mut n = 0;
+                            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                                if e.path().is_file() && std::fs::remove_file(e.path()).is_ok() {
+                                    n += 1;
+                                }
+                            }
+                            app.theme.forget();
+                            app.toast(&format!("Cleared {n} downloaded files"));
+                        }
+                    }
+                }
+            }
             Some((k, false, None)) if k == "shapereset" => {
                 gfx::shape_reset();
                 app.toast("Shape and glass are back to the desktop's settings");
@@ -1360,7 +1502,7 @@ pub fn hat(app: &mut App, dx: i32, dy: i32) {
         ui.popup = Some((sel as i32 + dy).clamp(0, n as i32 - 1) as usize);
     } else if !ui.right {
         if dy != 0 {
-            ui.cat = (ui.cat as i32 + dy).clamp(0, CATS.len() as i32 - 1) as usize;
+            ui.cat = (ui.cat as i32 + dy).clamp(0, cats().len() as i32 - 1) as usize;
         }
         if dy != 0 {
             ui.more = 0;
@@ -1490,8 +1632,8 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
     let rh = 54.0;
     // more sections than fit: the list scrolls to keep the chosen one in view
     let fit = ((sh - 82.0) / rh) as usize;
-    let first = cat.saturating_sub(fit / 2).min(CATS.len().saturating_sub(fit));
-    for (i, (name, glyph, colour)) in CATS.iter().enumerate().skip(first).take(fit) {
+    let first = cat.saturating_sub(fit / 2).min(cats().len().saturating_sub(fit));
+    for (i, (name, glyph, colour)) in cats().into_iter().enumerate().skip(first).take(fit) {
         let y = sy + 74.0 + (i - first) as f32 * rh;
         if i == cat {
             // the chosen section: a glass lens while the list has focus, a faint pill after
@@ -1502,7 +1644,7 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
             }
         }
         let _ = accent;
-        squircle(g, sx + 42.0, y + rh / 2.0, 36.0, *colour, glyph);
+        squircle(g, sx + 42.0, y + rh / 2.0, 36.0, colour, glyph);
         let fg = 0xffffffff;
         g.text(F::Semi, 25.0, name, sx + 76.0, y + rh / 2.0 + 9.0, fg, Align::Left);
     }
@@ -1510,7 +1652,7 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
     if first > 0 {
         g.polygon(&[(sx + sw - 38.0, sy + 44.0), (sx + sw - 22.0, sy + 44.0), (sx + sw - 30.0, sy + 34.0)], 0x80ffffff);
     }
-    if first + fit < CATS.len() {
+    if first + fit < cats().len() {
         g.polygon(&[(sx + sw - 38.0, sy + sh - 20.0), (sx + sw - 22.0, sy + sh - 20.0), (sx + sw - 30.0, sy + sh - 10.0)], 0x80ffffff);
     }
 }
@@ -1619,7 +1761,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let oy = ptop - scroll;
     // scrolled up: what has left the top is not drawn (it would cover the status bar)
     if oy >= ptop - 2.0 {
-        g.text(F::Bold, 40.0, CATS[cat].0, px + 6.0, oy + 34.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 40.0, cats().get(cat).map(|c| c.0).unwrap_or(""), px + 6.0, oy + 34.0, 0xffffffff, Align::Left);
     }
     let mut popup_at = None;
     for (gi, gr) in groups.iter().enumerate() {
