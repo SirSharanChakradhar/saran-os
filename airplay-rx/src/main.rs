@@ -409,6 +409,7 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
         let cseq = req.h("CSeq").unwrap_or("0").to_string();
         log(&format!("{} {}", req.method, if req.method == "SETUP" { req.h("Transport").unwrap_or("") } else { "" }));
         let mut extra = String::new();
+        let mut body = String::new();
         match req.method.as_str() {
             "OPTIONS" => {
                 extra.push_str("Public: ANNOUNCE, SETUP, RECORD, PAUSE, FLUSH, TEARDOWN, OPTIONS, GET_PARAMETER, SET_PARAMETER\r\n");
@@ -484,7 +485,17 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
                     save_state(&meta, true);
                 }
             }
-            "GET_PARAMETER" => {}
+            "GET_PARAMETER" => {
+                // the sender asks what the volume is ("volume"): answer in dB, -30..0
+                let asked = String::from_utf8_lossy(&req.body).to_string();
+                log(&format!("  asks: {}", asked.trim()));
+                if asked.contains("volume") {
+                    let g = sess.as_ref().map(|s| f32::from_bits(s.lock().unwrap().sh.gain.load(Relaxed))).unwrap_or(0.5);
+                    let db = if g <= 0.0 { -144.0 } else { (20.0 * g.log10()).max(-30.0) };
+                    body = format!("volume: {db:.6}\r\n");
+                    extra.push_str("Content-Type: text/parameters\r\n");
+                }
+            }
             "TEARDOWN" => {
                 if let Some(s) = sess.take() {
                     s.lock().unwrap().sh.stop.store(true, Relaxed);
@@ -513,10 +524,14 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
                 extra.push_str(&format!("Apple-Response: {}\r\n", base64::engine::general_purpose::STANDARD_NO_PAD.encode(sig)));
             }
         }
-        if write!(w, "RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nServer: AirTunes/105.1\r\n{extra}\r\n").is_err() {
+        if !body.is_empty() {
+            extra.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        if write!(w, "RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nServer: AirTunes/105.1\r\n{extra}\r\n{body}").is_err() {
             break;
         }
     }
+    log("connection closed");
     // the sender went away: stop this session if it is still the one playing
     if let Some(s) = sess {
         let sh = s.lock().unwrap().sh.clone();
