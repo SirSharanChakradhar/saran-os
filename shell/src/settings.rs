@@ -466,7 +466,10 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             Group { title: "Brightness", rows: vec![row("brightness", "Brightness", Ctl::Slider(st.brightness, 0, saranpod_hw::BRIGHTNESS_MAX))] },
             Group {
                 title: "Screen · Power turns it back on",
-                rows: vec![row("autolock", "Auto-Lock", Ctl::Popup(app.cfg.autolock, crate::AUTOLOCK.iter().map(|a| a.0).collect(), vec![]))],
+                rows: vec![
+                    row("autolock", "Auto-Lock", Ctl::Popup(app.cfg.autolock, crate::AUTOLOCK.iter().map(|a| a.0).collect(), vec![])),
+                    row("deep_sleep", "Deep Sleep", Ctl::Popup(app.cfg.deep_sleep, crate::DEEP_SLEEP.iter().map(|a| a.0).collect(), vec![])),
+                ],
             },
             Group { title: "Screen care · fades a still image left behind", rows: vec![row("refresh", "Clear ghosting", Ctl::Button("Start · 10 min".into()))] },
             Group { title: "Text", rows: vec![row("textsize", "Text size", Ctl::Popup(gfx::text_size(), gfx::TEXT_SIZES.iter().map(|t| t.0).collect(), vec![]))] },
@@ -1075,6 +1078,10 @@ fn choose(app: &mut App, key: &str, i: usize) {
         }
         "standby_off" => {
             app.cfg.standby_off = i.min(crate::STANDBY_OFF.len() - 1);
+            app.cfg.save();
+        }
+        "deep_sleep" => {
+            app.cfg.deep_sleep = i.min(crate::DEEP_SLEEP.len() - 1);
             app.cfg.save();
         }
         "autolock" => {

@@ -70,6 +70,7 @@ struct Cfg {
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
+    pub deep_sleep: usize, // DEEP_SLEEP index
     autolock: usize,    // AUTOLOCK index: the screen turns off after this long without a press
     world: String,      // the World Clock widget's time zone ("Asia/Kolkata")
     standby_off: usize, // STANDBY_OFF index: StandBy's screen turns off after this long
@@ -89,6 +90,9 @@ pub const STANDBY_OFF: [(&str, u64); 5] = [("Never", 0), ("After 10 minutes", 60
 /// Clearing screen ghosting: a slow full-screen colour cycle for this long (any button stops it).
 pub const REFRESH_SECS: u64 = 600;
 
+/// Deep sleep: after the screen has been off this long with nothing playing, the whole Brick
+/// sleeps (like the stock firmware); the power button wakes it.
+pub const DEEP_SLEEP: [(&str, u64); 5] = [("After 1 minute", 60), ("After 3 minutes", 180), ("After 10 minutes", 600), ("After 30 minutes", 1800), ("Never", 0)];
 pub const AUTOLOCK: [(&str, u64); 6] = [("30 seconds", 30), ("1 minute", 60), ("2 minutes", 120), ("5 minutes", 300), ("10 minutes", 600), ("Never", 0)];
 
 impl Cfg {
@@ -107,7 +111,7 @@ impl Cfg {
         Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
-        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), title_card: get("title_card", true), small: {
+        }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
             let v: Vec<String> = raw("small").map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| SMALL_KINDS.iter().any(|s| s.0 == k)).collect()).unwrap_or_default();
             [v.first().cloned().unwrap_or_else(|| "calendar".into()), v.get(1).cloned().unwrap_or_else(|| "battery".into())]
         }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false) }
@@ -115,7 +119,7 @@ impl Cfg {
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -1295,6 +1299,33 @@ impl App {
 }
 
 // ---------------------------------------------------------------- drawing
+
+/// Something that must keep running: a song (Saran Music or another player), the iPhone playing
+/// here over AirPlay, a question from Claude, Home mode's announcer.
+fn keep_awake(app: &App) -> Option<&'static str> {
+    let airplay = std::fs::read_to_string("/tmp/saran-airplay.json").is_ok_and(|t| t.contains("\"playing\":true"));
+    let homemode = std::fs::read_to_string(saranpod_ui::conf::settings("homemode.cfg")).is_ok_and(|t| t.lines().any(|l| l.trim() == "on=1"));
+    if app.music.playing {
+        Some("music playing")
+    } else if airplay {
+        Some("AirPlay playing")
+    } else if homemode {
+        Some("Home mode")
+    } else if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
+        Some("Claude asking")
+    } else {
+        None
+    }
+}
+
+/// The whole Brick sleeps until the power button (as the stock firmware does it: the input
+/// service is told first so it leaves the backlight alone). Returns once awake again.
+fn deep_sleep() {
+    let _ = std::fs::write("/tmp/system_suspend", "");
+    unsafe { libc::sync() };
+    let _ = std::fs::write("/sys/power/state", "mem");
+    let _ = std::fs::remove_file("/tmp/system_suspend");
+}
 
 fn wallpaper(app: &mut App, folder: Option<&str>) -> Option<Pic> {
     if !app.cfg.wallpaper {
@@ -3324,6 +3355,8 @@ fn main() {
 
     let mut events = sdl.event_pump().unwrap();
     let mut screen_on = true;
+    let mut off_since: Option<Instant> = None; // the screen went off at
+    let mut woke_at: Option<Instant> = None; // back from deep sleep (the waking press is not a toggle)
     let mut held: Option<(i32, Instant, Instant)> = None;
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut under_at = Instant::now() - Duration::from_secs(10); // when the screen under a sheet was last drawn
@@ -3386,6 +3419,9 @@ fn main() {
             dirty = true;
             match e {
                 Event::Quit { .. } => break 'run,
+                Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } if woke_at.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) => {
+                    app.last_input = Instant::now(); // the press that woke the Brick: already on
+                }
                 Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } => {
                     app.last_input = Instant::now();
                     screen_on = !screen_on;
@@ -4024,6 +4060,31 @@ fn main() {
                 } else {
                     app.sys.backlight(true);
                 }
+            }
+            // deep sleep: the screen has been off a while and nothing needs the Brick awake
+            if screen_on {
+                off_since = None;
+            } else if off_since.is_none() {
+                off_since = Some(Instant::now());
+            }
+            let deep = DEEP_SLEEP[app.cfg.deep_sleep].1;
+            let due = deep > 0 && off_since.is_some_and(|t| t.elapsed() > Duration::from_secs(deep));
+            let why = if due { keep_awake(&app) } else { None };
+            if let Some(w) = why.filter(|_| off_since.is_some_and(|t| t.elapsed().as_secs() % 60 < 5)) {
+                log(&format!("deep sleep waits: {w}"));
+            }
+            if due && why.is_none() {
+                log("deep sleep");
+                deep_sleep();
+                log("woke from deep sleep");
+                off_since = None;
+                woke_at = Some(Instant::now());
+                screen_on = true;
+                app.standby = false;
+                app.last_input = Instant::now();
+                app.sys.backlight(true);
+                dirty = true;
+                continue;
             }
             // StandBy's screen sleeps after the time set in Settings › Home Screen
             let off = STANDBY_OFF[app.cfg.standby_off].1;
