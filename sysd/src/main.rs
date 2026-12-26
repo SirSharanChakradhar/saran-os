@@ -159,6 +159,24 @@ fn kernel_problems() {
     }
 }
 
+/// A picture of the screen as it is now, saved as
+/// SD card/Screenshots/Saran_<date>_<time>.png, with a short buzz. Returns its path.
+fn screenshot() -> Option<String> {
+    let dir = "/mnt/SDCARD/Screenshots";
+    let dir = if fs::create_dir_all(dir).is_ok() { dir } else { "/mnt/UDISK/Screenshots" };
+    let _ = fs::create_dir_all(dir);
+    let name = std::process::Command::new("date").arg("+Saran_%Y-%m-%d_%H-%M-%S.png").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())?;
+    let out = format!("{dir}/{name}");
+    // the firmware's framebuffer grabber follows the page being shown
+    let ok = std::process::Command::new("/usr/trimui/bin/fbscreencap").args(["-z", "3", &out]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    if !ok {
+        return None;
+    }
+    buzz();
+    hw::journal::line("sysd", &format!("screenshot {out}"));
+    Some(out)
+}
+
 /// The battery's voltage (volts), the reading a confused fuel gauge can't fake.
 fn volts() -> Option<f32> {
     fs::read_to_string("/sys/class/power_supply/axp2202-battery/voltage_now").ok()?.trim().parse::<f32>().ok().map(|uv| uv / 1_000_000.0).filter(|v| *v > 2.5)
@@ -465,6 +483,9 @@ fn led_in_app(which: usize) {
     match act {
         3 => media_key(KEY_PLAYPAUSE),
         5 => {}
+        6 => {
+            screenshot();
+        }
         _ => {
             log(&format!("light button {}: closing the app for Home", which + 1));
             let mut r = fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
@@ -939,6 +960,11 @@ fn main() {
             println!("brightness {}", s.brightness);
         }
         Some("led") => led_in_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(0)), // test a light button
+        Some("shot") => {
+            if let Some(p) = screenshot() {
+                println!("{p}");
+            }
+        }
         Some("cpu") => cpu(a.get(1).map(|s| s.as_str()).unwrap_or("auto")),
         // time zone, kept in the system settings (survives restarts) and applied now
         Some("tz") => {

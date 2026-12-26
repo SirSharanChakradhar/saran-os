@@ -46,7 +46,7 @@ pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("SARAN
 const LED_CHORD_MS: u64 = 400;
 
 /// What a light button can do (Settings > System > Buttons).
-pub const LED_ACTIONS: [&str; 6] = ["Recent apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing"];
+pub const LED_ACTIONS: [&str; 7] = ["Recent apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing", "Screenshot"];
 
 use saranpod_ui::conf;
 const PAKS: &str = "/usr/saranpod/bin/saranpod-paks";
@@ -1212,6 +1212,11 @@ impl App {
             4 => {
                 close(self);
                 self.zone = Zone::Menu;
+            }
+            6 => {
+                // what is on the screen now (the toast comes after, so it isn't in the picture)
+                let out = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").arg("shot").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+                self.toast(if out.is_empty() { "Screenshot failed" } else { "Screenshot saved" });
             }
             _ => {}
         }

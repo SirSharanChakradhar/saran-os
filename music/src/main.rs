@@ -248,6 +248,10 @@ impl App {
                 ipc::send("toggle");
             }
             5 => {}
+            6 => {
+                // a screenshot, right here (sysd saves it and buzzes)
+                let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").arg("shot").stdout(std::process::Stdio::null()).spawn();
+            }
             _ => {
                 let mut r = std::fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
                 r.push_str(&format!("led={act}\n"));
