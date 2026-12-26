@@ -43,7 +43,8 @@ pub fn log(msg: &str) {
     }
     // the journal gets everything but the speed measurements (those are only while profiling)
     if let Some(who) = WHO.get() {
-        if !(msg.starts_with("frame ") || msg.starts_with("event: ") || msg.starts_with("dirty: ")) {
+        let speed = ["frame ", "frames ", "event: ", "dirty: ", "home ms:", "full draw:"];
+        if !speed.iter().any(|p| msg.starts_with(p)) {
             saranpod_hw::journal::line(who, msg);
         }
     }

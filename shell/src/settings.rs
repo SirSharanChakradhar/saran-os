@@ -768,7 +768,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                         row("dev-home", "Restart Home screen", Ctl::Button("Restart".into())),
                         row("dev-services", "Restart background services", Ctl::Button("Restart".into())),
                         row("dev-reboot", "Restart the Brick", twice("dev-reboot", "Restart")),
-                        row("dev-stock", "Open TrimUI's own menu", twice("dev-stock", "Open")),
+                        row("dev-stock", "Restart into TrimUI's menu", twice("dev-stock", "Restart")),
                     ],
                 },
                 Group { title: "Connect from a computer", rows: vec![info("Command", ip), info("Journal folder", saranpod_hw::journal::DIR)] },
@@ -1386,9 +1386,15 @@ pub fn button(app: &mut App, b: u8) {
                             let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").arg("reboot").spawn();
                         }
                         "dev-stock" => {
-                            saranpod_hw::journal::line("SaranPod", "TrimUI's own menu asked in Developer");
-                            let _ = std::fs::write("/tmp/saranpod_exit", "");
-                            std::process::exit(0);
+                            // Saran's off switch, then a restart: the Brick comes up in TrimUI's menu,
+                            // whose "Saran OS" app removes the switch and restarts into Saran again
+                            saranpod_hw::journal::line("SaranPod", "TrimUI's own menu asked in Developer: off switch set, restarting");
+                            if std::fs::write("/mnt/SDCARD/saranpod-off", "").is_ok() {
+                                unsafe { libc::sync() };
+                                let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").arg("reboot").spawn();
+                            } else {
+                                app.toast("Needs the SD card");
+                            }
                         }
                         _ => {
                             // covers and loops fetched from the internet come back when needed;
