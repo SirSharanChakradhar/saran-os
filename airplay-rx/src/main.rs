@@ -407,7 +407,9 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
     let mut told = String::new();
     while let Some(req) = read_req(&mut rd) {
         let cseq = req.h("CSeq").unwrap_or("0").to_string();
-        log(&format!("{} {}", req.method, if req.method == "SETUP" { req.h("Transport").unwrap_or("") } else { "" }));
+        if req.method != "OPTIONS" && req.method != "GET_PARAMETER" && req.method != "SET_PARAMETER" {
+            log(&format!("{} {}", req.method, if req.method == "SETUP" { req.h("Transport").unwrap_or("") } else { "" }));
+        }
         let mut extra = String::new();
         let mut body = String::new();
         match req.method.as_str() {
@@ -488,7 +490,6 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
             "GET_PARAMETER" => {
                 // the sender asks what the volume is ("volume"): answer in dB, -30..0
                 let asked = String::from_utf8_lossy(&req.body).to_string();
-                log(&format!("  asks: {}", asked.trim()));
                 if asked.contains("volume") {
                     let g = sess.as_ref().map(|s| f32::from_bits(s.lock().unwrap().sh.gain.load(Relaxed))).unwrap_or(0.5);
                     let db = if g <= 0.0 { -144.0 } else { (20.0 * g.log10()).max(-30.0) };
