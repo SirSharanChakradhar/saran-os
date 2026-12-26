@@ -132,6 +132,11 @@ fn pids(name: &str) -> Vec<i32> {
     }
     v
 }
+/// The battery's voltage (volts), the reading a confused fuel gauge can't fake.
+fn volts() -> Option<f32> {
+    fs::read_to_string("/sys/class/power_supply/axp2202-battery/voltage_now").ok()?.trim().parse::<f32>().ok().map(|uv| uv / 1_000_000.0).filter(|v| *v > 2.5)
+}
+
 fn running(name: &str) -> bool {
     !pids(name).is_empty()
 }
@@ -586,13 +591,19 @@ fn daemon() {
                 log_battery(p, chg);
             }
             match pct {
-                Some(p) if p <= 3 && !chg => {
+                // the gauge can report a false low for a while (seen after waking from deep
+                // sleep: 3% at 61%): only a low VOLTAGE too means the battery is really empty
+                Some(p) if p <= 3 && !chg && volts().is_none_or(|v| v < 3.50) => {
                     low_reads += 1;
-                    log(&format!("battery {p}%, not charging ({low_reads})"));
+                    log(&format!("battery {p}% at {:.2} V, not charging ({low_reads})", volts().unwrap_or(0.0)));
                     if low_reads >= 2 {
                         log("battery nearly empty: powering off safely");
                         power(true);
                     }
+                }
+                Some(p) if p <= 3 && !chg => {
+                    log(&format!("battery says {p}% but holds {:.2} V: not believed", volts().unwrap_or(0.0)));
+                    low_reads = 0;
                 }
                 _ => low_reads = 0,
             }
