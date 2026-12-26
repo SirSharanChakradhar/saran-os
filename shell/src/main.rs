@@ -3591,6 +3591,15 @@ fn main() {
                                 let n = saranpod_ui::nowplaying::STYLES[app.np_style];
                                 app.toast(&format!("Style: {n}"));
                             }
+                            Out::Album => {
+                                // Saran Music opens on the album
+                                if let Some(sg) = st.song.clone() {
+                                    app.npui.reset();
+                                    app.now = false;
+                                    let _ = std::fs::write("/tmp/saranpod_goto_album", format!("{}\t{}", sg.id, sg.album));
+                                    app.open_music(false);
+                                }
+                            }
                             Out::Used => {}
                         }
                         continue;

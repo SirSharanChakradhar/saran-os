@@ -883,76 +883,77 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         }
         // ---- Saran: the blue iPod screen. Artwork melts into a background of its own colour.
         4 => {
-            // background: the album art itself, blurred and faded (no flat colour)
-            let base = np.art.map(|a| gfx::shade(gfx::avg_color(a), 0.72)).unwrap_or(0xff1d3a55);
+            // measured from the iPod classic concept (scaled to 1024 × 768): a deep tint of the
+            // cover's colour, the cover fading into it on the left, text on the right
+            let avg = np.art.map(gfx::avg_color).unwrap_or(0xff1d3a55);
+            let base = gfx::shade(avg, 0.72);
+            let (top, low) = (gfx::shade(avg, 0.55) & 0xffffff, gfx::shade(avg, 0.34) & 0xffffff);
             match np.art {
                 Some(img) => {
                     let bg = soft_bg(img);
                     g.blit(&bg);
-                    g.vgradient(0.0, hf * 0.6, wf, hf * 0.4, 0x00000000, 0x40000000);
+                    g.vgradient(0.0, 0.0, wf, hf, 0xc8000000 | top, 0xeb000000 | low);
+                    g.faded_art_top(img, -24.0, 52.0, 470.0, 0.42, 0.36, 0.22);
                 }
-                None => g.fill(base),
+                None => {
+                    g.vgradient(0.0, 0.0, wf, hf, 0xff000000 | top, 0xff000000 | low);
+                    g.note(210.0, 270.0, 140.0, 0x40ffffff);
+                }
             }
-            match np.art {
-                Some(img) => g.faded_art(img, 0.0, 70.0, 500.0, 0.5, 0.42),
-                None => g.note(220.0, 300.0, 150.0, 0x40ffffff),
-            }
-            // status bar: "9:41 AM  Music" … wifi, battery
+            // status bar: time … wifi, battery
             let ap = crate::ampm();
-            g.text(F::Semi, 28.0, &format!("{}{}{}", crate::clock(), if ap.is_empty() { "" } else { " " }, ap), 50.0, 54.0, 0xffffffff, Align::Left);
+            let tm = format!("{}{}{}", crate::clock(), if ap.is_empty() { "" } else { " " }, ap);
+            let left = g.ink_behind(46.0, 26.0, 170.0, 36.0);
+            g.text(F::Semi, 28.0, &tm, 46.0, 56.0, left, Align::Left);
             let (pct, chg) = sys.battery();
-            g.battery(wf - 50.0 - 50.0, 44.0, pct, chg, 0xffffffff);
-            g.wifi(wf - 50.0 - 82.0, 44.0, sys.wifi(), 0xffffffff);
-            // title (with a little format box like the E badge), artist, album
-            let x = 466.0;
-            let tag = String::new(); // quality is shown in the pill below
-            let tag_w = if tag.is_empty() { 0.0 } else { g.fonts.width(F::Bold, 20.0, &tag) + 20.0 };
-            let w = g.marquee(F::Bold, 48.0, &sg.title, x, 226.0, wf - 50.0 - x - tag_w - 16.0, 0xffffffff, Align::Left);
-            if tag_w > 0.0 {
-                let bx = x + w + 16.0;
-                g.pill(bx, 194.0, tag_w, 36.0, 7.0, 0xffcfe0f0);
-                g.text(F::Bold, 20.0, &tag, bx + tag_w / 2.0, 219.0, gfx::shade(base, 0.8), Align::Center);
-            }
-            let a = g.fit(F::Med, 34.0, &sg.artist, wf - 50.0 - x);
-            g.text(F::Med, 34.0, &a, x, 290.0, 0xf2ffffff, Align::Left);
+            let ink = g.ink_behind(wf - 160.0, 26.0, 110.0, 36.0);
+            g.battery(wf - 54.0 - 50.0, 44.0, pct, chg, ink);
+            g.wifi(wf - 54.0 - 82.0, 44.0, sys.wifi(), ink);
+            // title, artist, album
+            let x = 450.0;
+            let tw = wf - 54.0 - x;
+            g.marquee(F::Bold, 52.0, &sg.title, x, 218.0, tw, 0xffffffff, Align::Left);
+            let a = g.fit(F::Med, 38.0, &sg.artist, tw);
+            g.text(F::Med, 38.0, &a, x, 288.0, 0xd9ffffff, Align::Left);
             if !sg.album.is_empty() && sg.album != sg.title {
-                let al = g.fit(F::Med, 34.0, &sg.album, wf - 50.0 - x);
-                g.text(F::Med, 34.0, &al, x, 350.0, 0x99ffffff, Align::Left);
+                let al = g.fit(F::Med, 38.0, &sg.album, tw);
+                g.text(F::Med, 38.0, &al, x, 357.0, 0x80ffffff, Align::Left);
             }
             // quality: Saran's sound mark, its name and the numbers (24-bit · 44.1 kHz)
             let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
-            let mut qx = 52.0;
+            let mut qx = 46.0;
             if np.badge.contains("Lossless") {
-                qx += sound_mark(g, qx, 506.0, 36.0, lc) + 16.0;
+                qx += sound_mark(g, qx, 510.0, 38.0, lc) + 14.0;
             }
             if !np.badge.is_empty() {
-                let b = g.fit(F::Semi, 36.0, &np.badge, 560.0);
-                g.text(F::Semi, 36.0, &b, qx, 519.0, lc, Align::Left);
-                qx += g.fonts.width(F::Semi, 36.0, &b) + 16.0;
+                let b = g.fit(F::Semi, 38.0, &np.badge, 560.0);
+                g.text(F::Semi, 38.0, &b, qx, 524.0, lc, Align::Left);
+                qx += g.fonts.width(F::Semi, 38.0, &b) + 16.0;
             }
             if !np.detail.is_empty() && st.error.is_none() {
-                g.text(F::Med, 24.0, &np.detail, qx, 517.0, 0x80ffffff, Align::Left);
+                g.text(F::Med, 24.0, &np.detail, qx, 522.0, 0x80ffffff, Align::Left);
             }
-            star(g, 829.0, 506.0, 21.0, 0xffffffff, sg.starred);
-            hit_c(Act::Star, 829.0, 506.0, 34.0);
-            more(g, 939.0, 506.0, 21.0, 0xffffffff);
-            hit_c(Act::More, 939.0, 506.0, 34.0);
+            star(g, 830.0, 510.0, 22.0, 0xffffffff, sg.starred);
+            hit_c(Act::Star, 830.0, 510.0, 34.0);
+            more(g, 938.0, 510.0, 22.0, 0xffffffff);
+            hit_c(Act::More, 938.0, 510.0, 34.0);
             // time + progress
             let dur = st.duration.max(1.0);
-            g.text(F::Med, 24.0, &mmss(st.position.min(dur)), 52.0, 584.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 24.0, &crate::left(st.duration, st.position.min(dur)), wf - 52.0, 584.0, 0x99ffffff, Align::Right);
-            bar(g, 52.0, 602.0, wf - 104.0, 11.0, frac(st), 0x33ffffff, 0xffd3e2f0, 0.0);
-            hit(Act::Seek, 44.0, 588.0, wf - 88.0, 40.0);
+            g.text(F::Med, 27.0, &mmss(st.position.min(dur)), 46.0, 582.0, 0x80ffffff, Align::Left);
+            g.text(F::Med, 27.0, &crate::left(st.duration, st.position.min(dur)), wf - 54.0, 582.0, 0x80ffffff, Align::Right);
+            bar(g, 46.0, 621.0, wf - 100.0, 14.0, frac(st), 0x40ffffff, 0xffd3e2f0, 0.0);
+            hit(Act::Seek, 38.0, 600.0, wf - 84.0, 50.0);
             // where it's playing, lyrics, up next
             let rn = route_text(sys);
-            g.glyph(sys.audio_icon(), 70.0, 690.0, 34.0, 0xccffffff);
-            let r = g.fit(F::Med, 28.0, &rn, 640.0);
-            let rw = g.text(F::Med, 28.0, &r, 104.0, 700.0, 0xccffffff, Align::Left);
-            hit(Act::Route, 44.0, 668.0, rw + 72.0, 44.0);
-            lyrics(g, 829.0, 690.0, 38.0, 0xccffffff);
-            hit_c(Act::Lyrics, 829.0, 690.0, 34.0);
-            list(g, 939.0, 690.0, 38.0, 0xccffffff);
-            hit_c(Act::Queue, 939.0, 690.0, 34.0);
+            g.glyph(sys.audio_icon(), 75.0, 688.0, 36.0, 0xccffffff);
+            let r = g.fit(F::Med, 30.0, &rn, 640.0);
+            let rw = g.text(F::Med, 30.0, &r, 123.0, 699.0, 0xccffffff, Align::Left);
+            hit(Act::Route, 38.0, 664.0, rw + 92.0, 48.0);
+            lyrics(g, 830.0, 688.0, 40.0, 0xccffffff);
+            hit_c(Act::Lyrics, 830.0, 688.0, 34.0);
+            list(g, 938.0, 688.0, 40.0, 0xccffffff);
+            hit_c(Act::Queue, 938.0, 688.0, 34.0);
+            let _ = base;
         }
         // ---- Island: black expanded Dynamic Island card
         5 => {
@@ -1277,6 +1278,8 @@ pub enum Out {
     Route,
     /// switch to the next style
     NextStyle,
+    /// open the playing song's album (the ⋯ menu's Go to Album)
+    Album,
 }
 
 /// A TV or speaker the Play on… sheet lists.
@@ -1353,6 +1356,10 @@ pub struct NpUi {
     devs: std::sync::Arc<std::sync::Mutex<Option<Vec<Dev>>>>,
     /// Pairing with an AirPlay TV: the code it shows, typed in here
     pin: Option<Pin>,
+    /// play/pause as last seen (song id, playing), and when it last changed: a round
+    /// play or pause button shows over the cover for a moment, then fades away
+    last_play: Option<(String, bool)>,
+    flash: Option<(std::time::Instant, bool)>,
 }
 
 impl Default for NpUi {
@@ -1361,11 +1368,11 @@ impl Default for NpUi {
     }
 }
 
-const MORE: [&str; 6] = ["Favourite", "Lyrics", "Up Next", "Shuffle Up Next", "Repeat", "Change style"];
+const MORE: [&str; 7] = ["Favourite", "Go to Album", "Lyrics", "Up Next", "Shuffle Up Next", "Repeat", "Change style"];
 
 impl NpUi {
     pub fn new() -> NpUi {
-        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default(), pin: None }
+        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default(), pin: None, last_play: None, flash: None }
     }
 
     /// Leaving Now Playing: forget the focus and close sheets.
@@ -1376,7 +1383,7 @@ impl NpUi {
 
     /// True while something moves on screen (toast / loading lyrics), so the app keeps drawing.
     pub fn busy(&self) -> bool {
-        LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && (self.devs.lock().unwrap().is_none() || self.pin.is_some()))
+        self.flash.is_some() || LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && (self.devs.lock().unwrap().is_none() || self.pin.is_some()))
     }
 
     fn say(&mut self, s: &str) {
@@ -1385,6 +1392,28 @@ impl NpUi {
 
     pub fn draw(&mut self, g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         self.targets = draw(g, sys, style, np);
+        // play / pause changed (from here, earphones or a light button): flash it
+        let now_play = np.st.song.as_ref().map(|s| (s.id.clone(), np.st.playing));
+        if let (Some((pid, pp)), Some((id, p))) = (&self.last_play, &now_play) {
+            if pid == id && pp != p {
+                self.flash = Some((std::time::Instant::now(), *p));
+            }
+        }
+        self.last_play = now_play;
+        if let Some((t, playing)) = self.flash {
+            let s = t.elapsed().as_secs_f32();
+            let k = if s < 0.12 { s / 0.12 } else if s < 0.9 { 1.0 } else { (1.0 - (s - 0.9) / 0.4).max(0.0) };
+            if k <= 0.0 {
+                self.flash = None;
+            } else {
+                // over the cover in Saran style, else the middle of the screen
+                let (cx, cy) = if style == 4 { (211.0, 287.0) } else { (W as f32 / 2.0, H as f32 / 2.0) };
+                let a = |max: f32| ((max * k) as u32) << 24;
+                g.circle(cx, cy, 66.0, a(150.0));
+                let c = a(255.0) | 0xffffff;
+                if playing { g.play(cx + 6.0, cy, 60.0, c) } else { g.pause(cx, cy, 56.0, c) }
+            }
+        }
         if let Some(i) = self.sel {
             if i >= self.targets.len() {
                 self.sel = None;
@@ -1554,10 +1583,11 @@ impl NpUi {
                         self.sheet = Sheet::None;
                         return match self.osel {
                             0 => self.act(Act::Star, sys, st),
-                            1 => self.act(Act::Lyrics, sys, st),
-                            2 => self.act(Act::Queue, sys, st),
-                            3 => self.act(Act::Shuffle, sys, st),
-                            4 => self.act(Act::Repeat, sys, st),
+                            1 => Out::Album,
+                            2 => self.act(Act::Lyrics, sys, st),
+                            3 => self.act(Act::Queue, sys, st),
+                            4 => self.act(Act::Shuffle, sys, st),
+                            5 => self.act(Act::Repeat, sys, st),
                             _ => Out::NextStyle,
                         };
                     }

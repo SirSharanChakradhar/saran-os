@@ -103,17 +103,20 @@ pub fn status(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32) {
 /// The status bar; `time` false leaves the clock out (Home shows a big one instead).
 pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
     // iOS status bar: semibold time on the left; Wi-Fi + battery (with % inside) on the right
-    let w = if time { g.text(F::Semi, 29.0, &crate::clock(), x0, 54.0, FG, Align::Left) } else { 0.0 };
+    // black over a bright background, white otherwise (each side looks at what is behind it)
+    let left = g.ink_behind(x0, 26.0, 150.0, 36.0);
+    let ink = g.ink_behind(x1 - 170.0, 26.0, 170.0, 36.0);
+    let w = if time { g.text(F::Semi, 29.0, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();
     let (pct, chg) = sys.battery();
     let bx = x1 - 56.0;
-    g.battery(bx, 44.0, pct, chg, FG);
-    g.wifi(bx - 30.0, 44.0, sys.wifi(), FG);
+    g.battery(bx, 44.0, pct, chg, ink);
+    g.wifi(bx - 30.0, 44.0, sys.wifi(), ink);
     // Bluetooth on: its symbol next to Wi-Fi
     let mut right = bx - 30.0 - 22.0;
     if saranpod_hw::load().bluetooth {
-        g.glyph("bluetooth", right - 8.0, 44.0, 24.0, FG);
+        g.glyph("bluetooth", right - 8.0, 44.0, 24.0, ink);
         right -= 34.0;
     }
     // the headphones in use: a pill in the middle with the icon and name

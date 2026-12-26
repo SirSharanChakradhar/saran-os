@@ -1782,11 +1782,30 @@ impl Gfx {
     }
 
     /// iOS battery with the percentage inside. x = left edge, cy = vertical centre.
+    /// White or black, whichever reads better over what is already drawn in this box (status
+    /// bar icons and time over a bright wallpaper or cover turn black).
+    pub fn ink_behind(&self, x: f32, y: f32, w: f32, h: f32) -> u32 {
+        let (pw, ph) = (self.px.width() as i32, self.px.height() as i32);
+        let (x0, y0) = ((x as i32).clamp(0, pw - 1), (y as i32).clamp(0, ph - 1));
+        let (x1, y1) = (((x + w) as i32).clamp(x0 + 1, pw), ((y + h) as i32).clamp(y0 + 1, ph));
+        let d = self.px.data();
+        let (mut sum, mut n) = (0u64, 0u64);
+        for yy in (y0..y1).step_by(3) {
+            for xx in (x0..x1).step_by(3) {
+                let i = ((yy * pw + xx) * 4) as usize;
+                sum += (d[i] as u64 * 299 + d[i + 1] as u64 * 587 + d[i + 2] as u64 * 114) / 1000;
+                n += 1;
+            }
+        }
+        if n > 0 && sum / n > 170 { 0xff000000 } else { 0xffffffff }
+    }
+
     pub fn battery(&mut self, x: f32, cy: f32, pct: u32, charging: bool, c: u32) {
         let (w, h) = (50.0f32, 24.0f32);
         let y = cy - h / 2.0;
         self.pill(x, y, w, h, 7.5, (c & 0x00ffffff) | 0x59000000);
-        let fill = if charging { 0xff34c759 } else if pct <= 20 { 0xffff3b30 } else { c };
+        // the level in colour: green, red when low
+        let fill = if !charging && pct <= 20 { 0xffff3b30 } else { 0xff34c759 };
         let fw = (w * pct.min(100) as f32 / 100.0).max(8.0);
         if let Some(p) = rrect(x, y, w, h, 7.5) {
             // clip the level to the battery shape
@@ -1894,6 +1913,12 @@ impl Gfx {
     /// Square artwork that melts into the background: fades out over the right `fr`
     /// and bottom `fb` fractions (and a little at the top), like the iPod "Saran" screen.
     pub fn faded_art(&mut self, img: &Pixmap, x: f32, y: f32, s: f32, fr: f32, fb: f32) {
+        self.faded_art_top(img, x, y, s, fr, fb, 0.08);
+    }
+
+    /// faded_art with the top fade's length too (`ft`, a fraction of the size).
+    #[allow(clippy::too_many_arguments)]
+    pub fn faded_art_top(&mut self, img: &Pixmap, x: f32, y: f32, s: f32, fr: f32, fb: f32, ft: f32) {
         let n = s.max(1.0) as u32;
         let Some(mut tmp) = Pixmap::new(n, n) else { return };
         let k = s / (img.width() as f32).min(img.height() as f32);
@@ -1912,7 +1937,7 @@ impl Gfx {
         let o = col(0xffffffff);
         let z = col(0x00ffffff);
         fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(s, 0.0), vec![GradientStop::new(0.0, o), GradientStop::new(1.0 - fr, o), GradientStop::new(1.0, z)]);
-        fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(0.0, s), vec![GradientStop::new(0.0, z), GradientStop::new(0.08, o), GradientStop::new(1.0 - fb, o), GradientStop::new(1.0, z)]);
+        fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(0.0, s), vec![GradientStop::new(0.0, z), GradientStop::new(ft, o), GradientStop::new(1.0 - fb, o), GradientStop::new(1.0, z)]);
         self.px.draw_pixmap(x as i32, y as i32, tmp.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     }
 

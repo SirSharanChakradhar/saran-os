@@ -347,6 +347,22 @@ impl App {
         });
     }
 
+    /// The ⋯ menu's Go to Album: the playing song's album page (asked of the server by song).
+    fn go_album(&mut self, song_id: &str, album: &str) {
+        let found = if song_id.starts_with("file:") || song_id.starts_with("local-") {
+            None
+        } else {
+            self.srv.call("getSong", &format!("&id={}", api::enc(song_id))).ok().and_then(|v| {
+                let s = &v["song"];
+                s["albumId"].as_str().map(|id| (id.to_string(), s["coverArt"].as_str().unwrap_or("").to_string()))
+            })
+        };
+        match found {
+            Some((id, cover)) => self.open(album.to_string(), cover, Load::Album(id), true),
+            None => self.toast("Album not found"),
+        }
+    }
+
     fn toast(&mut self, s: &str) {
         self.toast = Some((s.to_string(), Instant::now()));
     }
@@ -861,6 +877,9 @@ fn main() {
     }
 
     let start_now = std::env::args().any(|a| a == "--now");
+    // Home's Now Playing asked for the playing song's album ("<song id>\t<album>")
+    let goto_album = std::fs::read_to_string("/tmp/saranpod_goto_album").ok();
+    let _ = std::fs::remove_file("/tmp/saranpod_goto_album");
     let mut app = App {
         srv,
         sys,
@@ -890,6 +909,10 @@ fn main() {
         dl_busy: false,
         dl_stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
+    if let Some((id, album)) = goto_album.as_deref().and_then(|g| g.trim_end().split_once('\t')) {
+        app.go_album(id, album);
+    }
+
     // tests and links: open an album page at start ("--album <id> <title> <cover>")
     if let Some(i) = std::env::args().position(|a| a == "--album") {
         let a: Vec<String> = std::env::args().skip(i + 1).take(3).collect();
@@ -963,6 +986,13 @@ fn main() {
                             saranpod_ui::nowplaying::save(app.np_style, w);
                             let name = saranpod_ui::nowplaying::STYLES[app.np_style];
                             app.toast(&format!("Style: {name}"));
+                        }
+                        Out::Album => {
+                            app.npui.reset();
+                            app.now = false;
+                            if let Some(sg) = st.song.clone() {
+                                app.go_album(&sg.id, &sg.album);
+                            }
                         }
                         Out::Used => {}
                     }
