@@ -356,6 +356,46 @@ fn end_active() {
     }
 }
 
+/// NTP time now: seconds since 1900 and the fraction, as AirPlay's timing packets carry it.
+fn ntp_now() -> [u8; 8] {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let secs = (d.as_secs() + 2_208_988_800) as u32;
+    let frac = ((d.subsec_nanos() as u64) << 32) / 1_000_000_000;
+    let mut o = [0u8; 8];
+    o[..4].copy_from_slice(&secs.to_be_bytes());
+    o[4..].copy_from_slice(&(frac as u32).to_be_bytes());
+    o
+}
+
+/// The sender keeps asking what time it is here (to keep the sound in step) and hangs up if no
+/// one answers: answer each request (type 0x52) with a reply (0x53), and ask it now and then too.
+fn timing(sock: UdpSocket, peer: Option<IpAddr>, port: Option<u16>, sh: Arc<Shared>) {
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut buf = [0u8; 128];
+    let mut asked = Instant::now() - Duration::from_secs(10);
+    while !sh.stop.load(Relaxed) {
+        if let (Some(ip), Some(p)) = (peer, port) {
+            if asked.elapsed() > Duration::from_secs(3) {
+                asked = Instant::now();
+                let mut q = [0u8; 32];
+                q[..4].copy_from_slice(&[0x80, 0xd2, 0x00, 0x07]);
+                q[24..].copy_from_slice(&ntp_now());
+                let _ = sock.send_to(&q, SocketAddr::new(ip, p));
+            }
+        }
+        let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+        if n >= 32 && buf[1] & 0x7f == 0x52 {
+            let got = ntp_now();
+            let mut a = [0u8; 32];
+            a[..4].copy_from_slice(&[0x80, 0xd3, 0x00, 0x07]);
+            a[8..16].copy_from_slice(&buf[24..32]); // their send time
+            a[16..24].copy_from_slice(&got);
+            a[24..32].copy_from_slice(&ntp_now());
+            let _ = sock.send_to(&a, from);
+        }
+    }
+}
+
 fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
     let local_ip = conn.local_addr().map(|a| a.ip()).ok();
     let peer = conn.peer_addr().ok();
@@ -367,6 +407,7 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
     let mut told = String::new();
     while let Some(req) = read_req(&mut rd) {
         let cseq = req.h("CSeq").unwrap_or("0").to_string();
+        log(&format!("{} {}", req.method, if req.method == "SETUP" { req.h("Transport").unwrap_or("") } else { "" }));
         let mut extra = String::new();
         match req.method.as_str() {
             "OPTIONS" => {
@@ -401,12 +442,10 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
                     s.lock().unwrap().client = Some((ip, cp));
                 }
                 extra.push_str(&format!("Transport: RTP/AVP/UDP;unicast;mode=record;server_port={pa};control_port={pc};timing_port={pt}\r\nSession: 1\r\nAudio-Jack-Status: connected\r\n"));
+                let tport = port("timing_port");
+                let stop_t = s.lock().unwrap().sh.clone();
                 std::thread::spawn(move || run_audio(s, a, c));
-                std::thread::spawn(move || {
-                    // timing requests are answered by nothing; keep the port open
-                    let _t = t;
-                    std::thread::sleep(Duration::from_secs(3600 * 12));
-                });
+                std::thread::spawn(move || timing(t, peer.map(|p| p.ip()), tport, stop_t));
             }
             "RECORD" => {
                 pause_music();
