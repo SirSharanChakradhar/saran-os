@@ -11,18 +11,21 @@ mkdir -p "$DATA"
 
 NEXT=/tmp/next
 export SARANPOD_HOME=1
+# Saran's journal (one file a day, kept): what opened, how it ended
+J() { d=/mnt/UDISK/saranpod/logs/journal; mkdir -p "$d"; echo "$(date '+%m-%d %H:%M:%S') home: $*" >> "$d/$(date +%Y-%m-%d).log"; }
 fails=0
 while :; do
 	rm -f "$NEXT" /tmp/saranpod_games
 	start=$(cut -d. -f1 /proc/uptime)
 	( cd "$PAK" && ./launch.sh )
 	code=$?
+	[ "$code" -ne 0 ] && J "Home screen ended with code $code"
 	[ -f /tmp/poweroff ] || [ -f /tmp/reboot ] && exit 0   # the start-up loop handles these
 
 	# crash guard: three quick failures in a row -> give up and let the card's menu run
 	now=$(cut -d. -f1 /proc/uptime)
 	if [ "$code" -ne 0 ] && [ $((now - start)) -lt 5 ]; then
-		fails=$((fails + 1)); [ $fails -ge 3 ] && exit 0
+		fails=$((fails + 1)); [ $fails -ge 3 ] && { J "Home screen failed 3 times in a row: falling back to the card's menu"; exit 0; }
 		continue
 	fi
 	fails=0
@@ -33,7 +36,17 @@ while :; do
 		# an app chosen in SaranPod
 		saranpod-sysd cpu performance
 		CMD=$(cat "$NEXT"); rm -f "$NEXT"
-		eval "$CMD"
+		J "open $CMD"
+		t0=$(cut -d. -f1 /proc/uptime)
+		eval "$CMD" 2>/tmp/saran-app-err.txt
+		code=$?
+		t1=$(cut -d. -f1 /proc/uptime)
+		if [ "$code" -ne 0 ]; then
+			J "app ended with code $code after $((t1 - t0)) s; its last errors:"
+			tail -n 15 /tmp/saran-app-err.txt | while IFS= read -r l; do J "  $l"; done
+		else
+			J "app closed after $((t1 - t0)) s"
+		fi
 		continue
 	fi
 	# plain exit (Menu held): fall through to the card's menu

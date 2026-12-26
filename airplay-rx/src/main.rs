@@ -25,7 +25,8 @@ const STATE: &str = "/tmp/saran-airplay.json";
 const ART: &str = "/tmp/saran-airplay-art.jpg";
 
 fn log(s: &str) {
-    eprintln!("{s}");
+    eprintln!("{} airplay: {s}", saranpod_hw::journal::stamp());
+    saranpod_hw::journal::line("airplay", s);
 }
 
 fn b64(s: &str) -> Vec<u8> {
@@ -547,6 +548,7 @@ fn handle(conn: TcpStream, key: Arc<rsa::RsaPrivateKey>) {
 }
 
 fn main() {
+    saranpod_hw::journal::catch_crashes("airplay");
     // the published text carries one byte past the key's own length: cut to what it declares
     let der = base64::engine::general_purpose::STANDARD.decode(AIRPORT_KEY).expect("key");
     let n = (((der[2] as usize) << 8) | der[3] as usize) + 4;

@@ -47,7 +47,8 @@ struct Shared {
 }
 
 fn log(msg: &str) {
-    eprintln!("saranpod-media: {msg}");
+    eprintln!("{} saranpod-media: {msg}", saranpod_hw::journal::stamp());
+    saranpod_hw::journal::line("media", msg);
 }
 
 /// Ask Saran Music something; None if it isn't running.
@@ -142,6 +143,7 @@ fn main() {
     if let Some(cmd) = std::env::args().nth(1) {
         return client(&cmd);
     }
+    saranpod_hw::journal::catch_crashes("media");
     let shared = Arc::new(Mutex::new(Shared::default()));
     let bus = Arc::new(Mutex::new(None::<mpris::Bus>));
 

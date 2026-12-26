@@ -21,6 +21,7 @@ use std::io::Write as _;
 use std::sync::OnceLock;
 
 static LOG: OnceLock<String> = OnceLock::new();
+static WHO: OnceLock<&'static str> = OnceLock::new();
 
 /// Log to /mnt/UDISK/userdata/tg5040/logs/<name>.txt (truncated on start).
 pub fn init_log(name: &str) {
@@ -29,12 +30,21 @@ pub fn init_log(name: &str) {
     let p = format!("{dir}/{name}.txt");
     let _ = std::fs::write(&p, "");
     let _ = LOG.set(p);
+    let who: &'static str = Box::leak(name.to_string().into_boxed_str());
+    let _ = WHO.set(who);
+    saranpod_hw::journal::catch_crashes(who);
 }
 
 pub fn log(msg: &str) {
     if let Some(p) = LOG.get() {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-            let _ = writeln!(f, "{msg}");
+            let _ = writeln!(f, "{} {msg}", saranpod_hw::journal::stamp());
+        }
+    }
+    // the journal gets everything but the speed measurements (those are only while profiling)
+    if let Some(who) = WHO.get() {
+        if !(msg.starts_with("frame ") || msg.starts_with("event: ") || msg.starts_with("dirty: ")) {
+            saranpod_hw::journal::line(who, msg);
         }
     }
     eprintln!("{msg}");

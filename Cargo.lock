@@ -2519,6 +2519,7 @@ name = "saranpod-media"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "saranpod-hw",
  "serde_json",
  "zbus",
 ]

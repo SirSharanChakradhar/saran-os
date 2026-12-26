@@ -5,6 +5,7 @@
 //! file lock while it reads, changes, saves and applies, so they never fight.
 
 pub mod conf;
+pub mod journal;
 
 use std::fs;
 use std::io::Write;

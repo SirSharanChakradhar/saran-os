@@ -20,7 +20,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 fn log(m: &str) {
-    eprintln!("sysd: {m}");
+    eprintln!("{} sysd: {m}", hw::journal::stamp());
+    hw::journal::line("sysd", m);
 }
 
 /// Written to the sysd log file even from a one-off command (whose own output is usually
@@ -63,6 +64,7 @@ fn log_battery(level: i32, chg: bool) {
         return;
     }
     LAST.store(now, Ordering::Relaxed);
+    hw::journal::line("battery", &hw::journal::battery());
     let old = fs::read_to_string(&f).unwrap_or_default();
     let keep: Vec<&str> = old.lines().filter(|l| l.split(' ').next().and_then(|t| t.parse::<u64>().ok()).is_some_and(|t| t + 2 * 86400 > now)).collect();
     put(&f, &format!("{}{now} {level} {}\n", keep.iter().map(|l| format!("{l}\n")).collect::<String>(), chg as u8));
@@ -132,6 +134,31 @@ fn pids(name: &str) -> Vec<i32> {
     }
     v
 }
+/// Trouble the kernel reported since the last look (a program crashing, memory running out,
+/// storage errors): copied into the journal, where the rest of the story is.
+fn kernel_problems() {
+    static SEEN: std::sync::Mutex<f64> = std::sync::Mutex::new(-1.0);
+    let Ok(o) = std::process::Command::new("dmesg").output() else { return };
+    let text = String::from_utf8_lossy(&o.stdout);
+    let mut seen = SEEN.lock().unwrap();
+    let first = *seen < 0.0;
+    for l in text.lines() {
+        let Some(t) = l.strip_prefix('[').and_then(|r| r.split(']').next()).and_then(|t| t.trim().parse::<f64>().ok()) else { continue };
+        if t <= *seen {
+            continue;
+        }
+        *seen = t;
+        let lo = l.to_lowercase();
+        let bad = ["segfault", "out of memory", "killed process", "oom-kill", "unable to handle", "bug:", "kernel panic", "i/o error", "fs error", "not properly unmounted", "ext4-fs error", "mmc1: error", "timeout waiting", "hung task", "watchdog timeout", "soft lockup"];
+        if bad.iter().any(|b| lo.contains(b)) {
+            hw::journal::line("kernel", l);
+        }
+    }
+    if first {
+        hw::journal::line("kernel", "(earlier kernel messages from this start checked)");
+    }
+}
+
 /// The battery's voltage (volts), the reading a confused fuel gauge can't fake.
 fn volts() -> Option<f32> {
     fs::read_to_string("/sys/class/power_supply/axp2202-battery/voltage_now").ok()?.trim().parse::<f32>().ok().map(|uv| uv / 1_000_000.0).filter(|v| *v > 2.5)
@@ -549,6 +576,12 @@ fn step(what: u16, dir: i32) {
 }
 
 fn daemon() {
+    hw::journal::catch_crashes("sysd");
+    let up = fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse::<u64>().ok()).unwrap_or(0);
+    if up < 90 {
+        log(&format!("Brick started ({}); last boot ended: {}", hw::journal::battery(), fs::read_to_string("/mnt/UDISK/saranpod/logs/last-off").unwrap_or_else(|_| "unknown (power cut, crash or held power button)".into()).trim()));
+        let _ = fs::remove_file("/mnt/UDISK/saranpod/logs/last-off");
+    }
     let s = hw::load();
     std::thread::spawn(move || {
         wifi(s.wifi);
@@ -589,6 +622,20 @@ fn daemon() {
             if let Some(p) = pct {
                 count_cycles(p);
                 log_battery(p, chg);
+            }
+            kernel_problems();
+            // a heartbeat each minute: after a sudden restart, the last one shows the moment
+            // and the battery just before (the clue to a power dip versus a freeze)
+            {
+                use std::sync::atomic::{AtomicU64, Ordering};
+                static BEAT: AtomicU64 = AtomicU64::new(0);
+                let n = BEAT.fetch_add(1, Ordering::Relaxed);
+                if n % 2 == 0 {
+                    let mem = fs::read_to_string("/proc/meminfo").ok().and_then(|t| t.lines().find(|l| l.starts_with("MemAvailable")).map(|l| l.split_whitespace().nth(1).unwrap_or("").to_string())).unwrap_or_default();
+                    let load = fs::read_to_string("/proc/loadavg").unwrap_or_default().split(' ').next().unwrap_or("").to_string();
+                    let temp = fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok().and_then(|t| t.trim().parse::<i32>().ok()).map(|t| format!("{} C", t / 1000)).unwrap_or_default();
+                    hw::journal::line("beat", &format!("{} · free {} MB · load {load} · {temp}", hw::journal::battery(), mem.parse::<u64>().unwrap_or(0) / 1024));
+                }
             }
             match pct {
                 // the gauge can report a false low for a while (seen after waking from deep
@@ -836,7 +883,9 @@ fn power(off: bool) -> ! {
         }
         libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
     }
-    log(if off { "power off" } else { "restart" });
+    log(&format!("{} ({})", if off { "power off" } else { "restart" }, hw::journal::battery()));
+    // the next start says how this one ended (a missing note = power cut or a crash)
+    let _ = fs::write("/mnt/UDISK/saranpod/logs/last-off", format!("{} {} at {}", hw::journal::stamp(), if off { "powered off" } else { "restarted" }, hw::journal::battery()));
     stop_everything();
     if off {
         sleep(Duration::from_millis(500));

@@ -4070,9 +4070,9 @@ fn main() {
                 log(&format!("deep sleep waits: {w}"));
             }
             if due && why.is_none() {
-                log("deep sleep");
+                log(&format!("deep sleep ({})", saranpod_hw::journal::battery()));
                 deep_sleep();
-                log("woke from deep sleep");
+                log(&format!("woke from deep sleep ({})", saranpod_hw::journal::battery()));
                 off_since = None;
                 woke_at = Some(Instant::now());
                 screen_on = true;

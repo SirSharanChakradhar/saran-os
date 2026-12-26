@@ -25,7 +25,8 @@ const VOICES: &str = "/mnt/SDCARD/Saran/Voice";
 const MUSIC: &str = "/usr/saranpod/SaranPod Music.pak/saranpod-music";
 
 fn log(s: &str) {
-    eprintln!("homemode: {s}");
+    eprintln!("{} homemode: {s}", saranpod_hw::journal::stamp());
+    saranpod_hw::journal::line("homemode", s);
 }
 
 fn cfg_in(file: &str, key: &str) -> Option<String> {
@@ -277,6 +278,7 @@ fn mark(set: &mut HashSet<String>, key: String, today: &str) {
 }
 
 fn main() {
+    saranpod_hw::journal::catch_crashes("homemode");
     let mut memo_cache: Vec<Memo> = vec![];
     let mut memo_at: Option<Instant> = None;
     let mut done = said();
