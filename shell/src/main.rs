@@ -2305,8 +2305,8 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
 /// App Library: category folders (2×2 icon previews), or the icon grid of one category.
 fn draw_library(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
-    // the library's width: it ends where the side rail begins
-    const LW: f32 = wd::RAIL_EDGE + 26.0;
+    // the library has the whole width: no side rail here (A opens, B goes back, as everywhere)
+    const LW: f32 = W as f32;
     let wp = wallpaper(app, None);
     wd::backdrop(g, wp.as_deref(), accent, 0x66000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
@@ -2369,7 +2369,6 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             if let Some((x, y)) = glow {
                 g.focus_card(x, y, tw, tw, 40.0);
             }
-            wd::rail_hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]);
         }
         Some((ci, ai)) => {
             let (name, list) = &cats[ci];
@@ -2426,10 +2425,12 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                             }
                             wd::rail_hints(g, &[], &[("B", "Close"), ("A", "Choose")]);
                         }
-                        None => wd::rail_hints(g, &[("MENU", "Home"), ("Y", y), ("X", "Options")], &[("B", "Back"), ("A", "Open")]),
+                        None => {
+                            let _ = y; // Y pins and X opens the menu, no rail needed
+                        }
                     }
                 }
-                None => wd::rail_hints(g, &[("MENU", "Home")], &[("B", "Back"), ("A", "Open")]),
+                None => {}
             }
         }
     }
@@ -2850,8 +2851,8 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     }
     app.wscroll = app.wscroll.min(rows.saturating_sub(2));
     let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (wd::RAIL_EDGE + m - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // beside the side rail
-    let top = 76.0 + (628.0 - 76.0 - (2.0 * cell + gap)) / 2.0;
+    let cell = (W as f32 - 2.0 * m - 20.0 - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // the whole width (no side rail)
+    let top = 76.0 + (H as f32 - 24.0 - 76.0 - (2.0 * cell + gap)) / 2.0;
     let mut glow: Option<(f32, f32, f32)> = None; // drawn last: see the App Library
     for &(i, r, c, span) in &slots {
         if r < app.wscroll || r > app.wscroll + 1 {
@@ -2880,15 +2881,10 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     if rows > 2 {
         for r in 0..rows - 1 {
             let on = r == app.wscroll;
-            g.pill(wd::RAIL_EDGE + 8.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
+            g.pill(W as f32 - 26.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
         }
     }
-    let add = if sel < NW && app.cfg.home.iter().any(|h| h == WIDGETS[sel].0) { "Remove from Home" } else { "Add to Home" };
-    if sel < NW && apps::is_app(WIDGETS[sel].0) {
-        wd::rail_hints(g, &[("Y", add)], &[("B", "Back"), ("A", "Open")]);
-    } else {
-        wd::rail_hints(g, &[("▶", "Home")], &[("B", "Back"), ("A", add)]);
-    }
+    // no side rail on this page: the green check shows what is on Home
 }
 
 // ---------------------------------------------------------------- Control Centre (iOS 27)
@@ -2998,7 +2994,7 @@ fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
 fn widget_targets(clocks: bool) -> Vec<(usize, Rect4)> {
     let slots = wslots(clocks);
     let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (wd::RAIL_EDGE + m - 2.0 * m - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // beside the side rail
+    let cell = (W as f32 - 2.0 * m - 20.0 - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // as draw_widgets_page: the whole width
     slots
         .iter()
         .map(|&(i, r, c, span)| (i, (m + c as f32 * (cell + gap), r as f32 * (cell + gap), cell * span as f32 + gap * (span as f32 - 1.0), cell)))
