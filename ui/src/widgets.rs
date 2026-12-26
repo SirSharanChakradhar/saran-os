@@ -399,13 +399,25 @@ pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
     side_rail_np(g, items, focus, None)
 }
 
-// ---- every app's rail folds into its Home button while the d-pad moves, and comes back
-// out 2.5 s after it stops (design: the content is what you are looking at while browsing)
+// ---- full-screen apps (photos, a calendar grid) fold their rail into its Home button while
+// the d-pad moves, so the content gets the room; it comes back on a face button or 4 s after
+// the d-pad stops. List apps keep a still rail: folding there gains nothing but motion.
 
 static RAIL_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RAIL_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RAIL_FOLD: std::sync::Mutex<(f32, u64)> = std::sync::Mutex::new((0.0, 0));
-const RAIL_BACK_MS: u64 = 2500;
+const RAIL_BACK_MS: u64 = 4000;
+static RAIL_IMMERSIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This frame's screen is full-screen content: its rail (drawn next) may fold away.
+pub fn rail_immersive() {
+    RAIL_IMMERSIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A face button was pressed: the rail comes back at once.
+pub fn rail_show() {
+    RAIL_MOVED.store(0, std::sync::atomic::Ordering::Relaxed);
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -493,8 +505,9 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
 pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
-    // a rail you are moving on stays; otherwise it folds while the d-pad moves
-    if focus.is_none() {
+    // only on full-screen content, and never a rail you are moving on
+    let immersive = RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if focus.is_none() && immersive {
         let f = rail_fold_now();
         if f > 0.001 {
             return side_rail_fold(g, items, f);
@@ -605,7 +618,7 @@ pub fn rail_hints_h(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) 
 /// A horizontal dock: the buttons in a glass capsule at the bottom right, Home at its end.
 /// Like the side rail, it folds (to the right, into Home) while the d-pad moves.
 pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
-    let f = rail_fold_now();
+    let f = if RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed) { rail_fold_now() } else { 0.0 };
     let e = f * f * (3.0 - 2.0 * f);
     let (item, step, home) = (66.0f32, 80.0f32, 80.0f32);
     let cy = H as f32 - 22.0 - home / 2.0;

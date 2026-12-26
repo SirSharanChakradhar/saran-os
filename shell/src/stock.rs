@@ -31,6 +31,11 @@ pub fn horizontal(key: &str) -> bool {
     key == "calapp"
 }
 
+/// Full-screen content: the buttons fold away while you move (see widgets::rail_immersive).
+pub fn immersive(key: &str) -> bool {
+    matches!(key, "calapp" | "gallery")
+}
+
 pub fn is_stock(key: &str) -> bool {
     STOCK.iter().any(|s| s.0 == key)
 }

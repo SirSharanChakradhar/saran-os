@@ -197,9 +197,10 @@ impl Gallery {
         let dt = self.tick.elapsed().as_secs_f32().min(0.1);
         self.tick = Instant::now();
         if open {
-            // the rail comes back out once you stop moving (in the viewer, only with the details on)
-            let idle = self.moved.elapsed() > Duration::from_millis(2500);
-            self.fold_to = if idle && (!self.view || self.chrome) { 0.0 } else { 1.0 };
+            // the grid: the rail folds while you move, back 4 s after you stop. A photo: its
+            // controls show and hide with A only, never on a timer
+            let idle = self.moved.elapsed() > Duration::from_millis(4000);
+            self.fold_to = if self.view { if self.chrome { 0.0 } else { 1.0 } } else if idle { 0.0 } else { 1.0 };
             if (self.fold - self.fold_to).abs() > 0.001 {
                 let step = dt / 0.3;
                 self.fold = if self.fold < self.fold_to { (self.fold + step).min(self.fold_to) } else { (self.fold - step).max(self.fold_to) };
@@ -233,6 +234,7 @@ impl Gallery {
     pub fn button(&mut self, b: u8) -> bool {
         use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
         let n = self.shown().len();
+        self.moved = Instant::now() - Duration::from_secs(10); // a face button: the rail comes back
         match b {
             B_MENU => return true,
             B_B if self.view => {
@@ -246,7 +248,6 @@ impl Gallery {
                 self.view = true;
                 self.chrome = true;
                 self.zoom = self.cell_at.map(|c| (Instant::now(), c));
-                self.moved = Instant::now() - Duration::from_secs(1); // rail out soon
                 self.open_full();
             }
             B_Y if self.view && n > 0 => {

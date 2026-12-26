@@ -403,6 +403,9 @@ impl Apps {
         if crate::stock::is_stock(k) {
             self.stock.draw(g, k, sys);
             let (l, r) = self.stock.hints(k);
+            if crate::stock::immersive(k) {
+                wd::rail_immersive();
+            }
             // wide screens (Calendar) take their buttons as a dock along the bottom
             if crate::stock::horizontal(k) {
                 wd::rail_hints_h(g, &l, &r);

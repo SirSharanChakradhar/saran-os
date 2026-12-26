@@ -3455,6 +3455,7 @@ fn main() {
                     app.sys.backlight(screen_on);
                 }
                 Event::JoyButtonDown { button_idx, which, .. } if screen_on => {
+                    saranpod_ui::widgets::rail_show();
                     app.last_input = Instant::now();
                     // a question from Claude comes first, on any screen (real buttons only)
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
