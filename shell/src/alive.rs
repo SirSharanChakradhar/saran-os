@@ -11,15 +11,19 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-const M: f32 = 97.0; // side margin
-const WY: f32 = 76.0; // widgets' top
-const WS: f32 = 391.0; // small widget
-const WGAP: f32 = 47.0;
-const WR: f32 = 55.0; // widget corner
-const IY: f32 = 530.0; // app row's top
-const IS: f32 = 151.0; // app icon
-const IR: f32 = 34.0; // icon corner
-const PITCH: f32 = 226.0;
+// One step smaller than the iPhone mini, as the mini is one step smaller than the Pro
+// (each size × mini/Pro again): widget 412 → 391 → 371, grid 882 → 829 → 779, icon 157 → 151 → 145.
+const M: f32 = 122.0; // side margin: (1024 − 779) / 2
+const WY: f32 = 88.0; // widgets' top
+const WS: f32 = 371.0; // small widget
+const WGAP: f32 = 37.0; // 779 − 2 × 371
+const WR: f32 = 52.0; // widget corner
+const IY: f32 = 525.0; // app row's top
+const IS: f32 = 145.0; // app icon
+const IR: f32 = 33.0; // icon corner
+const PITCH: f32 = 211.0; // (779 − 145) / 3
+const NAME: f32 = 29.0; // names under widgets and apps
+const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT: f32 = 1.06; // a focused item grows this much
 const LIFT_MS: f32 = 140.0;
 const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
@@ -53,7 +57,7 @@ pub fn busy(app: &App) -> bool {
     }
     let a = ANIM.lock().unwrap();
     let Some(a) = a.as_ref() else { return false };
-    a.since.elapsed().as_millis() < LIFT_MS as u128 + 20
+    a.since.elapsed().as_millis() < LIFT_MS as u128 + 120 // past the end, so the settled frame is drawn
         || a.fade.is_some()
         || (app.music.playing && a.last.elapsed() >= FRAME)
 }
@@ -203,6 +207,26 @@ fn backdrop(g: &mut Gfx, app: &App) {
     }
 }
 
+/// Lay a see-through layer (premultiplied, the same size as the screen) over it: a plain
+/// "over" per pixel, skipping the empty ones, many times quicker than a general draw.
+fn over(g: &mut Gfx, layer: &Pixmap) {
+    let (s, d) = (layer.data(), g.px.data_mut());
+    for (sp, dp) in s.chunks_exact(4).zip(d.chunks_exact_mut(4)) {
+        let a = sp[3] as u32;
+        if a == 0 {
+            continue;
+        }
+        if a == 255 {
+            dp.copy_from_slice(sp);
+            continue;
+        }
+        let k = 255 - a;
+        for i in 0..4 {
+            dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
+        }
+    }
+}
+
 /// Copy a W×H window of a bigger picture, from (ox, oy), onto the screen.
 fn copy_at(g: &mut Gfx, src: &Pixmap, ox: usize, oy: usize) {
     let (sw, row) = (src.width() as usize * 4, W as usize * 4);
@@ -248,10 +272,36 @@ fn step_lift(app: &App) {
 
 // ---- drawing
 
+/// The widgets and apps, drawn once into a see-through layer and reused while only the clouds
+/// move; drawn again when focus, the song or the minute changes.
+static FG: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+
 pub fn draw(g: &mut Gfx, app: &mut App) {
     backdrop(g, app);
     step_lift(app);
+    let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
+    let (cur, prev, e) = *LIFTS.lock().unwrap();
+    let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}", e, app.art.is_some(), app.cfg.pins.join(";"));
+    let mut fg = FG.lock().unwrap();
+    if fg.as_ref().map(|x| &x.0) != Some(&key) {
+        // draw into an empty layer by lending it to the drawing code
+        let mut layer = fg.take().map(|x| x.1).unwrap_or_else(|| Pixmap::new(W, H).expect("pixmap"));
+        layer.fill(tiny_skia::Color::TRANSPARENT);
+        std::mem::swap(&mut g.px, &mut layer);
+        foreground(g, app);
+        std::mem::swap(&mut g.px, &mut layer);
+        *fg = Some((key, layer));
+    }
+    if let Some((_, layer)) = fg.as_ref() {
+        over(g, layer);
+    }
+    drop(fg);
+    music_bars(g, app);
     wd::status_bar(g, &app.sys, M, W as f32 - M, true);
+}
+
+fn foreground(g: &mut Gfx, app: &mut App) {
     music_widget(g, app);
     panchang_widget(g, app);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
@@ -267,8 +317,8 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             Some(key) => crate::draw_app_icon(g, app, "stock", key, x + (w - s) / 2.0, y + (h - s) / 2.0, s),
             None => crate::draw_app_icon(g, app, "app", &crate::pak_name(launch), x + (w - s) / 2.0, y + (h - s) / 2.0, s),
         }
-        let name = g.fit(F::Semi, 30.0, &crate::dock_name(launch), PITCH - 12.0);
-        g.text(F::Semi, 30.0, &name, M + k as f32 * PITCH + IS / 2.0, IY + IS + 38.0, 0xffffffff, Align::Center);
+        let name = g.fit(F::Semi, NAME, &crate::dock_name(launch), PITCH - 12.0);
+        g.text(F::Semi, NAME, &name, M + k as f32 * PITCH + IS / 2.0, IY + IS + 36.0, 0xffffffff, Align::Center);
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
@@ -280,7 +330,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 fn music_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Music, 0);
     let (x, y, w, h) = lift_k((0, 0), M, WY, WS, WS);
-    let k = w / WS; // everything inside grows with the widget
+    let k = w / BASE; // everything inside follows the widget's size
     let pad = 40.0 * k;
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
@@ -301,15 +351,6 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
             g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 70.0 * k, 0xccffffff);
         }
     }
-    // three little level bars, top right: they move while the song plays
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as f32 / 1000.0;
-    let accent = gfx::shade(palette(art.as_ref())[0], 1.6) | 0xff000000;
-    for i in 0..3 * song.is_some() as usize {
-        let lvl = if app.music.playing { 0.35 + 0.65 * ((t * (2.1 + i as f32 * 0.7) + i as f32 * 1.7).sin() * 0.5 + 0.5) } else { 0.3 };
-        let bh = 44.0 * k * lvl;
-        let bx = x + w - pad - 34.0 * k + i as f32 * 13.0 * k;
-        g.pill(bx, y + pad + 44.0 * k - bh, 8.0 * k, bh, 4.0 * k, accent);
-    }
     let (title, artist) = match song.as_ref() {
         Some(s) => (s.title.clone(), s.artist.clone()),
         None => ("Not Playing".to_string(), "Press A for Music".to_string()),
@@ -319,13 +360,32 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let artist = g.fit(F::Med, 32.0 * k, &artist, tw);
     g.text(F::Bold, 40.0 * k, &title, x + pad, y + h - pad - 50.0 * k, 0xffffffff, Align::Left);
     g.text(F::Med, 32.0 * k, &artist, x + pad, y + h - pad - 8.0 * k, 0xb3ffffff, Align::Left);
-    g.text(F::Semi, 30.0, "Music", M + WS / 2.0, WY + WS + 40.0, 0xffffffff, Align::Center);
+    g.text(F::Semi, NAME, "Music", M + WS / 2.0, WY + WS + 38.0, 0xffffffff, Align::Center);
+}
+
+/// Three little level bars, top right of the music widget: they move while the song plays
+/// (drawn every frame, over the saved layer).
+fn music_bars(g: &mut Gfx, app: &mut App) {
+    let song = app.music.song.clone();
+    let art = app.art.clone().filter(|_| song.is_some());
+    let (x, y, w, _h) = lift_k((0, 0), M, WY, WS, WS);
+    let k = w / BASE;
+    let pad = 40.0 * k;
+    // three little level bars, top right: they move while the song plays
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as f32 / 1000.0;
+    let accent = gfx::shade(palette(art.as_ref())[0], 1.6) | 0xff000000;
+    for i in 0..3 * song.is_some() as usize {
+        let lvl = if app.music.playing { 0.35 + 0.65 * ((t * (2.1 + i as f32 * 0.7) + i as f32 * 1.7).sin() * 0.5 + 0.5) } else { 0.3 };
+        let bh = 44.0 * k * lvl;
+        let bx = x + w - pad - 34.0 * k + i as f32 * 13.0 * k;
+        g.pill(bx, y + pad + 44.0 * k - bh, 8.0 * k, bh, 4.0 * k, accent);
+    }
 }
 
 fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 0);
     let (x, y, w, h) = lift_k((1, 0), M + WS + WGAP, WY, WS, WS);
-    let k = w / WS;
+    let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let off = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
@@ -358,12 +418,19 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 50.0 * k, 0xffffffff, Align::Left);
     // Rahu Kalam while it is still ahead today, else the nakshatra
     let line = match d.kalam.iter().find(|q| q.0 == "Rahu Kalam" && q.2 > now) {
-        Some(r) => format!("Rahu {} – {}", at(r.1), at(r.2)),
+        Some(r) => {
+            let (a, b) = (at(r.1), at(r.2));
+            // "5:00 – 6:44 pm" when both are in the same half of the day
+            match (a.rsplit_once(' '), b.rsplit_once(' ')) {
+                (Some((a0, ha)), Some((_, hb))) if ha == hb => format!("Rahu {a0} – {b}"),
+                _ => format!("Rahu {a} – {b}"),
+            }
+        }
         None => d.nakshatra.0.clone(),
     };
     let line = g.fit(F::Semi, 30.0 * k, &line, tw);
     g.text(F::Semi, 30.0 * k, &line, x + pad, y + h - pad - 8.0 * k, 0xffffb35c, Align::Left);
-    g.text(F::Semi, 30.0, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 40.0, 0xffffffff, Align::Center);
+    g.text(F::Semi, NAME, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 38.0, 0xffffffff, Align::Center);
 }
 
 /// The moon as it looks tonight: lit fraction and side (flipped south of the equator).
