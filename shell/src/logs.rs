@@ -1,5 +1,6 @@
 //! Logs: every log Saran and its apps write, listed newest first, and a full-screen
 //! viewer (Settings > Logs). Errors are red and warnings orange, so a problem stands out.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::gfx::{Align, Gfx, F, H, W};
 use saranpod_ui::widgets as wd;
@@ -130,7 +131,7 @@ impl Viewer {
             let mut cur = String::new();
             for c in l.chars() {
                 cur.push(c);
-                if g.fonts.width(F::Med, 18.0, &cur) > width {
+                if g.fonts.width(F::Med, size::CAPTION, &cur) > width {
                     let last = cur.pop().unwrap();
                     out.push(std::mem::take(&mut cur));
                     cur.push(last);
@@ -181,16 +182,16 @@ impl Viewer {
         }
         g.fill(color::BLACK);
         wd::status(g, sys, 48.0, W as f32 - 48.0);
-        g.text(F::Bold, 34.0, &self.log.name, X0, 104.0, color::WHITE, Align::Left);
+        g.text(F::Bold, size::TITLE3, &self.log.name, X0, 104.0, color::WHITE, Align::Left);
         let n = self.lines.len();
         let shown = format!("{} lines · {}", n, self.log.info());
-        g.text(F::Med, 19.0, &shown, wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
+        g.text(F::Med, size::CAPTION, &shown, wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
         let y0 = 140.0;
         if n == 0 {
-            g.text(F::Med, 22.0, "This log is empty", wd::RAIL_EDGE / 2.0, H as f32 / 2.0, 0x80ffffff, Align::Center);
+            g.text(F::Med, size::CAPTION, "This log is empty", wd::RAIL_EDGE / 2.0, H as f32 / 2.0, 0x80ffffff, Align::Center);
         }
         for (i, l) in self.lines.iter().skip(self.top).take(Self::rows()).enumerate() {
-            g.text(F::Med, 18.0, l, X0, y0 + (i as f32 + 1.0) * LH - 6.0, colour(l), Align::Left);
+            g.text(F::Med, size::CAPTION, l, X0, y0 + (i as f32 + 1.0) * LH - 6.0, colour(l), Align::Left);
         }
         // where we are in the log
         if n > Self::rows() {

@@ -5,6 +5,7 @@
 //! through them; X deletes (pressed twice); Y makes it the wallpaper. Thumbnails are made on a
 //! thread, only for the rows on screen, so a big folder opens at once. The side rail folds
 //! into its Home button while you browse and comes back when you stop.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use std::collections::{HashMap, HashSet};
@@ -342,8 +343,8 @@ impl Gallery {
         if shown.is_empty() {
             let cx = W as f32 / 2.0;
             g.glyph("photo", cx, 430.0, 72.0, 0x80ffffff);
-            g.text(F::Semi, 30.0, "No photos yet", cx, 520.0, color::WHITE, Align::Center);
-            g.text(F::Med, 22.0, "Screenshots (a light button) and the SD card's Pictures folder show here", cx, 560.0, color::TEXT2, Align::Center);
+            g.text(F::Semi, size::BODY, "No photos yet", cx, 520.0, color::WHITE, Align::Center);
+            g.text(F::Med, size::CAPTION, "Screenshots (a light button) and the SD card's Pictures folder show here", cx, 560.0, color::TEXT2, Align::Center);
             self.cell_at = None;
         } else {
             let row = self.sel / COLS;
@@ -391,16 +392,16 @@ impl Gallery {
             (None, Some(p)) => format!("{} · {} of {}", day_text(p.when), self.sel + 1, shown.len()),
             (None, None) => String::new(),
         };
-        g.text(F::Med, 24.0, &sub, x0 + tw + 24.0, 136.0, 0xa6ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, 0xa6ffffff, Align::Left);
         // tabs: L1 / R1
         let mut tx = x0;
         for (i, t) in TABS.iter().enumerate() {
-            let w = g.fonts.width(F::Semi, 22.0, t) + 32.0;
+            let w = g.fonts.width(F::Semi, size::CAPTION, t) + 32.0;
             g.pill(tx, 170.0, w, 40.0, 20.0, if i == self.tab { color::WHITE } else { color::FILL2 });
-            g.text(F::Semi, 22.0, t, tx + w / 2.0, 198.0, if i == self.tab { color::BLACK } else { color::WHITE }, Align::Center);
+            g.text(F::Semi, size::CAPTION, t, tx + w / 2.0, 198.0, if i == self.tab { color::BLACK } else { color::WHITE }, Align::Center);
             tx += w + 10.0;
         }
-        g.text(F::Med, 20.0, "L1 / R1", tx + 6.0, 197.0, 0x66ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, "L1 / R1", tx + 6.0, 197.0, 0x66ffffff, Align::Left);
         let rail = [RailItem { glyph: "back", key: "B", name: "Close", tint: false }, RailItem { glyph: "check", key: "A", name: "Open", tint: true }];
         side_rail_fold(g, &rail, self.fold);
     }
@@ -456,18 +457,18 @@ impl Gallery {
         g.vgradient(0.0, H as f32 - 170.0, W as f32, 170.0, 0x00000000, 0xcc000000);
         let name = p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let place = ["", "Screenshots", "Pictures", "Wallpapers"][p.tab];
-        g.text(F::Semi, 28.0, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
+        g.text(F::Semi, size::BODY, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
         if self.confirm.is_some() {
-            g.text(F::Semi, 22.0, "Press X again to delete this photo", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
+            g.text(F::Semi, size::CAPTION, "Press X again to delete this photo", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
         }
         let info = format!("{place} · {} of {} · {:.1} MB", self.sel + 1, shown.len(), p.bytes as f32 / 1_048_576.0);
-        g.text(F::Med, 21.0, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
-        let nm = g.fit(F::Med, 18.0, &name, 600.0);
-        g.text(F::Med, 18.0, &nm, 44.0, H as f32 - 112.0, 0x80ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
+        let nm = g.fit(F::Med, size::CAPTION, &name, 600.0);
+        g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, 0x80ffffff, Align::Left);
         if let Some((n, _)) = &self.note {
-            let w = g.fonts.width(F::Semi, 24.0, n) + 48.0;
+            let w = g.fonts.width(F::Semi, size::CAPTION, n) + 48.0;
             g.pill(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
-            g.text(F::Semi, 24.0, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);
+            g.text(F::Semi, size::CAPTION, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);
         }
         side_rail_fold(g, &rail, self.fold);
     }

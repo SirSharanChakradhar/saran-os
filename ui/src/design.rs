@@ -5,7 +5,7 @@
 //! names) are functions every screen calls. Nothing outside this file should pick its own
 //! corner radius, glass or focus glow.
 //!
-//! Sections: colour, shape (radius), glass, focus, grid sizes, tiles.
+//! Sections: colour, type, shape (radius), glass, focus, grid sizes, tiles.
 use crate::gfx::{self, Align, F, Gfx, W};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,6 +37,30 @@ pub mod color {
     /// Saran's own: its red (the default accent) and Panchang's saffron.
     pub const SARAN_RED: u32 = 0xffc71432;
     pub const SAFFRON: u32 = 0xffff9933;
+}
+
+// ---------------------------------------------------------------- type
+
+/// Saran's type scale (px; the Text size setting scales all of it). Apple's roles with the
+/// design guide's floor: nothing below 26 px. Weight is chosen where the text is drawn
+/// (Bold for titles, Semi for labels, Med for reading text). Display numerals (clocks,
+/// the calendar's date) are sized to their card and are not on the scale.
+pub mod size {
+    /// The smallest text anywhere: names under icons, hints, badges, small labels.
+    pub const CAPTION: f32 = 26.0;
+    /// Reading text and list rows.
+    pub const BODY: f32 = 30.0;
+    /// A row's or card's main line.
+    pub const HEADLINE: f32 = 32.0;
+    /// Section titles.
+    pub const TITLE3: f32 = 36.0;
+    /// Screen titles.
+    pub const TITLE2: f32 = 44.0;
+    /// Big titles (an app's first screen; Apple's Large Title).
+    pub const TITLE1: f32 = 52.0;
+    /// A button's letter inside its badge (a symbol, not reading text).
+    pub const BADGE: f32 = 20.0;
+
 }
 
 // ---------------------------------------------------------------- shape
@@ -125,9 +149,9 @@ pub const PITCH: f32 = (W as f32 - 2.0 * MARGIN - ICON) / (COLS as f32 - 1.0);
 /// One app row to the next (tile, name, gap).
 pub const ROWH: f32 = 168.0;
 /// Names under tiles, and a widget's second line (Saran's smallest text).
-pub const NAME: f32 = 26.0;
+pub const NAME: f32 = size::CAPTION;
 /// A widget's main line.
-pub const TITLE: f32 = 30.0;
+pub const TITLE: f32 = size::BODY;
 /// Inside padding of a widget or folder.
 pub const PAD: f32 = 28.0;
 /// How much a focused tile grows.
@@ -174,4 +198,23 @@ pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
 pub fn art(x: f32, y: f32, w: f32) -> (f32, f32, f32) {
     let s = w * ICON_ART;
     (x + (w - s) / 2.0, y + (w - s) / 2.0, s)
+}
+
+// ---------------------------------------------------------------- badges
+
+/// A button's letter (A, B, X, Y…) in a dark round badge of radius `r`, centred at (cx, cy).
+pub fn key_badge(g: &mut Gfx, cx: f32, cy: f32, r: f32, key: &str) {
+    g.circle(cx, cy, r, 0xf2141416);
+    g.ring(cx, cy, r, 1.5, 0x80ffffff);
+    let s = size::BADGE * r / 15.0;
+    g.text(F::Bold, s, key, cx, cy + s * 0.36, color::WHITE, Align::Center);
+}
+
+/// A button's letter on a light chip, `h` tall, starting at (x, y): returns its width.
+pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
+    let f = if key.is_ascii() { F::Bold } else { F::Semi }; // the bold face lacks arrows
+    let w = g.fonts.width(f, size::BADGE, key).max(16.0) + 18.0;
+    g.pill(x, y, w, h, h / 2.0, 0xe6ffffff);
+    g.text(f, size::BADGE, key, x + w / 2.0, y + h / 2.0 + size::BADGE * 0.36, 0xff111114, Align::Center);
+    w
 }

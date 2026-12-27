@@ -5,6 +5,7 @@
 //! or runs a scene; temperature and humidity show as readings. It talks to Home Assistant's
 //! REST API with a long-lived access token (Settings › Accounts › Home Assistant), and keeps
 //! itself fresh every few seconds while open.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use serde_json::{Value, json};
@@ -460,8 +461,8 @@ impl HomeApp {
                 if n == 0 { "No accessories yet".into() } else { format!("{n} room{} · {on} on", if n == 1 { "" } else { "s" }) }
             }
         };
-        let sub = g.fit(F::Med, 24.0, &sub, right - x0 - tw - 30.0);
-        g.text(F::Med, 24.0, &sub, x0 + tw + 24.0, 136.0, if self.error.is_some() && self.note.is_none() { 0xffff6961 } else { 0xa6ffffff }, Align::Left);
+        let sub = g.fit(F::Med, size::CAPTION, &sub, right - x0 - tw - 30.0);
+        g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, if self.error.is_some() && self.note.is_none() { 0xffff6961 } else { 0xa6ffffff }, Align::Left);
 
         let press = self.cur_ents().get(self.tile).and_then(|e| action(e)).map(|a| if a.1 == "turn_on" { "Run" } else { "Turn" }).unwrap_or("Open");
         let rail = [
@@ -478,9 +479,9 @@ impl HomeApp {
             };
             let cx = (x0 + right) / 2.0;
             g.glyph("house", cx, H as f32 / 2.0 - 70.0, 72.0, 0x80ffffff);
-            g.text(F::Semi, 32.0, big, cx, H as f32 / 2.0 + 20.0, color::WHITE, Align::Center);
-            let s = g.fit(F::Med, 22.0, small, right - x0 - 40.0);
-            g.text(F::Med, 22.0, &s, cx, H as f32 / 2.0 + 60.0, 0xa6ffffff, Align::Center);
+            g.text(F::Semi, size::HEADLINE, big, cx, H as f32 / 2.0 + 20.0, color::WHITE, Align::Center);
+            let s = g.fit(F::Med, size::CAPTION, small, right - x0 - 40.0);
+            g.text(F::Med, size::CAPTION, &s, cx, H as f32 / 2.0 + 60.0, 0xa6ffffff, Align::Center);
             side_rail(g, &rail[..1], None);
             return;
         }
@@ -501,8 +502,8 @@ impl HomeApp {
                     g.glass(x0 - 14.0, y, lw, rh - 8.0, (rh - 8.0) / 2.0);
                 }
             }
-            let n = g.fit(F::Semi, 28.0, &r.name, lw - 30.0);
-            g.text(F::Semi, 28.0, &n, x0 + 6.0, y + 37.0, if sel { color::WHITE } else { 0xb3ffffff }, Align::Left);
+            let n = g.fit(F::Semi, size::BODY, &r.name, lw - 30.0);
+            g.text(F::Semi, size::BODY, &n, x0 + 6.0, y + 37.0, if sel { color::WHITE } else { 0xb3ffffff }, Align::Left);
         }
         // the room's tiles, right
         let gx = x0 + lw + 24.0;
@@ -537,13 +538,13 @@ impl HomeApp {
             let icon_bg = if lit { if e.domain == "light" { 0xffffcc00 } else { color::BLUE } } else { color::FILL2 };
             g.circle(x + 40.0, y + 40.0, 24.0, icon_bg);
             g.glyph(glyph, x + 40.0, y + 40.0, 26.0, if lit { color::WHITE } else { 0xccffffff });
-            let n = g.fit(F::Semi, 22.0, &e.name, tw - 28.0);
-            g.text(F::Semi, 22.0, &n, x + 18.0, y + 94.0, ink, Align::Left);
-            let w = g.fit(F::Med, 19.0, &words, tw - 28.0);
-            g.text(F::Med, 19.0, &w, x + 18.0, y + 120.0, dim, Align::Left);
+            let n = g.fit(F::Semi, size::CAPTION, &e.name, tw - 28.0);
+            g.text(F::Semi, size::CAPTION, &n, x + 18.0, y + 94.0, ink, Align::Left);
+            let w = g.fit(F::Med, size::CAPTION, &words, tw - 28.0);
+            g.text(F::Med, size::CAPTION, &w, x + 18.0, y + 120.0, dim, Align::Left);
         }
         if ents.is_empty() {
-            g.text(F::Med, 24.0, "Nothing here yet", (gx + right) / 2.0, top + 60.0, 0x80ffffff, Align::Center);
+            g.text(F::Med, size::CAPTION, "Nothing here yet", (gx + right) / 2.0, top + 60.0, 0x80ffffff, Align::Center);
         }
         side_rail(g, &rail, None);
     }

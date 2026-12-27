@@ -1,5 +1,6 @@
 //! StandBy: the bedside screen shown while the Brick charges and is left alone. A big
 //! analog clock and this month's calendar on black, like a phone on its stand at night.
+use crate::design::size;
 use crate::design::color;
 use crate::gfx::{self, Align, Gfx, F};
 
@@ -30,7 +31,7 @@ pub fn draw(g: &mut Gfx) {
     for n in 1..=12 {
         let a = n as f32 * std::f32::consts::TAU / 12.0;
         let rr = r - 62.0;
-        g.text(F::Semi, 46.0, &n.to_string(), cx + a.sin() * rr, cy - a.cos() * rr + 16.0, color::WHITE, Align::Center);
+        g.text(F::Semi, size::TITLE2, &n.to_string(), cx + a.sin() * rr, cy - a.cos() * rr + 16.0, color::WHITE, Align::Center);
     }
     let hand = |g: &mut Gfx, a: f32, len: f32, wid: f32| {
         let (sx, sy) = (a.sin(), -a.cos());
@@ -57,10 +58,10 @@ pub fn draw(g: &mut Gfx) {
     let (gx, gw) = (562.0f32, 420.0f32);
     let cell = gw / 7.0;
     let red = if gfx::noir() { color::WHITE } else { color::RED };
-    g.text(F::Bold, 40.0, &MONTHS[tm.tm_mon as usize].to_uppercase(), gx + 4.0, 112.0, red, Align::Left);
+    g.text(F::Bold, size::TITLE2, &MONTHS[tm.tm_mon as usize].to_uppercase(), gx + 4.0, 112.0, red, Align::Left);
     for (k, d) in ["M", "Tu", "W", "Th", "F", "Sa", "Su"].iter().enumerate() {
         let col = if k >= 5 { 0x8cffffff } else { color::WHITE };
-        g.text(F::Bold, 30.0, d, gx + cell * (k as f32 + 0.5), 182.0, col, Align::Center);
+        g.text(F::Bold, size::BODY, d, gx + cell * (k as f32 + 0.5), 182.0, col, Align::Center);
     }
     let rows = (first + ndays + 6) / 7;
     let rh = ((700.0 - 220.0) / rows as f32).min(84.0);
@@ -70,10 +71,10 @@ pub fn draw(g: &mut Gfx) {
         let (x, y) = (gx + cell * (col + 0.5), 220.0 + rh * (row + 0.5));
         if day == today {
             g.circle(x, y, 30.0, red);
-            g.text(F::Bold, 30.0, &day.to_string(), x, y + 11.0, if gfx::noir() { color::BLACK } else { color::WHITE }, Align::Center);
+            g.text(F::Bold, size::BODY, &day.to_string(), x, y + 11.0, if gfx::noir() { color::BLACK } else { color::WHITE }, Align::Center);
         } else {
             let c = if col >= 5.0 { 0x8cffffff } else { color::WHITE };
-            g.text(F::Bold, 30.0, &day.to_string(), x, y + 11.0, c, Align::Center);
+            g.text(F::Bold, size::BODY, &day.to_string(), x, y + 11.0, c, Align::Center);
         }
     }
 }

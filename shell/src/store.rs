@@ -6,6 +6,7 @@
 //! the catalog, checks every path in it stays inside `<id>/`, unpacks it next to the apps
 //! and only then swaps it into place, so a failed or cut-off install never leaves half an app.
 //! The App Library (main.rs) lists what is in STORE_APPS.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use crate::STORE_APPS;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -512,7 +513,7 @@ impl Store {
         let tw = g.fonts.width(F::Bold, 68.0, "Store");
         // the two tabs, right of the title (L1/R1 switch them)
         let tabs = ["Today", "Apps"];
-        let tabw: Vec<f32> = tabs.iter().map(|t| g.fonts.width(F::Semi, 24.0, t) + 40.0).collect();
+        let tabw: Vec<f32> = tabs.iter().map(|t| g.fonts.width(F::Semi, size::CAPTION, t) + 40.0).collect();
         let mut tx = right - tabw.iter().sum::<f32>() - 8.0;
         let tabs_x = tx;
         g.pill(tx - 4.0, 100.0, tabw.iter().sum::<f32>() + 8.0, 52.0, 26.0, color::FILL2);
@@ -521,11 +522,11 @@ impl Store {
             if on {
                 g.pill(tx, 104.0, tabw[k], 44.0, 22.0, color::WHITE);
             }
-            g.text(F::Semi, 24.0, t, tx + tabw[k] / 2.0, 134.0, if on { 0xff111114 } else { 0xccffffff }, Align::Center);
+            g.text(F::Semi, size::CAPTION, t, tx + tabw[k] / 2.0, 134.0, if on { 0xff111114 } else { 0xccffffff }, Align::Center);
             tx += tabw[k];
         }
-        let sub = g.fit(F::Med, 24.0, &sub, tabs_x - x0 - tw - 50.0);
-        g.text(F::Med, 24.0, &sub, x0 + tw + 24.0, 136.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
+        let sub = g.fit(F::Med, size::CAPTION, &sub, tabs_x - x0 - tw - 50.0);
+        g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
 
         let act = cur.as_ref().map(Self::action).unwrap_or("Get");
         let rail = [
@@ -536,7 +537,7 @@ impl Store {
         ];
         if self.apps.is_empty() {
             let m = if self.loading { "Loading the Store…" } else { self.error.as_deref().unwrap_or("No apps yet") };
-            g.text(F::Semi, 32.0, m, (x0 + right) / 2.0, h / 2.0, 0xa6ffffff, Align::Center);
+            g.text(F::Semi, size::HEADLINE, m, (x0 + right) / 2.0, h / 2.0, 0xa6ffffff, Align::Center);
             if self.error.is_some() {
                 saranpod_ui::widgets::no_wifi(g, "No connection");
             }
@@ -578,7 +579,7 @@ impl Store {
             }
             let Some(k) = row else {
                 if y > top - 50.0 {
-                    g.text(F::Semi, 24.0, head, x0, y + 30.0, 0x73ffffff, Align::Left);
+                    g.text(F::Semi, size::CAPTION, head, x0, y + 30.0, 0x73ffffff, Align::Left);
                 }
                 continue;
             };
@@ -590,11 +591,11 @@ impl Store {
             let isz = if on { 82.0 } else { 76.0 };
             self.icon(g, &e.id, x0 + (82.0 - isz) / 2.0, y + (rh - isz) / 2.0, isz);
             let tx = x0 + 104.0;
-            let n = g.fit(F::Semi, 38.0, &e.name, right - tx - 190.0);
-            g.text(F::Semi, 38.0, &n, tx, y + 48.0, color::WHITE, Align::Left);
+            let n = g.fit(F::Semi, size::TITLE3, &e.name, right - tx - 190.0);
+            g.text(F::Semi, size::TITLE3, &n, tx, y + 48.0, color::WHITE, Align::Left);
             let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
-            let about = g.fit(F::Med, 28.0, &about, right - tx - 190.0);
-            g.text(F::Med, 28.0, &about, tx, y + 84.0, 0xa6ffffff, Align::Left);
+            let about = g.fit(F::Med, size::BODY, &about, right - tx - 190.0);
+            g.text(F::Med, size::BODY, &about, tx, y + 84.0, 0xa6ffffff, Align::Left);
             self.row_button(g, e, right - 12.0, y + rh / 2.0, on);
         }
         side_rail(g, &rail, None);
@@ -639,7 +640,7 @@ impl Store {
                 2 => "NEW FOR YOU",
                 _ => "YOURS",
             };
-            g.text(F::Bold, 20.0, label, cx + 32.0, cy + 48.0, 0xccffffff, Align::Left);
+            g.text(F::Bold, size::CAPTION, label, cx + 32.0, cy + 48.0, 0xccffffff, Align::Left);
             let tw = cw - 64.0 - 190.0;
             let mut ts = 60.0;
             while ts > 36.0 && g.fonts.width(F::Bold, ts, &e.name) > tw {
@@ -648,8 +649,8 @@ impl Store {
             let n = g.fit(F::Bold, ts, &e.name, tw);
             g.text(F::Bold, ts, &n, cx + 32.0, cy + 112.0, color::WHITE, Align::Left);
             let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
-            for (j, line) in saranpod_ui::widgets::wrap(g, F::Semi, 28.0, &about, tw, 3).iter().enumerate() {
-                g.text(F::Semi, 28.0, line, cx + 32.0, cy + 164.0 + j as f32 * 38.0, 0xe6ffffff, Align::Left);
+            for (j, line) in saranpod_ui::widgets::wrap(g, F::Semi, size::BODY, &about, tw, 3).iter().enumerate() {
+                g.text(F::Semi, size::BODY, line, cx + 32.0, cy + 164.0 + j as f32 * 38.0, 0xe6ffffff, Align::Left);
             }
             // the big icon, top right, lifted
             let bs = 168.0;
@@ -659,11 +660,11 @@ impl Store {
             let sy = cy + ch - 116.0;
             g.pill(cx + 16.0, sy, cw - 32.0, 100.0, 30.0, 0x33000000);
             self.icon(g, &e.id, cx + 32.0, sy + 16.0, 68.0);
-            let nn = g.fit(F::Semi, 28.0, &e.name, cw - 330.0);
-            g.text(F::Semi, 28.0, &nn, cx + 116.0, sy + 44.0, color::WHITE, Align::Left);
+            let nn = g.fit(F::Semi, size::BODY, &e.name, cw - 330.0);
+            g.text(F::Semi, size::BODY, &nn, cx + 116.0, sy + 44.0, color::WHITE, Align::Left);
             let cat = if e.developer.is_empty() { e.category.clone() } else { format!("{} · {}", e.category, e.developer) };
-            let cat = g.fit(F::Med, 21.0, &cat, cw - 330.0);
-            g.text(F::Med, 21.0, &cat, cx + 116.0, sy + 76.0, 0xb3ffffff, Align::Left);
+            let cat = g.fit(F::Med, size::CAPTION, &cat, cw - 330.0);
+            g.text(F::Med, size::CAPTION, &cat, cx + 116.0, sy + 76.0, 0xb3ffffff, Align::Left);
             self.row_button(g, e, cx + cw - 36.0, sy + 50.0, on);
         }
         // where you are among the cards
@@ -686,19 +687,19 @@ impl Store {
         g.shadow(x0, 100.0, 168.0, 168.0, 38.0, 1.0);
         self.icon(g, &e.id, x0, 100.0, 168.0);
         let tx = x0 + 196.0;
-        let n = g.fit(F::Bold, 56.0, &e.name, right - tx);
-        g.text(F::Bold, 56.0, &n, tx, 160.0, color::WHITE, Align::Left);
+        let n = g.fit(F::Bold, size::TITLE1, &e.name, right - tx);
+        g.text(F::Bold, size::TITLE1, &n, tx, 160.0, color::WHITE, Align::Left);
         let dev = if e.developer.is_empty() { "Saran".to_string() } else { e.developer.clone() };
-        let line = g.fit(F::Med, 30.0, &format!("{} · {}", dev, e.category), right - tx);
-        g.text(F::Med, 30.0, &line, tx, 204.0, 0xa6ffffff, Align::Left);
+        let line = g.fit(F::Med, size::BODY, &format!("{} · {}", dev, e.category), right - tx);
+        g.text(F::Med, size::BODY, &line, tx, 204.0, 0xa6ffffff, Align::Left);
         let inst = installed(&e.id);
         let state = match &inst {
             Some(v) if *v != e.version => format!("Version {v} · Update {} ready", e.version),
             Some(v) => format!("Version {v} · Installed"),
             None => format!("Version {} · Not installed", e.version),
         };
-        let state = g.fit(F::Med, 26.0, &state, right - tx);
-        g.text(F::Med, 26.0, &state, tx, 246.0, 0x73ffffff, Align::Left);
+        let state = g.fit(F::Med, size::CAPTION, &state, right - tx);
+        g.text(F::Med, size::CAPTION, &state, tx, 246.0, 0x73ffffff, Align::Left);
         // the facts in a row, split by thin lines
         let facts = [("CATEGORY", e.category.clone()), ("SIZE", human(e.size)), ("VERSION", e.version.clone())];
         let fw = (right - x0) / 3.0;
@@ -707,19 +708,19 @@ impl Store {
             if i > 0 {
                 g.rect(fx - 21.0, 306.0, 1.5, 70.0, color::TEXT4);
             }
-            g.text(F::Semi, 22.0, k, fx, 326.0, 0x73ffffff, Align::Left);
-            let v = g.fit(F::Semi, 32.0, v, fw - 30.0);
-            g.text(F::Semi, 32.0, &v, fx, 366.0, color::WHITE, Align::Left);
+            g.text(F::Semi, size::CAPTION, k, fx, 326.0, 0x73ffffff, Align::Left);
+            let v = g.fit(F::Semi, size::HEADLINE, v, fw - 30.0);
+            g.text(F::Semi, size::HEADLINE, &v, fx, 366.0, color::WHITE, Align::Left);
         }
-        g.text(F::Bold, 34.0, "About", x0, 446.0, color::WHITE, Align::Left);
-        let lines = saranpod_ui::widgets::wrap(g, F::Med, 30.0, &e.summary, right - x0, 6);
+        g.text(F::Bold, size::TITLE3, "About", x0, 446.0, color::WHITE, Align::Left);
+        let lines = saranpod_ui::widgets::wrap(g, F::Med, size::BODY, &e.summary, right - x0, 6);
         for (k, l) in lines.iter().enumerate() {
-            g.text(F::Med, 30.0, l, x0, 496.0 + k as f32 * 44.0, 0xd9ffffff, Align::Left);
+            g.text(F::Med, size::BODY, l, x0, 496.0 + k as f32 * 44.0, 0xd9ffffff, Align::Left);
         }
         if let Some((m, t)) = &self.msg {
             if t.elapsed() < Duration::from_secs(4) {
-                let m = g.fit(F::Semi, 26.0, m, right - x0);
-                g.text(F::Semi, 26.0, &m, x0, 740.0, 0xa6ffffff, Align::Left);
+                let m = g.fit(F::Semi, size::CAPTION, m, right - x0);
+                g.text(F::Semi, size::CAPTION, &m, x0, 740.0, 0xa6ffffff, Align::Left);
             }
         }
         let act = Self::action(e);
@@ -747,15 +748,15 @@ impl Store {
                 g.ring(rx, cy, 22.0, 5.0, color::FILL);
                 g.arc(rx, cy, 22.0, -1.5708, -1.5708 + 6.2832 * p.max(0.02), 5.0, color::BLUE);
                 g.rect(rx - 6.0, cy - 6.0, 12.0, 12.0, color::WHITE);
-                g.text(F::Semi, 26.0, &format!("{}%", (p * 100.0) as u32), rx - 40.0, cy + 9.0, 0xa6ffffff, Align::Right);
+                g.text(F::Semi, size::CAPTION, &format!("{}%", (p * 100.0) as u32), rx - 40.0, cy + 9.0, 0xa6ffffff, Align::Right);
                 return;
             }
         }
         let act = Self::action(e);
-        let bw = g.fonts.width(F::Bold, 26.0, act) + 48.0;
+        let bw = g.fonts.width(F::Bold, size::CAPTION, act) + 48.0;
         let col = if on && act != "Open" { color::BLUE } else { color::TEXT4 };
         g.pill(right - bw, cy - 26.0, bw, 52.0, 26.0, col);
-        g.text(F::Bold, 26.0, act, right - bw / 2.0, cy + 9.0, color::WHITE, Align::Center);
+        g.text(F::Bold, size::CAPTION, act, right - bw / 2.0, cy + 9.0, color::WHITE, Align::Center);
     }
 
     fn icon(&self, g: &mut Gfx, id: &str, x: f32, y: f32, s: f32) {

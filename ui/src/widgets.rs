@@ -1,4 +1,5 @@
 //! Shared SaranPod widgets: status bar, list card, headers, button hints, toast.
+use crate::design::{self, size};
 use crate::design::color;
 use crate::gfx::{Align, F, Gfx, H, W};
 use crate::sys::Sys;
@@ -107,7 +108,7 @@ pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
     // black over a bright background, white otherwise (each side looks at what is behind it)
     let left = g.ink_behind(x0, 26.0, 150.0, 36.0);
     let ink = g.ink_behind(x1 - 170.0, 26.0, 170.0, 36.0);
-    let w = if time { g.text(F::Semi, 29.0, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
+    let w = if time { g.text(F::Semi, size::BODY, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();
     let (pct, chg) = sys.battery();
@@ -124,12 +125,12 @@ pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
     if kind == "headphones" || kind == "bluetooth" {
         let edge = (x0 + w + 16.0).max(W as f32 - right + 16.0); // clear of the time and the icons
         let max = (W as f32 - 2.0 * edge).max(120.0);
-        let t = g.fit(F::Med, 21.0, &name, max - 58.0);
-        let pw = g.fonts.width(F::Med, 21.0, &t) + 58.0;
+        let t = g.fit(F::Med, size::CAPTION, &name, max - 58.0);
+        let pw = g.fonts.width(F::Med, size::CAPTION, &t) + 58.0;
         let px = W as f32 / 2.0 - pw / 2.0;
-        g.pill(px, 27.0, pw, 34.0, 17.0, 0x40000000);
+        g.pill(px, 25.0, pw, 38.0, 19.0, 0x40000000);
         g.glyph(sys.audio_icon(), px + 22.0, 44.0, 22.0, FG);
-        g.text(F::Med, 21.0, &t, px + 40.0, 51.5, FG, Align::Left);
+        g.text(F::Med, size::CAPTION, &t, px + 40.0, 53.0, FG, Align::Left);
     }
 }
 
@@ -140,12 +141,12 @@ pub fn header(g: &mut Gfx, title: &str, crumb: &str, back: bool, accent: u32, co
         g.image(img, hx, 72.0, 86.0, 86.0, 14.0, 1.0);
         hx += 106.0;
     }
-    let t = g.fit(F::Bold, 46.0, title, W as f32 - 48.0 - hx);
-    g.glass_text(F::Bold, 50.0, &t, hx, 126.0, color::WHITE, Align::Left);
-    let c = g.fit(F::Semi, 24.0, crumb, 600.0);
-    let w = g.text(if back { F::Semi } else { F::Med }, 24.0, &c, hx, 157.0, if back { accent } else { DIM }, Align::Left);
+    let t = g.fit(F::Bold, size::TITLE1, title, W as f32 - 48.0 - hx);
+    g.glass_text(F::Bold, size::TITLE1, &t, hx, 126.0, color::WHITE, Align::Left);
+    let c = g.fit(F::Semi, size::CAPTION, crumb, 600.0);
+    let w = g.text(if back { F::Semi } else { F::Med }, size::CAPTION, &c, hx, 157.0, if back { accent } else { DIM }, Align::Left);
     if let Some(n) = count {
-        g.text(F::Med, 24.0, &format!("   ·   {n} item{}", if n == 1 { "" } else { "s" }), hx + w, 156.0, DIM, Align::Left);
+        g.text(F::Med, size::CAPTION, &format!("   ·   {n} item{}", if n == 1 { "" } else { "s" }), hx + w, 156.0, DIM, Align::Left);
     }
 }
 
@@ -162,11 +163,11 @@ pub fn collection_panel(g: &mut Gfx, title: &str, back: &str, accent: u32, cover
         }
     }
     let tx = lx + lw / 2.0;
-    let t = g.fit(F::Bold, 31.0, title, lw);
-    g.text(F::Bold, 31.0, &t, tx, cy + cs + 46.0, FG, Align::Center);
-    let b = g.fit(F::Semi, 24.0, back, lw);
-    g.text(F::Semi, 24.0, &b, tx, cy + cs + 80.0, accent, Align::Center);
-    g.text(F::Med, 22.0, &format!("{count} song{}", if count == 1 { "" } else { "s" }), tx, cy + cs + 110.0, DIM, Align::Center);
+    let t = g.fit(F::Bold, size::HEADLINE, title, lw);
+    g.text(F::Bold, size::HEADLINE, &t, tx, cy + cs + 46.0, FG, Align::Center);
+    let b = g.fit(F::Semi, size::CAPTION, back, lw);
+    g.text(F::Semi, size::CAPTION, &b, tx, cy + cs + 80.0, accent, Align::Center);
+    g.text(F::Med, size::CAPTION, &format!("{count} song{}", if count == 1 { "" } else { "s" }), tx, cy + cs + 110.0, DIM, Align::Center);
     let top = 92.0;
     (lx + lw + 20.0, top - 8.0, W as f32 - EDGE - (lx + lw + 20.0), ROWS as f32 * 78.0 + 16.0)
 }
@@ -184,8 +185,8 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
     g.glass(cx0, cy0, cw, ch, RADIUS);
     let n = rows.len();
     if n == 0 {
-        let m = g.fit(F::Semi, 28.0, empty, cw - 80.0);
-        g.text(F::Semi, 28.0, &m, cx0 + cw / 2.0, cy0 + ch / 2.0 + 10.0, DIM, Align::Center);
+        let m = g.fit(F::Semi, size::BODY, empty, cw - 80.0);
+        g.text(F::Semi, size::BODY, &m, cx0 + cw / 2.0, cy0 + ch / 2.0 + 10.0, DIM, Align::Center);
         return;
     }
     st.sel = st.sel.min(n - 1);
@@ -215,14 +216,14 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
                 g.pill(bx, y + 6.0, bw, row_h - 12.0, (row_h - 12.0) / 2.0, if on { accent } else { 0x24ffffff });
                 let c = if on { FG } else { accent };
                 let word = if k == 0 { "Play" } else { "Shuffle" };
-                let tw = g.fonts.width(F::Bold, 27.0, word);
+                let tw = g.fonts.width(F::Bold, size::BODY, word);
                 let gx = bx + bw / 2.0 - (tw + 40.0) / 2.0;
                 if k == 0 {
                     g.play(gx + 12.0, cyr, 24.0, c);
                 } else {
                     g.glyph("shuffle", gx + 12.0, cyr, 28.0, c);
                 }
-                g.text(F::Bold, 27.0, word, gx + 40.0, cyr + 10.0, c, Align::Left);
+                g.text(F::Bold, size::BODY, word, gx + 40.0, cyr + 10.0, c, Align::Left);
             }
             continue;
         }
@@ -245,18 +246,18 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
             }
             Icon::Letter(s) => {
                 g.pill(ix - 24.0, cyr - 24.0, 48.0, 48.0, 14.0, color::FILL2);
-                g.text(F::Bold, 24.0, s, ix, cyr + 9.0, FG, Align::Center);
+                g.text(F::Bold, size::CAPTION, s, ix, cyr + 9.0, FG, Align::Center);
             }
             Icon::Playing => g.glyph("now", ix, cyr, 26.0, accent),
         }
         if r.sub.is_empty() {
-            let t = g.fit(F::Semi, 32.0, &r.title, text_w);
-            g.text(F::Semi, 32.0, &t, text_x, cyr + 11.0, FG, Align::Left);
+            let t = g.fit(F::Semi, size::HEADLINE, &r.title, text_w);
+            g.text(F::Semi, size::HEADLINE, &t, text_x, cyr + 11.0, FG, Align::Left);
         } else {
-            let t = g.fit(F::Semi, 29.0, &r.title, text_w);
-            g.text(F::Semi, 29.0, &t, text_x, cyr - 3.0, FG, Align::Left);
-            let s = g.fit(F::Med, 23.0, &r.sub, text_w);
-            g.text(F::Med, 23.0, &s, text_x, cyr + 25.0, DIM, Align::Left);
+            let t = g.fit(F::Semi, size::BODY, &r.title, text_w);
+            g.text(F::Semi, size::BODY, &t, text_x, cyr - 3.0, FG, Align::Left);
+            let s = g.fit(F::Med, size::CAPTION, &r.sub, text_w);
+            g.text(F::Med, size::CAPTION, &s, text_x, cyr + 25.0, DIM, Align::Left);
         }
         if r.heart {
             g.heart(cx0 + cw - (if r.chevron { 78.0 } else { 46.0 }), cyr, 20.0, accent);
@@ -282,16 +283,14 @@ pub fn hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
     let draw = |g: &mut Gfx, items: &[(&str, &str)], mut x: f32, rtl: bool| {
         let items: Vec<_> = if rtl { items.iter().rev().collect() } else { items.iter().collect() };
         for (k, label) in items {
-            let kw = g.fonts.width(F::Bold, 17.0, k).max(16.0) + 18.0;
-            let lw = g.fonts.width(F::Semi, 21.0, label);
+            let kf = if k.is_ascii() { F::Bold } else { F::Semi };
+            let kw = g.fonts.width(kf, size::BADGE, k).max(16.0) + 18.0;
+            let lw = g.fonts.width(F::Semi, size::CAPTION, label);
             let w = kw + lw + 22.0;
             let bx = if rtl { x - w } else { x };
-            g.pill(bx, y - 18.0, w, 36.0, 18.0, 0x66000000);
-            g.pill(bx + 5.0, y - 13.0, kw, 26.0, 13.0, 0xe6ffffff);
-            // arrows and other symbols: the bold face lacks them
-            let kf = if k.is_ascii() { F::Bold } else { F::Semi };
-            g.text(kf, 17.0, k, bx + 5.0 + kw / 2.0, y + 6.0, 0xff111114, Align::Center);
-            g.text(F::Semi, 21.0, label, bx + kw + 13.0, y + 7.5, FG, Align::Left);
+            g.pill(bx, y - 21.0, w, 42.0, 21.0, 0x66000000);
+            design::key_chip(g, bx + 5.0, y - 15.0, 30.0, k);
+            g.text(F::Semi, size::CAPTION, label, bx + kw + 13.0, y + 9.0, FG, Align::Left);
             x = if rtl { bx - 10.0 } else { bx + w + 10.0 };
         }
     };
@@ -300,9 +299,9 @@ pub fn hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
 }
 
 pub fn toast(g: &mut Gfx, s: &str) {
-    let w = g.fonts.width(F::Semi, 22.0, s) + 48.0;
+    let w = g.fonts.width(F::Semi, size::CAPTION, s) + 48.0;
     g.glass(W as f32 / 2.0 - w / 2.0, 70.0, w, 52.0, 26.0);
-    g.text(F::Semi, 25.0, s, W as f32 / 2.0, 104.0, FG, Align::Center);
+    g.text(F::Semi, size::CAPTION, s, W as f32 / 2.0, 104.0, FG, Align::Center);
 }
 
 /// Wallpaper backdrop, or SaranPod's dark glow when there is none.
@@ -356,12 +355,12 @@ pub fn wrap(g: &mut Gfx, f: F, size: f32, text: &str, width: f32, max: usize) ->
 
 /// A pill under the status bar saying the network is missing (Now Playing, Music lists).
 pub fn no_wifi(g: &mut Gfx, msg: &str) {
-    let w = g.fonts.width(F::Semi, 20.0, msg) + 64.0;
+    let w = g.fonts.width(F::Semi, size::CAPTION, msg) + 64.0;
     let (x, y) = ((W as f32 - w) / 2.0, 62.0);
     g.shadow(x, y, w, 40.0, 20.0, 0.35);
     g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
     g.wifi(x + 30.0, y + 24.0, false, color::RED);
-    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, color::WHITE, Align::Left);
+    g.text(F::Semi, size::CAPTION, msg, x + 52.0, y + 27.0, color::WHITE, Align::Left);
 }
 
 // ---------------------------------------------------------------- the side rail
@@ -559,19 +558,16 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
             gl => g.glyph(gl, cx, y, 38.0, c),
         }
         if !t.key.is_empty() {
-            let (kx, ky) = (cx + 27.0, y + 27.0);
-            g.circle(kx, ky, 15.0, 0xf2141416);
-            g.ring(kx, ky, 15.0, 1.5, 0x80ffffff);
-            g.text(F::Bold, 18.0, t.key, kx, ky + 6.5, color::WHITE, Align::Center);
+            design::key_badge(g, cx + 27.0, y + 27.0, 15.0, t.key);
         }
         if on {
-            let w = g.fonts.width(F::Semi, 28.0, t.name) + 44.0;
+            let w = g.fonts.width(F::Semi, size::BODY, t.name) + 44.0;
             let tx = RAIL_X - 16.0 - w;
             for k in 0..5 {
                 g.pill(tx - k as f32, y - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
             }
             g.pill(tx, y - 26.0, w, 52.0, 26.0, 0xf2232326);
-            g.text(F::Semi, 28.0, t.name, tx + w / 2.0, y + 10.0, color::WHITE, Align::Center);
+            g.text(F::Semi, size::BODY, t.name, tx + w / 2.0, y + 10.0, color::WHITE, Align::Center);
         }
         y += step;
     }
@@ -652,10 +648,7 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
                 gl => g.glyph(gl, xx, cy, 32.0 * s, c),
             }
             if !t.key.is_empty() && e < 0.05 {
-                let (kx, ky) = (xx + 23.0, cy + 23.0);
-                g.circle(kx, ky, 13.0, 0xf2141416);
-                g.ring(kx, ky, 13.0, 1.5, 0x80ffffff);
-                g.text(F::Bold, 16.0, t.key, kx, ky + 5.5, color::WHITE, Align::Center);
+                design::key_badge(g, xx + 23.0, cy + 23.0, 13.0, t.key);
             }
             x += step;
         }

@@ -1,5 +1,6 @@
 //! A Saran app's window: the screen, buttons (with held-key repeat), the backdrop, hints and
 //! title, in Saran's design. Used by saranpod-paks and by apps from the Saran Store.
+use crate::design::size;
 use crate::design::color;
 use crate::gfx::{self, Align, F, Gfx, H, W};
 use crate::sys::Sys;
@@ -236,16 +237,16 @@ impl Ui {
         if t.is_empty() {
             return;
         }
-        let t = self.g.fit(F::Bold, 46.0, t, W as f32 - 96.0);
+        let t = self.g.fit(F::Bold, size::TITLE2, t, W as f32 - 96.0);
         match align {
             "center" => {
-                self.g.glass_text(F::Bold, 50.0, &t, W as f32 / 2.0, 126.0, color::WHITE, Align::Center);
+                self.g.glass_text(F::Bold, size::TITLE1, &t, W as f32 / 2.0, 126.0, color::WHITE, Align::Center);
             }
             "right" => {
-                self.g.glass_text(F::Bold, 50.0, &t, W as f32 - 48.0, 126.0, color::WHITE, Align::Right);
+                self.g.glass_text(F::Bold, size::TITLE1, &t, W as f32 - 48.0, 126.0, color::WHITE, Align::Right);
             }
             _ => {
-                self.g.glass_text(F::Bold, 50.0, &t, 48.0, 126.0, color::WHITE, Align::Left);
+                self.g.glass_text(F::Bold, size::TITLE1, &t, 48.0, 126.0, color::WHITE, Align::Left);
             }
         }
     }

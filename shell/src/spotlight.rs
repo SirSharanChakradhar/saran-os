@@ -3,6 +3,7 @@
 //! service), today's panchang, sums worked out on the spot, and a few actions.
 //! The keyboard sits along the bottom; L1/R1 choose a result, START opens it, SELECT hides
 //! the keyboard to see more results.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use crate::{App, AppEntry, B_A, B_B, B_L1, B_MENU, B_R1, B_SELECT, B_START, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
@@ -526,26 +527,26 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     g.glass(bx, by, bw, bh, bh / 2.0);
     g.glyph("search", bx + 40.0, by + bh / 2.0, 28.0, 0xccffffff);
     if query.is_empty() {
-        g.text(F::Med, 28.0, "Apps, Settings, music, notes and more", bx + 78.0, by + 46.0, 0x80ffffff, Align::Left);
+        g.text(F::Med, size::BODY, "Apps, Settings, music, notes and more", bx + 78.0, by + 46.0, 0x80ffffff, Align::Left);
     } else {
-        let t = g.fit(F::Semi, 30.0, &query, bw - 220.0);
-        g.text(F::Semi, 30.0, &t, bx + 78.0, by + 47.0, color::WHITE, Align::Left);
+        let t = g.fit(F::Semi, size::BODY, &query, bw - 220.0);
+        g.text(F::Semi, size::BODY, &t, bx + 78.0, by + 47.0, color::WHITE, Align::Left);
     }
     if keys {
         let before: String = query.chars().take(caret).collect();
-        let cx = bx + 79.0 + g.fonts.width(F::Semi, 30.0, &before).min(bw - 220.0);
+        let cx = bx + 79.0 + g.fonts.width(F::Semi, size::BODY, &before).min(bw - 220.0);
         if sp_blink() {
             g.rect(cx, by + 17.0, 3.0, 38.0, accent);
         }
     }
     if busy {
-        g.text(F::Med, 20.0, "Searching music…", bx + bw - 30.0, by + 44.0, 0x80ffffff, Align::Right);
+        g.text(F::Med, size::CAPTION, "Searching music…", bx + bw - 30.0, by + 44.0, 0x80ffffff, Align::Right);
     }
     let top = by + bh + 14.0;
     let bottom = if keys { H as f32 - 324.0 - 30.0 } else { H as f32 - 24.0 };
     if hits.is_empty() {
         let msg = if busy { "Searching…" } else { "No results" };
-        g.text(F::Semi, 28.0, msg, (bx + right) / 2.0, top + (bottom - top) / 2.0, color::TEXT2, Align::Center);
+        g.text(F::Semi, size::BODY, msg, (bx + right) / 2.0, top + (bottom - top) / 2.0, color::TEXT2, Align::Center);
     }
     // lay everything out first: (y, height, what) — a section heading, the Top Hit card,
     // the suggestion icons row, or a result row inside its section's glass card
@@ -558,7 +559,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let mut items: Vec<(f32, f32, It)> = vec![];
     let mut y = 0.0f32;
     let mut k = 0;
-    let (head_h, row_h, top_h, icons_h, gap) = (34.0f32, 60.0f32, if keys { 96.0f32 } else { 112.0 }, 132.0f32, 12.0f32);
+    let (head_h, row_h, top_h, icons_h, gap) = (34.0f32, 70.0f32, if keys { 96.0f32 } else { 112.0 }, 132.0f32, 12.0f32);
     while k < hits.len() {
         let sec = hits[k].section;
         let mut end = k;
@@ -639,7 +640,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         }
         match it {
             It::Head(sec) => {
-                g.text(F::Bold, 19.0, &sec.to_uppercase(), bx + 8.0, y + 26.0, color::TEXT2, Align::Left);
+                g.text(F::Bold, size::CAPTION, &sec.to_uppercase(), bx + 8.0, y + 26.0, color::TEXT2, Align::Left);
             }
             It::Top(i) => {
                 // the best match, big: its icon, name, what it is, and Open when chosen
@@ -652,15 +653,15 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 let is = ih - 36.0;
                 draw_icon(g, app, &h.icon, bx + 18.0, y + 14.0, is);
                 let tw = bw - 120.0 - 150.0;
-                let t = g.fit(F::Bold, 32.0, &unent(&h.title), tw);
+                let t = g.fit(F::Bold, size::HEADLINE, &unent(&h.title), tw);
                 let tx = bx + is + 36.0;
                 let mid = y + (ih - 8.0) / 2.0;
-                g.text(F::Bold, 32.0, &t, tx, mid - 2.0, color::WHITE, Align::Left);
-                let s = g.fit(F::Med, 21.0, &unent(&h.sub), tw);
-                g.text(F::Med, 21.0, &s, tx, mid + 26.0, 0xa6ffffff, Align::Left);
+                g.text(F::Bold, size::HEADLINE, &t, tx, mid - 2.0, color::WHITE, Align::Left);
+                let s = g.fit(F::Med, size::CAPTION, &unent(&h.sub), tw);
+                g.text(F::Med, size::CAPTION, &s, tx, mid + 26.0, 0xa6ffffff, Align::Left);
                 let pw = 108.0;
                 g.pill(bx + bw - pw - 20.0, y + (ih - 8.0) / 2.0 - 22.0, pw, 44.0, 22.0, if on { accent | color::BLACK } else { color::FILL });
-                g.text(F::Semi, 22.0, verb(&h.go), bx + bw - pw / 2.0 - 20.0, y + (ih - 8.0) / 2.0 + 8.0, color::WHITE, Align::Center);
+                g.text(F::Semi, size::CAPTION, verb(&h.go), bx + bw - pw / 2.0 - 20.0, y + (ih - 8.0) / 2.0 + 8.0, color::WHITE, Align::Center);
             }
             It::Icons(v) => {
                 // suggested apps as icons, like the row at the top of iPhone search
@@ -674,8 +675,8 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                         g.pill(cx - cell / 2.0 + 6.0, y, cell - 12.0, ih - 4.0, 26.0, lens);
                     }
                     draw_icon(g, app, &h.icon, cx - 38.0, y + 12.0, 76.0);
-                    let t = g.fit(F::Med, 19.0, &unent(&h.title), cell - 16.0);
-                    g.text(F::Med, 19.0, &t, cx, y + 116.0, 0xe6ffffff, Align::Center);
+                    let t = g.fit(F::Med, size::CAPTION, &unent(&h.title), cell - 16.0);
+                    g.text(F::Med, size::CAPTION, &t, cx, y + 116.0, 0xe6ffffff, Align::Center);
                 }
             }
             It::Row(i, first, last) => {
@@ -690,16 +691,16 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 }
                 draw_icon(g, app, &h.icon, bx + 18.0, y + 9.0, 42.0);
                 let tw = bw - 96.0 - 130.0;
-                let t = g.fit(F::Semi, 24.0, &unent(&h.title), tw);
-                let s = g.fit(F::Med, 18.0, &unent(&h.sub), tw);
+                let t = g.fit(F::Semi, size::CAPTION, &unent(&h.title), tw);
+                let s = g.fit(F::Med, size::CAPTION, &unent(&h.sub), tw);
                 if s.is_empty() {
-                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 39.0, color::WHITE, Align::Left);
+                    g.text(F::Semi, size::CAPTION, &t, bx + 78.0, y + 44.0, color::WHITE, Align::Left);
                 } else {
-                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 28.0, color::WHITE, Align::Left);
-                    g.text(F::Med, 18.0, &s, bx + 78.0, y + 50.0, if on { 0xd9ffffff } else { 0x8cffffff }, Align::Left);
+                    g.text(F::Semi, size::CAPTION, &t, bx + 78.0, y + 31.0, color::WHITE, Align::Left);
+                    g.text(F::Med, size::CAPTION, &s, bx + 78.0, y + 60.0, if on { 0xd9ffffff } else { 0x8cffffff }, Align::Left);
                 }
                 if on {
-                    g.text(F::Semi, 20.0, verb(&h.go), bx + bw - 26.0, y + 38.0, 0xccffffff, Align::Right);
+                    g.text(F::Semi, size::CAPTION, verb(&h.go), bx + bw - 26.0, y + 44.0, 0xccffffff, Align::Right);
                 }
             }
         }
@@ -708,7 +709,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         if let Some(sp) = app.spot.as_ref() {
             sp.kb.draw_compact(g, accent);
         }
-        g.text(F::Med, 18.0, "L1 R1 choose   START open   SELECT see more   B delete", W as f32 / 2.0, H as f32 - 334.0 - 4.0, 0x80ffffff, Align::Center);
+        g.text(F::Med, size::CAPTION, "L1 R1 choose   START open   SELECT see more   B delete", W as f32 / 2.0, H as f32 - 334.0 - 4.0, 0x80ffffff, Align::Center);
     } else {
         use saranpod_ui::widgets::{side_rail, RailItem};
         let open = hits.get(sel).map(|h| verb(&h.go)).unwrap_or("Open");

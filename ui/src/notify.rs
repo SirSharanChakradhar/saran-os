@@ -5,6 +5,7 @@
 //! also kept (the last 50) for the Notifications app.
 //!
 //! Line format: {"app":"Music","glyph":"note","title":"Downloaded","body":"3 songs","t":1735000000}
+use crate::design::size;
 use crate::design::color;
 use crate::gfx::{Align, Gfx, F, W};
 use serde_json::{json, Value};
@@ -202,14 +203,14 @@ impl Dyn {
         }
         let tx = ix + ic + 18.0;
         let tw = x + w - 24.0 - tx;
-        let app = g.fit(F::Semi, 18.0, &n.app.to_uppercase(), tw - 60.0);
-        g.text(F::Semi, 18.0, &app, tx, y + 32.0, a(color::TEXT2, tk), Align::Left);
-        g.text(F::Med, 18.0, "now", x + w - 26.0, y + 32.0, a(0x73ffffff, tk), Align::Right);
-        let t = g.fit(F::Bold, 26.0, &n.title, tw);
-        g.text(F::Bold, 26.0, &t, tx, y + 64.0, a(color::WHITE, tk), Align::Left);
+        let app = g.fit(F::Semi, size::CAPTION, &n.app.to_uppercase(), tw - 60.0);
+        g.text(F::Semi, size::CAPTION, &app, tx, y + 32.0, a(color::TEXT2, tk), Align::Left);
+        g.text(F::Med, size::CAPTION, "now", x + w - 26.0, y + 32.0, a(0x73ffffff, tk), Align::Right);
+        let t = g.fit(F::Bold, size::CAPTION, &n.title, tw);
+        g.text(F::Bold, size::CAPTION, &t, tx, y + 64.0, a(color::WHITE, tk), Align::Left);
         if !n.body.is_empty() {
-            let b = g.fit(F::Med, 21.0, &n.body, tw);
-            g.text(F::Med, 21.0, &b, tx, y + 92.0, a(0xccffffff, tk), Align::Left);
+            let b = g.fit(F::Med, size::CAPTION, &n.body, tw);
+            g.text(F::Med, size::CAPTION, &b, tx, y + 92.0, a(0xccffffff, tk), Align::Left);
         }
     }
 }

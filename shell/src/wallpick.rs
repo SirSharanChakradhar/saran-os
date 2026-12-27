@@ -1,6 +1,7 @@
 //! The wallpaper picker (Settings › Home Screen › Wallpaper): every picture in the SD
 //! card's Wallpapers folder as a grid of thumbnails, the theme's own wallpaper first.
 //! D-pad moves, A sets the wallpaper, B goes back.
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::gfx::{self, Align, Gfx, F, W};
 use saranpod_ui::widgets as wd;
@@ -126,10 +127,10 @@ impl Picker {
     pub fn draw(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys, theme_wp: Option<&Pixmap>, current: &str) {
         g.fill(color::BLACK);
         wd::status(g, sys, 48.0, W as f32 - 48.0);
-        g.text(F::Bold, 34.0, "Wallpaper", 48.0, 104.0, color::WHITE, Align::Left);
+        g.text(F::Bold, size::TITLE3, "Wallpaper", 48.0, 104.0, color::WHITE, Align::Left);
         let stock = self.files.iter().filter(|f| f.starts_with(STOCK)).count();
         let card = self.files.len() - 1 - stock;
-        g.text(F::Med, 19.0, &format!("{stock} Saran · {card} on SD card"), wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
+        g.text(F::Med, size::CAPTION, &format!("{stock} Saran · {card} on SD card"), wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
         let x0 = (wd::RAIL_EDGE + 26.0 - (COLS as f32 * TW + (COLS as f32 - 1.0) * GAP)) / 2.0;
         // decode at most two new thumbnails a frame, so moving stays smooth
         let mut budget = 2;
@@ -155,7 +156,7 @@ impl Picker {
             }
             if i == 0 {
                 g.pill(x + 10.0, y + TH - 40.0, 86.0, 30.0, 15.0, 0xb3000000);
-                g.text(F::Semi, 18.0, "Theme", x + 53.0, y + TH - 19.0, color::WHITE, Align::Center);
+                g.text(F::Semi, size::CAPTION, "Theme", x + 53.0, y + TH - 19.0, color::WHITE, Align::Center);
             }
             let in_use = if current.is_empty() { i == 0 } else { i > 0 && name(&self.files[i]) == name(current) };
             if in_use {
@@ -164,8 +165,8 @@ impl Picker {
                 g.glyph("check", x + TW - 22.0, y + 22.0, 16.0, color::BLACK);
             }
         }
-        let n = g.fit(F::Semi, 22.0, &name(&self.chosen()), W as f32 - 360.0);
-        g.text(F::Semi, 22.0, &n, 48.0, 735.0, 0xccffffff, Align::Left);
+        let n = g.fit(F::Semi, size::CAPTION, &name(&self.chosen()), W as f32 - 360.0);
+        g.text(F::Semi, size::CAPTION, &n, 48.0, 735.0, 0xccffffff, Align::Left);
         wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Set")]);
     }
 }
