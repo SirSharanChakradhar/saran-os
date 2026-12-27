@@ -678,6 +678,7 @@ fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], hor
             _ if lo.contains("bookmark") => "heart",
             "lap" => "txt:Lap",
             "write" | "reply" => "txt:Write",
+            _ if lo.starts_with("approv") => "txt:Ask",
             "=" => "txt:=",
             _ if k == "B" => "back",
             _ if k == "A" => "check",

@@ -34,6 +34,15 @@ pub struct Ask {
     pub asked: i64, // PC clock
 }
 
+/// Who a chat line is from.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Who {
+    You,
+    Claude,
+    /// a step Claude took (a tool it ran)
+    Step,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Status {
     pub reachable: bool,
@@ -44,8 +53,8 @@ pub struct Status {
     pub usage_at: i64,
     pub pending: Vec<Ask>,
     pub skew: i64, // PC clock minus ours
-    /// the live Claude Code conversation: (from Claude, text), oldest first
-    pub chat: Vec<(bool, String)>,
+    /// the live Claude Code conversation, oldest first
+    pub chat: Vec<(Who, String)>,
     /// Claude is busy on a reply
     pub working: bool,
 }
@@ -82,7 +91,21 @@ impl Watcher {
                 if st.reachable {
                     if let Some(f) = agent.get(&format!("{u}/feed")).set("X-Key", &k).call().ok().and_then(|r| r.into_json::<serde_json::Value>().ok()) {
                         st.working = f["working"].as_bool().unwrap_or(false);
-                        st.chat = f["messages"].as_array().map(|a| a.iter().map(|m| (m["who"] == "claude", m["text"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+                        st.chat = f["messages"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|m| {
+                                        let who = match m["who"].as_str() {
+                                            Some("claude") => Who::Claude,
+                                            Some("step") => Who::Step,
+                                            _ => Who::You,
+                                        };
+                                        (who, m["text"].as_str().unwrap_or("").to_string())
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
                     }
                 }
                 let ok = st.reachable;
@@ -90,7 +113,7 @@ impl Watcher {
                     return;
                 }
                 // quick while the PC answers (questions show up fast), slow when it's away
-                std::thread::sleep(Duration::from_millis(if ok { 1500 } else { 10_000 }));
+                std::thread::sleep(Duration::from_millis(if ok { 1000 } else { 10_000 }));
             }
         });
         Some(Watcher { rx, status: Status::default(), approvals, url, key, dismissed: HashSet::new(), wake: false, replied: false })
@@ -117,7 +140,7 @@ impl Watcher {
             if fresh && self.approvals_on() {
                 self.wake = true;
             }
-            let replies = |c: &Vec<(bool, String)>| c.iter().filter(|m| m.0).count();
+            let replies = |c: &Vec<(Who, String)>| c.iter().filter(|m| m.0 == Who::Claude).count();
             if !self.status.chat.is_empty() && replies(&s.chat) > replies(&self.status.chat) {
                 self.wake = true;
                 self.replied = true;
@@ -143,7 +166,7 @@ impl Watcher {
 
     /// Send a message into the Claude Code session (shown at once, confirmed by the feed).
     pub fn send(&mut self, text: String) {
-        self.status.chat.push((false, text.clone()));
+        self.status.chat.push((Who::You, text.clone()));
         let (url, key) = (self.url.clone(), self.key.clone());
         std::thread::spawn(move || {
             let _ = ureq::post(&format!("{url}/chat")).set("X-Key", &key).timeout(Duration::from_secs(4)).send_json(serde_json::json!({ "text": text }));

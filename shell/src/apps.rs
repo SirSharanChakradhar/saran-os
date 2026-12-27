@@ -137,12 +137,14 @@ pub struct Apps {
     chat_kb: Option<saranpod_ui::keyboard::Keyboard>,
     chat_scroll: f32,
     chat_usage: bool,
+    /// the quick replies sheet (X) and its choice
+    chat_quick: Option<usize>,
 }
 
 impl Apps {
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false };
+        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false, chat_quick: None };
         a.fetch_memos(); // so the widget has something to show
         a
     }
@@ -388,6 +390,10 @@ impl Apps {
         if self.open == Some("claude") {
             if let Some(kb) = self.chat_kb.as_mut() {
                 kb.hat(dx, dy);
+                return;
+            }
+            if let Some(q) = self.chat_quick.as_mut() {
+                *q = (*q as i32 + dy).clamp(0, QUICK.len() as i32 - 1) as usize;
                 return;
             }
             let n = self.claude().pending.len();
@@ -656,14 +662,29 @@ impl Apps {
             }
             return false; // the usage page keeps its own buttons
         }
+        if let Some(q) = self.chat_quick {
+            match b {
+                B_A => {
+                    self.chat_quick = None;
+                    if let Some(w) = self.watcher.as_mut() {
+                        w.send(QUICK[q].to_string());
+                    }
+                    self.chat_scroll = 0.0;
+                }
+                B_B | B_X | B_MENU => self.chat_quick = None,
+                _ => {}
+            }
+            return true;
+        }
         let asking = !self.claude().pending.is_empty();
         match b {
             B_SELECT => self.chat_usage = true,
             B_A if asking => self.answer(true),
             B_X if asking => self.answer(false),
-            B_A | B_X if self.watcher.is_some() && self.claude().reachable => {
+            B_A if self.watcher.is_some() && self.claude().reachable => {
                 self.chat_kb = Some(Keyboard::new("Message Claude", "", 2000).plain());
             }
+            B_X if self.watcher.is_some() && self.claude().reachable => self.chat_quick = Some(0),
             _ => return false,
         }
         true
@@ -671,13 +692,13 @@ impl Apps {
 
     /// The Claude chat, full screen: the live Claude Code conversation on the laptop.
     fn draw_chat(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys) {
-        const ORANGE: u32 = 0xffd97757;
+        const ORANGE: u32 = color::CLAUDE;
         if let Some(w) = self.watcher.as_mut() {
             w.replied = false; // seen
         }
         let c = self.claude();
         g.frost_behind();
-        g.rect(0.0, 0.0, W as f32, H as f32, 0xd0101012);
+        g.rect(0.0, 0.0, W as f32, H as f32, color::SCRIM);
         let (x0, x1) = (design::MARGIN, wd::RAIL_EDGE);
         // header: who you're talking to and what it's doing
         let top = 156.0;
@@ -689,14 +710,14 @@ impl Apps {
             let ch = 92.0 + lines.len() as f32 * 34.0;
             let cy = bottom - ch;
             g.focus(x0, cy, x1 - x0, ch, 28.0);
-            g.pill(x0, cy, x1 - x0, ch, 28.0, 0xff2a2220);
+            g.pill(x0, cy, x1 - x0, ch, 28.0, color::RAISED);
             let label = format!("Allow {}?", p.tool);
             g.text(F::Bold, size::BODY, &label, x0 + 24.0, cy + 44.0, ORANGE, Align::Left);
             if c.pending.len() > 1 {
                 g.text(F::Med, size::CAPTION, &format!("1 of {}", c.pending.len()), x1 - 24.0, cy + 44.0, color::TEXT2, Align::Right);
             }
             for (i, l) in lines.iter().enumerate() {
-                g.text(F::Med, size::CAPTION, l, x0 + 24.0, cy + 82.0 + i as f32 * 34.0, 0xddffffff, Align::Left);
+                g.text(F::Med, size::CAPTION, l, x0 + 24.0, cy + 82.0 + i as f32 * 34.0, color::WHITE, Align::Left);
             }
             floor = cy - 18.0;
         }
@@ -716,8 +737,19 @@ impl Apps {
                 hidden_above = true;
                 break;
             }
+            if *from_claude == saranpod_ui::claude::Who::Step {
+                // a step: one quiet line, the way the terminal lists tool calls
+                let t = g.fit(F::Med, size::CAPTION, text, text_w);
+                let ly = y - 34.0;
+                if ly >= top && y <= floor + 4.0 {
+                    g.circle(x0 + 14.0, ly + 17.0, 4.0, color::TEXT3);
+                    g.text(F::Med, size::CAPTION, &t, x0 + 44.0, ly + 26.0, color::TEXT2, Align::Left);
+                }
+                y -= 34.0 + 8.0;
+                continue;
+            }
             let clean = chat_plain(text);
-            if *from_claude {
+            if *from_claude == saranpod_ui::claude::Who::Claude {
                 let mut lines = Vec::new();
                 for para in clean.split('\n') {
                     if para.trim().is_empty() {
@@ -733,7 +765,7 @@ impl Apps {
                 }
                 for l in &lines {
                     if ly + 8.0 >= top && ly + line_h <= floor + 4.0 {
-                        g.text(F::Med, size::BODY, l, x0 + 44.0, ly + 30.0, 0xf2ffffff, Align::Left);
+                        g.text(F::Med, size::BODY, l, x0 + 44.0, ly + 30.0, color::WHITE, Align::Left);
                     } else if ly + 8.0 < top {
                         hidden_above = true;
                     }
@@ -774,7 +806,7 @@ impl Apps {
             g.text(F::Semi, size::BODY, n, (x0 + x1) / 2.0, H as f32 / 2.0 + 20.0, color::TEXT2, Align::Center);
         }
         // the header on its own band, so the conversation slides under it
-        g.rect(0.0, 0.0, W as f32, top - 8.0, 0xf0101012);
+        g.rect(0.0, 0.0, W as f32, top - 8.0, color::SCRIM_BAR);
         wd::status(g, sys, 48.0, W as f32 - 48.0);
         g.circle(x0 + 26.0, 106.0, 26.0, ORANGE);
         g.glyph("sparkle", x0 + 26.0, 106.0, 28.0, color::WHITE);
@@ -790,18 +822,37 @@ impl Apps {
         };
         g.text(F::Med, size::CAPTION, sub, x0 + 68.0, 130.0, sc, Align::Left);
         if hidden_above || self.chat_scroll > 0.0 {
-            g.rect(x0, top - 8.0, x1 - x0, 1.0, 0x30ffffff);
+            g.rect(x0, top - 8.0, x1 - x0, 1.0, color::FILL2);
+        }
+        // quick replies: a sheet over the bottom of the chat
+        if let Some(q) = self.chat_quick {
+            g.rect(0.0, 0.0, W as f32, H as f32, design::fade(color::BLACK, 0.5));
+            let row = 64.0;
+            let sh = QUICK.len() as f32 * row + 84.0;
+            let (sx, sy, sw) = (x0, H as f32 - sh - 24.0, x1 - x0);
+            g.shadow(sx, sy, sw, sh, 32.0, 2.0);
+            g.glass(sx, sy, sw, sh, 32.0);
+            g.text(F::Semi, size::CAPTION, "Quick reply", sx + 28.0, sy + 46.0, color::TEXT2, Align::Left);
+            for (i, t) in QUICK.iter().enumerate() {
+                let ry = sy + 66.0 + i as f32 * row;
+                if i == q {
+                    g.pill(sx + 12.0, ry, sw - 24.0, row - 6.0, 22.0, color::CLAUDE);
+                }
+                g.text(F::Semi, size::BODY, t, sx + 32.0, ry + 41.0, color::WHITE, Align::Left);
+            }
+            wd::rail_hints(g, &[], &[("B", "Close"), ("A", "Send")]);
+            return;
         }
         // the dock: what each button does right now
         if let Some(kb) = &self.chat_kb {
             // the keyboard spells out its own buttons along its bottom: no dock while typing
-            g.rect(0.0, 0.0, W as f32, H as f32, 0x80000000);
+            g.rect(0.0, 0.0, W as f32, H as f32, design::fade(color::BLACK, 0.5));
             kb.draw(g, ORANGE);
         } else if !c.pending.is_empty() {
             wd::rail_hints(g, &[("SELECT", "Usage")], &[("X", "Deny"), ("A", "Allow")]);
         } else {
             let sw = if self.approvals_on() { "Approving here" } else { "Approve here" };
-            wd::rail_hints(g, &[("SELECT", "Usage"), ("Y", sw)], &[("B", "Close"), ("A", "Write")]);
+            wd::rail_hints(g, &[("SELECT", "Usage"), ("Y", sw)], &[("B", "Close"), ("A", "Write"), ("X", "Quick")]);
         }
     }
 
@@ -1594,3 +1645,6 @@ fn chat_plain(t: &str) -> String {
     }
     out.join("\n")
 }
+
+/// Quick replies in the Claude chat (X): the answers you give most, without typing.
+const QUICK: [&str; 6] = ["Yes, go ahead", "No, stop", "Looks good", "Explain it simply", "What's left to do?", "Show me a screenshot"];

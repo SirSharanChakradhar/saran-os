@@ -37,6 +37,11 @@ pub mod color {
     /// Saran's own: its red (the default accent) and Panchang's saffron.
     pub const SARAN_RED: u32 = 0xffc71432;
     pub const SAFFRON: u32 = 0xffff9933;
+    /// Claude's colour (the Claude app and chat).
+    pub const CLAUDE: u32 = 0xffd97757;
+    /// A full-screen dark backdrop over the wallpaper (chat), and its solid header band.
+    pub const SCRIM: u32 = 0xd0101012;
+    pub const SCRIM_BAR: u32 = 0xf0101012;
 }
 
 // ---------------------------------------------------------------- type
@@ -364,12 +369,12 @@ pub fn status_orb(g: &mut Gfx, cx: f32, cy: f32, wifi: bool, pct: u32, charging:
     g.arc(cx, cy, r, -FRAC_PI_2 - half, -FRAC_PI_2 + half, stroke, ring);
     // the empty part: round dots as thick as the ring, close together
     let gap = 2.0 * PI - 2.0 * half;
-    let step = 5.6 / r; // about 5.6 px apart
+    let step = 8.5 / r; // wide apart, as in the concept
     let n = ((gap / step).round() as i32).max(1);
     let from = -FRAC_PI_2 + half;
     for k in 0..n {
         let a = from + gap * (k as f32 + 0.5) / n as f32;
-        g.circle(cx + r * a.cos(), cy + r * a.sin(), stroke * 0.78, ink);
+        g.circle(cx + r * a.cos(), cy + r * a.sin(), stroke * 0.85, ink);
     }
     // the percentage inside the ring, in its colour; Wi-Fi sits beside it (dim when off)
     let t = format!("{}", pct.min(100));

@@ -4291,7 +4291,7 @@ fn main() {
             }
             dirty = true;
         }
-        let replied = app.apps.watcher.as_mut().map(|w| w.replied && w.status.chat.last().map(|m| m.0).unwrap_or(false)).unwrap_or(false);
+        let replied = app.apps.watcher.as_mut().map(|w| w.replied && w.status.chat.last().map(|m| m.0 == saranpod_ui::claude::Who::Claude).unwrap_or(false)).unwrap_or(false);
         if replied && app.apps.open != Some("claude") {
             if let Some(w) = app.apps.watcher.as_mut() {
                 w.replied = false;

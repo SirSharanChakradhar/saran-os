@@ -298,13 +298,25 @@ fn feed() -> Value {
         let c = &v["message"]["content"];
         let mut said = String::new();
         let mut tools = false;
+        let t = iso_secs(v["timestamp"].as_str().unwrap_or(""));
         if let Some(t) = c.as_str() {
             said = t.to_string();
         } else if let Some(items) = c.as_array() {
             for it in items {
                 match it["type"].as_str() {
                     Some("text") => said += it["text"].as_str().unwrap_or(""),
-                    Some("tool_use") | Some("tool_result") => tools = true,
+                    Some("tool_use") => {
+                        tools = true;
+                        // each step Claude takes, as one short line
+                        let name = it["name"].as_str().unwrap_or("Tool");
+                        let inp = &it["input"];
+                        let what = ["description", "file_path", "query", "url", "prompt", "command"].iter().find_map(|k| inp[*k].as_str()).unwrap_or("");
+                        let name = name.rsplit("__").next().unwrap_or(name);
+                        let line: String = what.lines().next().unwrap_or("").chars().take(90).collect();
+                        let step = if line.is_empty() { name.to_string() } else { format!("{name} · {line}") };
+                        msgs.push(json!({ "who": "step", "text": step, "t": t }));
+                    }
+                    Some("tool_result") => tools = true,
                     _ => {}
                 }
             }
@@ -320,10 +332,10 @@ fn feed() -> Value {
             working = false;
         }
         let who = if kind == "assistant" { "claude" } else { "you" };
-        msgs.push(json!({ "who": who, "text": said.chars().take(4000).collect::<String>(), "t": iso_secs(v["timestamp"].as_str().unwrap_or("")) }));
+        msgs.push(json!({ "who": who, "text": said.chars().take(4000).collect::<String>(), "t": t }));
     }
     let n = msgs.len();
-    let msgs: Vec<Value> = msgs.into_iter().skip(n.saturating_sub(40)).collect();
+    let msgs: Vec<Value> = msgs.into_iter().skip(n.saturating_sub(60)).collect();
     let quiet = at.elapsed().map(|d| d.as_secs()).unwrap_or(0);
     json!({ "messages": msgs, "working": working && quiet < 300, "quiet": quiet })
 }
