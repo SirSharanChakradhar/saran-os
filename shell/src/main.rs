@@ -160,7 +160,7 @@ const WIDGETS: [(&str, &str); 21] = [
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
-const WCOLS: usize = 4;
+const WCOLS: usize = 3; // the Widgets page: small widgets three across, as on Home
 const WLAYOUT: [(&str, usize); 21] = [
     ("weather", 2),
     ("panchang", 2),
@@ -188,18 +188,27 @@ const CLOCKS: [&str; 4] = ["clock", "world", "analog", "glass"];
 
 /// (widget index, row, column, span) of every widget shown on the Widgets page.
 fn wslots(clocks: bool) -> Vec<(usize, usize, usize, usize)> {
+    // in list order, but a row with room left takes the next widget that fits it (a wide
+    // one and a small one share a row): no holes in the three columns
+    let mut left: Vec<(&str, usize)> = WLAYOUT.iter().copied().filter(|(k, _)| clocks || !CLOCKS.contains(k)).collect();
     let (mut out, mut row, mut col) = (Vec::new(), 0, 0);
-    for (key, span) in WLAYOUT {
-        if !clocks && CLOCKS.contains(&key) {
-            continue;
+    while !left.is_empty() {
+        match left.iter().position(|(_, span)| col + span <= WCOLS) {
+            Some(i) => {
+                let (key, span) = left.remove(i);
+                let idx = WIDGETS.iter().position(|w| w.0 == key).unwrap_or(0);
+                out.push((idx, row, col, span));
+                col += span;
+            }
+            None => {
+                row += 1;
+                col = 0;
+            }
         }
-        if col + span > WCOLS {
+        if col >= WCOLS {
             row += 1;
             col = 0;
         }
-        let idx = WIDGETS.iter().position(|w| w.0 == key).unwrap_or(0);
-        out.push((idx, row, col, span));
-        col += span;
     }
     out
 }
@@ -2366,8 +2375,7 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
 /// App Library: category folders (2×2 icon previews), or the icon grid of one category.
 fn draw_library(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
-    // the library has the whole width: no side rail here (A opens, B goes back, as everywhere)
-    const LW: f32 = W as f32;
+    // the grid stops at the dock's edge (saranpod_ui::design), like Home
     let wp = wallpaper(app, None);
     wd::backdrop(g, wp.as_deref(), accent, 0x66000000);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
@@ -2460,14 +2468,16 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                             }
                             wd::rail_hints(g, &[], &[("B", "Close"), ("A", "Choose")]);
                         }
-                        None => {
-                            let _ = y; // Y pins and X opens the menu, no rail needed
-                        }
+                        None => wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Open"), ("X", "Options"), ("Y", y)]),
                     }
                 }
-                None => {}
+                None => wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Open")]),
             }
         }
+    }
+    // the folders: the same dock as every screen
+    if open.is_none() {
+        wd::rail_hints(g, &[], &[("B", "Home"), ("A", "Open")]);
     }
 }
 
@@ -2562,8 +2572,9 @@ fn clock_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, city: &str, off: Opti
 }
 
 /// Corner radius for a widget of this size (squircle-ish, like iOS / macOS widgets).
+/// A widget's corners: the design system's one rule, so its glow matches.
 fn wradius(w: f32, h: f32) -> f32 {
-    (w.min(h) * 0.17).clamp(28.0, 46.0)
+    saranpod_ui::design::radius(w, h, 0.0)
 }
 
 /// Analog clock on a white squircle (like the macOS / iOS clock widget).
@@ -2887,9 +2898,9 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         }
     }
     app.wscroll = app.wscroll.min(rows.saturating_sub(2));
-    let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (W as f32 - 2.0 * m - 20.0 - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // the whole width (no side rail)
-    let top = 76.0 + (H as f32 - 24.0 - 76.0 - (2.0 * cell + gap)) / 2.0;
+    // the same widget size, gap and margin as Home (saranpod_ui::design)
+    use saranpod_ui::design::{self, MARGIN as m, WGAP as gap, WIDGET as cell};
+    let top = 84.0;
     let mut glow: Option<(f32, f32, f32)> = None; // drawn last: see the App Library
     for &(i, r, c, span) in &slots {
         if r < app.wscroll || r > app.wscroll + 1 {
@@ -2899,7 +2910,10 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         let x = m + c as f32 * (cell + gap);
         let y = top + (r - app.wscroll) as f32 * (cell + gap);
         let cw = cell * span as f32 + gap * (span as f32 - 1.0);
-        draw_widget(g, app, key, x, y, cw, cell);
+        // the chosen one lifts, as on Home
+        let (x, y, cw, ch) = if sel == i { design::lifted(x, y, cw, cell, 1.0) } else { (x, y, cw, cell) };
+        let _ = ch;
+        draw_widget(g, app, key, x, y, cw, cell * if sel == i { design::LIFT } else { 1.0 });
         if sel == i {
             glow = Some((x, y, cw));
         }
@@ -2912,16 +2926,18 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         }
     }
     if let Some((x, y, cw)) = glow {
-        g.focus_card(x, y, cw, cell, wradius(cw, cell));
+        design::focus(g, x, y, cw, cell * design::LIFT, 0.0);
     }
     // scroll position: small dots on the right edge (only when there is more to see)
     if rows > 2 {
         for r in 0..rows - 1 {
             let on = r == app.wscroll;
-            g.pill(W as f32 - 26.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
+            g.pill(design::CONTENT_R + 6.0, top + cell - 20.0 + r as f32 * 26.0, 6.0, if on { 20.0 } else { 6.0 }, 3.0, if on { 0xe6ffffff } else { 0x59ffffff });
         }
     }
-    // no side rail on this page: the green check shows what is on Home
+    // the dock, like every screen: the green check shows what is on Home
+    let on_home = WIDGETS.get(sel).map(|w| app.cfg.home.iter().any(|h| h == w.0)).unwrap_or(false);
+    wd::rail_hints(g, &[], &[("B", "Home"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
 }
 
 // ---------------------------------------------------------------- Control Centre (iOS 27)
@@ -3898,6 +3914,10 @@ fn main() {
                         // X opens Spotlight (on the music card it still opens Now Playing)
                         B_X if home && !(app.zone == Zone::Music && app.music.song.is_some()) => {
                             app.spot = Some(new_spot(&app));
+                        }
+                        // Album Alive: Y opens the App Library (its dock says so)
+                        B_Y if home && app.cfg.layout == 1 => {
+                            app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
                         }
                         B_Y | B_X => {
                             if home && app.zone == Zone::Music && app.music.song.is_some() {

@@ -377,9 +377,9 @@ pub struct RailItem<'a> {
 }
 
 pub const RAIL_W: f32 = design::DOCK_W;
-pub const RAIL_X: f32 = W as f32 - 18.0 - RAIL_W;
+pub const RAIL_X: f32 = design::DOCK_X;
 /// Content stops here, left of the rail.
-pub const RAIL_EDGE: f32 = RAIL_X - 26.0;
+pub const RAIL_EDGE: f32 = design::CONTENT_R;
 
 /// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
@@ -507,7 +507,19 @@ pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: O
     rail_plain(g, items, focus, np)
 }
 
+/// Home's own dock: its buttons, and Control Centre (SELECT) in the corner where other
+/// screens have Home.
+pub fn home_dock(g: &mut Gfx, items: &[RailItem]) {
+    rail_core(g, items, None, None, false);
+    let (cx, cy, d) = home_spot();
+    design::dock_corner(g, cx, cy, d, "sliders", "SELECT");
+}
+
 fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
+    rail_core(g, items, focus, np, true)
+}
+
+fn rail_core(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>, home: bool) {
     let step = design::DOCK_STEP;
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
@@ -532,7 +544,9 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
         }
         y += step;
     }
-    home_button(g);
+    if home {
+        home_button(g);
+    }
 }
 
 /// An app's backdrop: the person's wallpaper, softened and dimmed so content reads on it.

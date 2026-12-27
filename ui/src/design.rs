@@ -136,24 +136,28 @@ pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
 // small widget, as 60 pt is of 155 pt).
 
 /// Side margin of a grid.
-pub const MARGIN: f32 = 64.0;
-/// A small widget (and an App Library folder): (1024 − 2 × 64 − 2 × 28) / 3.
-pub const WIDGET: f32 = 280.0;
+pub const MARGIN: f32 = 48.0;
+/// Where every screen's dock sits (its left edge), and where content stops, left of it.
+pub const DOCK_X: f32 = W as f32 - 18.0 - DOCK_W;
+pub const CONTENT_R: f32 = DOCK_X - 26.0;
 /// Space between widgets.
-pub const WGAP: f32 = 28.0;
+pub const WGAP: f32 = 26.0;
+/// A small widget (and an App Library folder): three across between the margin and the
+/// dock, (868 − 48 − 2 × 26) / 3 = 256.
+pub const WIDGET: f32 = (CONTENT_R - MARGIN - 2.0 * WGAP) / 3.0;
 /// An app's tile: 280 × 0.387.
 pub const ICON: f32 = 108.0;
 /// Apps in a row.
 pub const COLS: usize = 6;
-/// One app column to the next: (896 − 108) / 5.
-pub const PITCH: f32 = (W as f32 - 2.0 * MARGIN - ICON) / (COLS as f32 - 1.0);
+/// One app column to the next: the six tiles span the same room as the widgets.
+pub const PITCH: f32 = (CONTENT_R - MARGIN - ICON) / (COLS as f32 - 1.0);
 /// One app row to the next (tile, name, gap).
 pub const ROWH: f32 = 168.0;
 /// Names under tiles, and a widget's second line (Saran's smallest text).
 pub const NAME: f32 = size::CAPTION;
 /// Room for a name under an app in the grid: a little wider than its column (long names
 /// like "Smart Home" fit; two long names side by side still don't touch).
-pub const NAME_ROOM: f32 = PITCH + 12.0;
+pub const NAME_ROOM: f32 = PITCH + 16.0;
 /// A widget's main line.
 pub const TITLE: f32 = size::BODY;
 /// Inside padding of a widget or folder.
@@ -322,6 +326,16 @@ pub fn dock_button(g: &mut Gfx, cx: f32, cy: f32, s: f32, glyph: &str, key: &str
 
 /// The dock's Home button (MENU): a glass circle as wide as the dock, at (cx, cy).
 pub fn dock_home(g: &mut Gfx, cx: f32, cy: f32, d: f32) {
+    dock_corner(g, cx, cy, d, "house", "");
+}
+
+/// The dock's corner circle with any glyph, and its key written under it (Home's own
+/// screen puts Control Centre there: a Home button on Home would do nothing).
+pub fn dock_corner(g: &mut Gfx, cx: f32, cy: f32, d: f32, glyph: &str, key: &str) {
     glass(g, cx - d / 2.0, cy - d / 2.0, d, d, d / 2.0, NONE);
-    g.glyph("house", cx, cy, d * 0.36, color::WHITE);
+    let gy = if key.is_empty() { cy } else { cy - 10.0 };
+    g.glyph(glyph, cx, gy, d * 0.34, color::WHITE);
+    if !key.is_empty() {
+        g.text(F::Bold, size::BADGE, key, cx, cy + 32.0, color::TEXT2, Align::Center);
+    }
 }

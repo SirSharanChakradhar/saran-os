@@ -14,7 +14,7 @@ use tiny_skia::Pixmap;
 use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, TITLE, WIDGET as WS};
 const SUB: f32 = NAME; // a widget's second line
 const WY: f32 = 84.0; // widgets' top
-const IY: f32 = 424.0; // first app row's top
+const IY: f32 = WY + WS + 60.0; // first app row's top: under the widgets' names
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT_MS: f32 = 140.0;
 const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
@@ -332,6 +332,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 }
 
 fn foreground(g: &mut Gfx, app: &mut App) {
+    home_dock(g, app);
     music_widget(g, app);
     panchang_widget(g, app);
     calendar_widget(g, app);
@@ -379,7 +380,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let tw = w - 2.0 * pad;
     let k2 = w / WS; // text grows with the lift only
     let title = g.fit(F::Bold, TITLE * k2, &title, tw);
-    let artist = g.fit(F::Med, SUB * k2, &artist, tw);
+    let artist = if song.is_some() { g.fit(F::Med, SUB * k2, &artist, tw) } else { first_fit(g, F::Med, SUB * k2, &[artist, "Press A".to_string()], tw) };
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
     design::name(g, "Music", M, WY, WS, WS, on);
@@ -466,18 +467,19 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let tithi = g.fit(F::Bold, ts, &tithi, tw);
     g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     // Rahu Kalam while it is still ahead today, else the nakshatra
-    let line = match d.kalam.iter().find(|q| q.0 == "Rahu Kalam" && q.2 > now) {
+    // the longest wording that fits: "Rahu 6:36–8:12 am", then without am/pm
+    let lines: Vec<String> = match d.kalam.iter().find(|q| q.0 == "Rahu Kalam" && q.2 > now) {
         Some(r) => {
             let (a, b) = (at(r.1), at(r.2));
-            // "5:00 – 6:44 pm" when both are in the same half of the day
+            let bare = |t: &str| t.rsplit_once(' ').map(|x| x.0.to_string()).unwrap_or_else(|| t.to_string());
             match (a.rsplit_once(' '), b.rsplit_once(' ')) {
-                (Some((a0, ha)), Some((_, hb))) if ha == hb => format!("Rahu {a0}–{b}"),
-                _ => format!("Rahu {a} – {b}"),
+                (Some((a0, ha)), Some((_, hb))) if ha == hb => vec![format!("Rahu {a0}–{b}"), format!("Rahu {a0}–{}", bare(&b))],
+                _ => vec![format!("Rahu {a} – {b}"), format!("Rahu {}–{}", bare(&a), bare(&b))],
             }
         }
-        None => d.nakshatra.0.clone(),
+        None => vec![d.nakshatra.0.clone()],
     };
-    let line = g.fit(F::Semi, SUB * k2, &line, tw);
+    let line = first_fit(g, F::Semi, SUB * k2, &lines, tw);
     g.text(F::Semi, SUB * k2, &line, x + pad, y + h - pad - 4.0 * k2, 0xffffb35c, Align::Left);
     design::name(g, "Panchang", design::widget_x(1), WY, WS, WS, on);
 }
@@ -526,4 +528,27 @@ fn moon(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, waxing: bool, south: bo
         pts.push((cx + ex, cy + r * a.sin())); // the terminator, bottom to top
     }
     g.polygon(&pts, 0xfffbf4de);
+}
+
+/// Home's dock, like every screen's: what the buttons do here. X shows Now Playing on the
+/// playing music widget (Search everywhere else); Y opens the App Library; Control Centre
+/// sits in the corner.
+fn home_dock(g: &mut Gfx, app: &App) {
+    let on_song = app.zone == Zone::Music && app.music.song.is_some();
+    let items = [
+        wd::RailItem { glyph: "check", key: "A", name: "Open", tint: true },
+        if on_song { wd::RailItem { glyph: "now", key: "X", name: "Now Playing", tint: false } } else { wd::RailItem { glyph: "search", key: "X", name: "Search", tint: false } },
+        wd::RailItem { glyph: "apps", key: "Y", name: "App Library", tint: false },
+    ];
+    wd::home_dock(g, &items);
+}
+
+/// The first of `options` that fits `room` (the last one cut short if none does).
+fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> String {
+    for o in options {
+        if g.fonts.width(f, size, o) <= room {
+            return o.clone();
+        }
+    }
+    g.fit(f, size, options.last().map(|s| s.as_str()).unwrap_or(""), room)
 }
