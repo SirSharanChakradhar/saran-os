@@ -1,8 +1,6 @@
 //! Album Alive: a Home screen that takes its colour from the song playing.
 //!
-//! Sizes are the iPhone's at the same real size (1 iOS point ≈ 2.5 px on the Brick):
-//! two small widgets (391 px) over a row of four apps (151 px, 30 px names), on a
-//! four-column grid 829 px wide. Behind them, soft clouds in the cover's own colours,
+//! Three small widgets over two rows of six apps, sized in saranpod_ui::tiles. Behind them, soft clouds in the cover's own colours,
 //! made once per song. Page 2 is the App Library (Right off the edge), as before.
 use crate::{App, Rect4, Zone};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -11,24 +9,12 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-// Three small widgets across and six apps a row, in iPhone proportions: a small widget
-// covers two icon columns, and an icon is 0.387 of a small widget (60 pt / 155 pt).
-const M: f32 = 64.0; // side margin
+// Sizes come from saranpod_ui::tiles, the one place every grid takes them from.
+use saranpod_ui::tiles::{self, COLS, ICON as IS, MARGIN as M, NAME, PITCH, TITLE, WIDGET as WS};
+const SUB: f32 = NAME; // a widget's second line
 const WY: f32 = 84.0; // widgets' top
-const WS: f32 = 280.0; // small widget: (1024 − 2 × 64 − 2 × 28) / 3
-const WGAP: f32 = 28.0;
-const WR: f32 = 40.0; // widget corner
 const IY: f32 = 424.0; // first app row's top
-const ROWH: f32 = 168.0; // one app row to the next
-const COLS: usize = 6;
-const IS: f32 = 108.0; // app icon: 280 × 0.387
-const IR: f32 = 24.0; // icon corner
-const PITCH: f32 = 157.6; // (896 − 108) / 5
-const NAME: f32 = 26.0; // names under widgets and apps (Saran's smallest text)
-const TITLE: f32 = 30.0; // a widget's main line
-const SUB: f32 = 26.0; // its second line
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
-const LIFT: f32 = 1.06; // a focused item grows this much
 const LIFT_MS: f32 = 140.0;
 const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
 const DRIFT: (f32, f32) = (32.0, 24.0); // how far the clouds wander (they are made this much bigger)
@@ -66,7 +52,7 @@ pub fn busy(app: &App) -> bool {
         || (app.music.playing && a.last.elapsed() >= FRAME)
 }
 
-/// The four apps in the row: Home's pinned apps first, then Saran's own.
+/// The twelve apps: Home's pinned apps first, then Saran's own.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     let mut v: Vec<String> = cfg.pins.iter().take(2 * COLS).cloned().collect();
     for d in ["app:gallery", "app:homeapp", "app:notes", "app:weather", "app:calc", "app:clockapp", "app:torch", "app:files", "app:storeapp", "app:batteryapp", "app:fitapp", "app:notifs"] {
@@ -82,17 +68,12 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
 
 /// Where everything sits, for moving focus: the music widget, the Panchang widget, the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (M + WS + WGAP, WY, WS, WS)), (Zone::Pin, 1, (M + 2.0 * (WS + WGAP), WY, WS, WS))];
+    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (tiles::widget_x(1), WY, WS, WS)), (Zone::Pin, 1, (tiles::widget_x(2), WY, WS, WS))];
     for k in 0..apps(&app.cfg).len() {
-        let (x, y) = cell(k);
+        let (x, y) = tiles::cell(k, IY);
         t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
-}
-
-/// Top-left of app k in the grid.
-fn cell(k: usize) -> (f32, f32) {
-    (M + (k % COLS) as f32 * PITCH, IY + (k / COLS) as f32 * ROWH)
 }
 
 fn focused(app: &App, z: Zone, i: usize) -> bool {
@@ -107,15 +88,9 @@ fn focused(app: &App, z: Zone, i: usize) -> bool {
 /// How far each item is lifted right now (0..1): the focused one rises, the one it left settles.
 static LIFTS: Mutex<((u8, usize), (u8, usize), f32)> = Mutex::new(((9, 0), (9, 0), 1.0));
 
-fn lift_k(key: (u8, usize), x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+fn lift(key: (u8, usize)) -> f32 {
     let (cur, prev, e) = *LIFTS.lock().unwrap();
-    let k = if key == cur { e } else if key == prev { 1.0 - e } else { 0.0 };
-    if k <= 0.0 {
-        return (x, y, w, h);
-    }
-    let s = 1.0 + (LIFT - 1.0) * k;
-    let (nw, nh) = (w * s, h * s);
-    (x - (nw - w) / 2.0, y - (nh - h) / 2.0, nw, nh)
+    if key == cur { e } else if key == prev { 1.0 - e } else { 0.0 }
 }
 
 // ---- the clouds behind everything, made once per song
@@ -317,21 +292,11 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     calendar_widget(g, app);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
-        let (cx0, cy0) = cell(k);
-        let (x, y, w, h) = lift_k((2, k), cx0, cy0, IS, IS);
-        g.shadow(x, y, w, h, IR, if on { 0.9 } else { 0.5 });
+        let (cx0, cy0) = tiles::cell(k, IY);
         let tint = tile_tint(app);
-        glass(g, x, y, w, h, IR, tint);
-        if on {
-            g.focus_card(x, y, w, h, IR);
-        }
-        let s = w * 0.69;
-        match launch.strip_prefix("app:") {
-            Some(key) => crate::draw_app_icon(g, app, "stock", key, x + (w - s) / 2.0, y + (h - s) / 2.0, s),
-            None => crate::draw_app_icon(g, app, "app", &crate::pak_name(launch), x + (w - s) / 2.0, y + (h - s) / 2.0, s),
-        }
-        let name = g.fit(F::Semi, NAME, &crate::dock_name(launch), PITCH - 8.0);
-        g.text(F::Semi, NAME, &name, cx0 + IS / 2.0, cy0 + IS + 31.0, 0xffffffff, Align::Center);
+        let (x, y, w, _) = tiles::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
+        crate::draw_tile_art(g, app, launch, x, y, w);
+        tiles::name(g, &crate::dock_name(launch), cx0, cy0, IS, PITCH - 8.0, on);
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
@@ -342,17 +307,13 @@ fn foreground(g: &mut Gfx, app: &mut App) {
 
 fn music_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Music, 0);
-    let (x, y, w, h) = lift_k((0, 0), M, WY, WS, WS);
-    let k = w / BASE; // everything inside follows the widget's size
-    let pad = 40.0 * k;
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
-    g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    glass(g, x, y, w, h, WR, (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000);
-    if on {
-        g.focus_card(x, y, w, h, WR);
-    }
+    let tint = (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000;
+    let (x, y, w, h) = tiles::tile(g, M, WY, WS, WS, tint, lift((0, 0)));
+    let k = w / BASE; // everything inside follows the widget's size
+    let pad = 40.0 * k;
     let cs = 170.0 * k;
     match art.as_ref() {
         Some(img) => {
@@ -374,7 +335,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let artist = g.fit(F::Med, SUB * k2, &artist, tw);
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
-    g.text(F::Semi, NAME, "Music", M + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
+    tiles::name(g, "Music", M, WY, WS, WS, on);
 }
 
 /// Three little level bars, top right of the music widget: they move while the song plays
@@ -382,7 +343,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
 fn music_bars(g: &mut Gfx, app: &mut App) {
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
-    let (x, y, w, _h) = lift_k((0, 0), M, WY, WS, WS);
+    let (x, y, w, _h) = tiles::lifted(M, WY, WS, WS, lift((0, 0)));
     let k = w / BASE;
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
@@ -398,7 +359,7 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
 
 fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 0);
-    let (x, y, w, h) = lift_k((1, 0), M + WS + WGAP, WY, WS, WS);
+    let (x, y, w, h) = tiles::tile(g, tiles::widget_x(1), WY, WS, WS, 0xa60e1640, lift((1, 0)));
     let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -409,11 +370,6 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
         Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
     });
     let d = crate::panchang::compute(now, off, place);
-    g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    glass(g, x, y, w, h, WR, 0xa60e1640);
-    if on {
-        g.focus_card(x, y, w, h, WR);
-    }
     moon(g, x + pad + 75.0 * k, y + pad + 75.0 * k, 68.0 * k, d.lit, d.waxing, place.map(|p: (f64, f64)| p.0 < 0.0).unwrap_or(false));
     let at = |t: i64| {
         let l = t + off;
@@ -452,18 +408,7 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     };
     let line = g.fit(F::Semi, SUB * k2, &line, tw);
     g.text(F::Semi, SUB * k2, &line, x + pad, y + h - pad - 4.0 * k2, 0xffffb35c, Align::Left);
-    g.text(F::Semi, NAME, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
-}
-
-/// Glass for the saved layer: see-through, so the drifting clouds show through it; lit along
-/// the top edge, a thin bright rim, a soft darker base. `tint` is its own colour (alpha = how
-/// much): white for clear glass, a colour for tinted.
-fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
-    g.pill(x, y, w, h, r, tint);
-    g.pill_gradient(x, y, w, h * 0.55, r, 0x30ffffff, 0x00ffffff); // light on the top half
-    g.pill_gradient(x, y + h * 0.55, w, h * 0.45, r, 0x00000000, 0x2e000000); // a darker base
-    g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
-    g.pill_gradient(x + r * 0.7, y + 0.5, w - r * 1.4, 2.0, 1.0, 0xb3ffffff, 0x00ffffff); // the lit top edge
+    tiles::name(g, "Panchang", tiles::widget_x(1), WY, WS, WS, on);
 }
 
 /// Clear glass, or with Look › Tinted the song's own colour, for app tiles.
@@ -472,27 +417,22 @@ fn tile_tint(app: &App) -> u32 {
         let c = palette(app.art.as_ref().filter(|_| app.music.song.is_some()))[0];
         (c & 0x00ffffff) | 0x66000000
     } else {
-        0x1fffffff
+        tiles::CLEAR
     }
 }
 
 fn calendar_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 1);
-    let (x, y, w, h) = lift_k((1, 1), M + 2.0 * (WS + WGAP), WY, WS, WS);
+    let (x, y, w, h) = tiles::tile(g, tiles::widget_x(2), WY, WS, WS, 0x40000000, lift((1, 1)));
     let k2 = w / WS;
-    let pad = 28.0 * k2;
-    g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    glass(g, x, y, w, h, WR, 0x40000000);
-    if on {
-        g.focus_card(x, y, w, h, WR);
-    }
+    let pad = tiles::PAD * k2;
     let (wd, d, mo) = saranpod_ui::date();
     const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, 0xffff453a, Align::Left);
     g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, 0xffffffff, Align::Left);
     g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, 0x99ffffff, Align::Left);
-    g.text(F::Semi, NAME, "Calendar", M + 2.0 * (WS + WGAP) + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
+    tiles::name(g, "Calendar", tiles::widget_x(2), WY, WS, WS, on);
 }
 
 /// The moon as it looks tonight: lit fraction and side (flipped south of the equator).

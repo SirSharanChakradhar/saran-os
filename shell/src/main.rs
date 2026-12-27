@@ -655,8 +655,8 @@ fn app_menu(pinned: bool) -> [&'static str; 3] {
     [if pinned { "Unpin from Home" } else { "Pin to Home" }, "Hide", "Delete"]
 }
 
-const LIB_COLS: usize = 4;
-const GRID_COLS: usize = 5;
+const LIB_COLS: usize = 3; // App Library folders across (small-widget size)
+const GRID_COLS: usize = saranpod_ui::tiles::COLS;
 
 // ---------------------------------------------------------------- screens
 
@@ -1395,6 +1395,22 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
 static ICON_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static ICON_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The icon for anything Saran can launch: "sys:<console>", "app:<Saran app>" or a pak path.
+/// Every grid, dock and list draws an app's icon through here.
+pub(crate) fn draw_launch_icon(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, s: f32) {
+    match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
+        (Some(f), _) => draw_app_icon(g, app, "sys", f, x, y, s),
+        (_, Some(k)) => draw_app_icon(g, app, "stock", k, x, y, s),
+        _ => draw_app_icon(g, app, "app", &pak_name(cmd), x, y, s),
+    }
+}
+
+/// An app's picture on a glass tile drawn at (x, y, w) by saranpod_ui::tiles::tile.
+pub(crate) fn draw_tile_art(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, w: f32) {
+    let (ax, ay, s) = saranpod_ui::tiles::art(x, y, w);
+    draw_launch_icon(g, app, cmd, ax, ay, s);
+}
+
 fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
     let t0 = Instant::now();
     draw_app_icon_inner(g, app, kind, name, x, y, s);
@@ -1702,10 +1718,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             }
             None => {
                 if let Some(p) = pins.get(k - app.dock.len()) {
-                    match p.strip_prefix("app:") {
-                        Some(key) => draw_app_icon(g, app, "stock", key, x, y, isz),
-                        None => draw_app_icon(g, app, "app", &pak_name(p), x, y, isz),
-                    }
+                    draw_launch_icon(g, app, p, x, y, isz)
                 }
             }
         }
@@ -1781,10 +1794,7 @@ fn draw_grid(g: &mut Gfx, app: &mut App) {
         if app.zone == Zone::Grid && app.grid_sel == k {
             g.focus_card(x - 10.0, y - 10.0, w + 20.0, w + 20.0, 26.0);
         }
-        match p.strip_prefix("app:") {
-            Some(key) => draw_app_icon(g, app, "stock", key, x, y, w),
-            None => draw_app_icon(g, app, "app", &pak_name(p), x, y, w),
-        }
+        draw_launch_icon(g, app, p, x, y, w);
         let name = g.fit(F::Semi, 18.0, &dock_name(p), w + 36.0);
         g.text(F::Semi, 18.0, &name, x + w / 2.0, y + w + 26.0, 0xe6ffffff, Align::Center);
     }
@@ -2057,10 +2067,7 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
                 }
                 None => {
                     let p = &pins[k - app.dock.len()];
-                    match p.strip_prefix("app:") {
-                        Some(key) => draw_app_icon(g, app, "stock", key, x, y, s),
-                        None => draw_app_icon(g, app, "app", &pak_name(p), x, y, s),
-                    }
+                    draw_launch_icon(g, app, p, x, y, s);
                     dock_name(p)
                 }
             }
@@ -2358,79 +2365,60 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             let _ = total;
             page_dots(g, 2);
             let (bx, bw) = (150.0f32, LW - 300.0);
-            g.glass(bx, 74.0, bw, 62.0, 31.0);
+            saranpod_ui::tiles::glass(g, bx, 74.0, bw, 62.0, 31.0, saranpod_ui::tiles::CLEAR);
             let tw = g.fonts.width(F::Semi, 28.0, "App Library");
             g.glyph("search", LW / 2.0 - tw / 2.0 - 26.0, 105.0, 30.0, 0xffffffff);
             g.text(F::Semi, 28.0, "App Library", LW / 2.0 - tw / 2.0 + 4.0, 115.0, 0xffffffff, Align::Left);
-            let (tw, gap, rowh) = (190.0f32, 24.0f32, 270.0f32);
-            let x0 = (LW - (LIB_COLS as f32 * tw + (LIB_COLS as f32 - 1.0) * gap)) / 2.0;
-            let first_row = (sel / LIB_COLS).saturating_sub(1);
-            // the selection glow goes on last, over every folder (none of them then has it
-            // behind its glass, so each one's glass is reused)
-            let mut glow: Option<(f32, f32)> = None;
+            // folders are small-widget size, three across (saranpod_ui::tiles); the row
+            // under the chosen one peeks in from the bottom
+            use saranpod_ui::tiles::{self, PAD, WIDGET};
+            let rowh = WIDGET + 60.0;
+            let first_row = sel / LIB_COLS;
             for (i, (name, list)) in cats.iter().enumerate() {
                 let (r, c) = (i / LIB_COLS, i % LIB_COLS);
                 if r < first_row || r > first_row + 1 {
                     continue;
                 }
-                let x = x0 + c as f32 * (tw + gap);
-                let y = 182.0 + (r - first_row) as f32 * rowh;
+                let (x0, y0) = (tiles::widget_x(c), 160.0 + (r - first_row) as f32 * rowh);
                 let on = i == sel;
-                g.glass(x, y, tw, tw, 40.0);
-                if on {
-                    glow = Some((x, y));
-                }
+                let (x, y, w, _) = tiles::tile(g, x0, y0, WIDGET, WIDGET, tiles::CLEAR, on as u8 as f32);
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
-                let (isz, pad) = (78.0f32, 18.0f32);
-                let step = tw - 2.0 * pad - isz;
+                let k = w / WIDGET;
+                let (pad, gap) = (PAD * k, PAD * 0.7 * k);
+                let isz = (w - 2.0 * pad - gap) / 2.0;
+                let slot = |n: usize| (x + pad + (n % 2) as f32 * (isz + gap), y + pad + (n / 2) as f32 * (isz + gap));
                 let big = if list.len() > 4 { 3 } else { list.len() };
-                let slot = |k: usize| (x + pad + (k % 2) as f32 * step, y + pad + (k / 2) as f32 * step);
-                let draw_one = |g: &mut Gfx, app: &mut App, e: &AppEntry, ix: f32, iy: f32, sz: f32| match (e.1.strip_prefix("sys:"), e.1.strip_prefix("app:")) {
-                    (Some(f), _) => draw_app_icon(g, app, "sys", f, ix, iy, sz),
-                    (_, Some(k)) => draw_app_icon(g, app, "stock", k, ix, iy, sz),
-                    _ => draw_app_icon(g, app, "app", &pak_name(&e.1), ix, iy, sz),
-                };
-                for k in 0..big {
-                    let (ix, iy) = slot(k);
-                    draw_one(g, app, &list[k], ix, iy, isz);
+                for n in 0..big {
+                    let (ix, iy) = slot(n);
+                    draw_launch_icon(g, app, &list[n].1, ix, iy, isz);
                 }
                 if list.len() > 4 {
                     let (ix, iy) = slot(3);
                     let m = (isz - 8.0) / 2.0;
                     for (j, e) in list.iter().skip(3).take(4).enumerate() {
-                        draw_one(g, app, e, ix + (j % 2) as f32 * (m + 8.0), iy + (j / 2) as f32 * (m + 8.0), m);
+                        draw_launch_icon(g, app, &e.1, ix + (j % 2) as f32 * (m + 8.0), iy + (j / 2) as f32 * (m + 8.0), m);
                     }
                 }
-                let label = g.fit(F::Semi, 24.0, name, tw + 30.0);
-                g.text(F::Semi, 24.0, &label, x + tw / 2.0, y + tw + 34.0, if on { 0xffffffff } else { 0xccffffff }, Align::Center);
-            }
-            if let Some((x, y)) = glow {
-                g.focus_card(x, y, tw, tw, 40.0);
+                tiles::name(g, name, x0, y0, WIDGET, WIDGET + 20.0, on);
             }
         }
         Some((ci, ai)) => {
             let (name, list) = &cats[ci];
             wd::header(g, name, "‹ App Library", true, accent, None, Some(list.len()));
-            let cw = (LW - 64.0) / GRID_COLS as f32;
-            let (isz, rowh) = (112.0f32, 178.0f32);
+            // the folder's apps: the same glass tiles and six-across grid as Home
+            use saranpod_ui::tiles::{self, ICON, PITCH};
+            const TOP: f32 = 196.0; // under the folder's heading
             let first_row = (ai / GRID_COLS).saturating_sub(2);
             for (i, (an, cmd)) in list.iter().enumerate() {
-                let (r, c) = (i / GRID_COLS, i % GRID_COLS);
-                if r < first_row || r > first_row + 2 {
+                let r = i / GRID_COLS;
+                if r < first_row || r > first_row + 3 {
                     continue;
                 }
-                let cx = 32.0 + c as f32 * cw + cw / 2.0;
-                let y = 180.0 + (r - first_row) as f32 * rowh;
-                if i == ai {
-                    g.pill(cx - cw / 2.0 + 8.0, y - 10.0, cw - 16.0, rowh - 6.0, 30.0, 0x33ffffff);
-                }
-                match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
-                    (Some(f), _) => draw_app_icon(g, app, "sys", f, cx - isz / 2.0, y, isz),
-                    (_, Some(k)) => draw_app_icon(g, app, "stock", k, cx - isz / 2.0, y, isz),
-                    _ => draw_app_icon(g, app, "app", &pak_name(cmd), cx - isz / 2.0, y, isz),
-                }
-                let l = g.fit(F::Semi, 22.0, an, cw - 20.0);
-                g.text(F::Semi, 22.0, &l, cx, y + isz + 34.0, 0xffffffff, Align::Center);
+                let (x0, y0) = tiles::cell(i - first_row * GRID_COLS, TOP);
+                let on = i == ai;
+                let (x, y, w, _) = tiles::tile(g, x0, y0, ICON, ICON, tiles::CLEAR, on as u8 as f32);
+                draw_tile_art(g, app, cmd, x, y, w);
+                tiles::name(g, an, x0, y0, ICON, PITCH - 8.0, on);
             }
             // Y pins the highlighted app to the dock; X opens its menu (consoles have neither)
             match list.get(ai).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:")) {

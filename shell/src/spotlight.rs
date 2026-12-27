@@ -731,11 +731,7 @@ fn verb(go: &Go) -> &'static str {
 fn draw_icon(g: &mut Gfx, app: &mut App, icon: &Icon, ix: f32, iy: f32, is: f32) {
     let r = is * 0.25;
     match icon {
-        Icon::App(cmd) => match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
-            (Some(f), _) => crate::draw_app_icon(g, app, "sys", f, ix, iy, is),
-            (_, Some(k)) => crate::draw_app_icon(g, app, "stock", k, ix, iy, is),
-            _ => crate::draw_app_icon(g, app, "app", &crate::pak_name(cmd), ix, iy, is),
-        },
+        Icon::App(cmd) => crate::draw_launch_icon(g, app, cmd, ix, iy, is),
         Icon::Glyph(name, c) => {
             g.pill(ix, iy, is, is, r, *c);
             match *name {
