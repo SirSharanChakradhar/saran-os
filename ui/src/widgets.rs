@@ -378,16 +378,14 @@ pub struct RailItem<'a> {
 
 pub const RAIL_W: f32 = design::DOCK_W;
 pub const RAIL_X: f32 = design::DOCK_X;
-/// Apps' content stops here: their dock is along the bottom (iOS 26), so they have the
-/// width. (Home, the App Library, the Widgets page and Control Centre keep the side dock
-/// and stop at design::CONTENT_R.)
-pub const RAIL_EDGE: f32 = W as f32 - 48.0;
+/// Content stops here, left of the side dock (the same edge as Home's grid).
+pub const RAIL_EDGE: f32 = design::CONTENT_R;
 
 /// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
 /// Home (MENU) alone below it. `focus` = the item focus is on, whose name shows beside it.
 pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
-    bottom_dock_np(g, items, focus, None)
+    side_rail_np(g, items, focus, None)
 }
 
 // ---- full-screen apps (photos, a calendar grid) fold their rail into its Home button while
@@ -398,12 +396,15 @@ static RAIL_FOLDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 static RAIL_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RAIL_FOLD: std::sync::Mutex<(f32, u64)> = std::sync::Mutex::new((0.0, 0));
 
-// An app's bottom dock shrinks into its Home button while you move down through the
-// content (it runs under the dock) and comes back when you move up or press a face
-// button, as iOS 26's tab bars do. No timers: it only changes when you do something.
+// Full-screen content (photos, the calendar grid) folds its dock into the Home button
+// while you move down and brings it back when you move up or press a face button, as
+// iOS 26's bars do. No timers. List apps keep a still dock: folding there gains nothing.
+static RAIL_IMMERSIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Kept for screens that marked themselves full-screen: every bottom dock folds now.
-pub fn rail_immersive() {}
+/// This frame's screen is full-screen content: its dock (drawn next) may fold away.
+pub fn rail_immersive() {
+    RAIL_IMMERSIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// A face button was pressed: the dock comes back.
 pub fn rail_show() {
@@ -507,7 +508,15 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
 pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
-    bottom_dock_np(g, items, focus, np)
+    // only full-screen content folds, and never a dock you are moving on
+    let immersive = RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if focus.is_none() && immersive {
+        let f = rail_fold_now();
+        if f > 0.001 {
+            return side_rail_fold(g, items, f);
+        }
+    }
+    rail_plain(g, items, focus, np)
 }
 
 /// The same buttons standing up on the right (Home, the App Library, the Widgets page and
@@ -586,7 +595,7 @@ pub fn app_wallpaper() -> Option<Pixmap> {
 /// A screen's button hints as the side rail: B, A, X, Y in that order (design guide §3), a glyph
 /// for each from its label; other buttons (START, L1/R1, SELECT) stay as small hints below.
 pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
-    rail_hints_as(g, left, right, true)
+    rail_hints_as(g, left, right, false)
 }
 
 /// The same as a side dock (Home-family screens: see side_dock).
@@ -608,7 +617,8 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
 /// The bottom dock, with a button `focus`ed (its name shows above it) and, for the music
 /// lists, the playing song's cover first with a ring showing how far it is.
 pub fn bottom_dock_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
-    let f = if focus.is_none() { rail_fold_now() } else { 0.0 };
+    let immersive = RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed);
+    let f = if focus.is_none() && immersive { rail_fold_now() } else { 0.0 };
     let e = f * f * (3.0 - 2.0 * f);
     let (item, step, home) = (66.0f32, 80.0f32, 80.0f32);
     let cy = H as f32 - 22.0 - home / 2.0;
