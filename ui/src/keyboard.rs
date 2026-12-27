@@ -2,6 +2,7 @@
 //! with the D-pad and types with A. The caller maps buttons to the calls below:
 //! A `press`, B `backspace`, X `space`, Y `shift`, L1/R1 `left`/`right`, START `done`, MENU cancel,
 //! and for a password, SELECT `reveal`.
+use crate::design::color;
 use crate::gfx::{Align, Gfx, F, H, W};
 
 const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"];
@@ -189,9 +190,9 @@ impl Keyboard {
         let (px, py) = (W as f32 / 2.0 - pw / 2.0, H as f32 - ph - 16.0);
         g.pill(px, py, pw, ph, 36.0, 0xf21c1c1f); // solid, so the screen behind does not show through
         g.pill(px + 1.0, py + 1.0, pw - 2.0, 1.5, 1.0, 0x1fffffff);
-        g.text(F::Semi, 22.0, &self.title, px + 30.0, py + 40.0, 0x99ffffff, Align::Left);
+        g.text(F::Semi, 22.0, &self.title, px + 30.0, py + 40.0, color::TEXT2, Align::Left);
         // the text, with a caret
-        g.pill(px + 24.0, py + 56.0, pw - 48.0, 64.0, 18.0, 0x26ffffff);
+        g.pill(px + 24.0, py + 56.0, pw - 48.0, 64.0, 18.0, color::FILL2);
         // scroll from the start just enough that the caret stays in the box
         let room = pw - 110.0;
         let t = self.shown();
@@ -201,7 +202,7 @@ impl Keyboard {
             start += 1;
         }
         let shown = g.fit(F::Semi, 32.0, &t[at(start)..], room);
-        g.text(F::Semi, 32.0, &shown, px + 46.0, py + 100.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 32.0, &shown, px + 46.0, py + 100.0, color::WHITE, Align::Left);
         if self.secret {
             g.text(F::Med, 19.0, if self.reveal { "SELECT hide" } else { "SELECT show" }, px + pw - 30.0, py + 40.0, 0x80ffffff, Align::Right);
         }
@@ -217,9 +218,9 @@ impl Keyboard {
             for (c, ch) in keys.chars().enumerate() {
                 let (x, y) = (kx + c as f32 * (kw + gap), ky + r as f32 * (kh + gap));
                 let on = self.row == r && self.col == c;
-                g.pill(x, y, kw, kh, 14.0, if on { 0xffffffff } else { 0x2effffff });
+                g.pill(x, y, kw, kh, 14.0, if on { color::WHITE } else { color::TEXT4 });
                 let s = if self.shift { ch.to_ascii_uppercase() } else { ch }.to_string();
-                g.text(F::Semi, 30.0, &s, x + kw / 2.0, y + kh / 2.0 + 11.0, if on { 0xff000000 } else { 0xffffffff }, Align::Center);
+                g.text(F::Semi, 30.0, &s, x + kw / 2.0, y + kh / 2.0 + 11.0, if on { color::BLACK } else { color::WHITE }, Align::Center);
             }
         }
         let y = ky + 4.0 * (kh + gap);
@@ -228,13 +229,13 @@ impl Keyboard {
             let w = *n as f32 * kw + (*n as f32 - 1.0) * gap;
             let on = self.row == ROWS.len() && self.col == i;
             let fill = match (on, *label) {
-                (true, _) => 0xffffffff,
+                (true, _) => color::WHITE,
                 (false, "Done") => accent,
                 (false, "shift") if self.shift => 0x80ffffff,
-                _ => 0x2effffff,
+                _ => color::TEXT4,
             };
             g.pill(x, y, w, kh, 14.0, fill);
-            let fg = if on { 0xff000000 } else { 0xffffffff };
+            let fg = if on { color::BLACK } else { color::WHITE };
             match *label {
                 "shift" => g.glyph("up", x + w / 2.0, y + kh / 2.0, 28.0, fg),
                 "left" => { g.text(F::Semi, 26.0, "◀", x + w / 2.0, y + kh / 2.0 + 9.0, fg, Align::Center); }

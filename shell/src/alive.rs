@@ -2,6 +2,7 @@
 //!
 //! Three small widgets over two rows of six apps, sized in saranpod_ui::design. Behind them, soft clouds in the cover's own colours,
 //! made once per song. Page 2 is the App Library (Right off the edge), as before.
+use saranpod_ui::design::color;
 use crate::{App, Rect4, Zone};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
@@ -127,7 +128,7 @@ fn rich(r: u32, g: u32, b: u32) -> u32 {
     let l = (r + g + b) / 3.0;
     let k = if l < 60.0 { 60.0 / l.max(1.0) } else if l > 150.0 { 150.0 / l } else { 1.0 };
     let c = |v: f32| (v * k).clamp(0.0, 255.0) as u32;
-    0xff000000 | c(r) << 16 | c(g) << 8 | c(b)
+    color::BLACK | c(r) << 16 | c(g) << 8 | c(b)
 }
 
 /// The cloud picture: a dark base with three soft glows, darker towards the bottom so white
@@ -301,7 +302,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
         let cx = W as f32 / 2.0 - 13.0 + i as f32 * 26.0;
-        g.circle(cx, 750.0, 6.0, if i == 0 { 0xffffffff } else { 0x66ffffff });
+        g.circle(cx, 750.0, 6.0, if i == 0 { color::WHITE } else { 0x66ffffff });
     }
 }
 
@@ -321,7 +322,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
             g.image(img, x + pad, y + pad, cs, cs, 24.0 * k, 1.0);
         }
         None => {
-            g.pill(x + pad, y + pad, cs, cs, 24.0 * k, 0x26ffffff);
+            g.pill(x + pad, y + pad, cs, cs, 24.0 * k, color::FILL2);
             g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 70.0 * k, 0xccffffff);
         }
     }
@@ -333,7 +334,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let k2 = w / WS; // text grows with the lift only
     let title = g.fit(F::Bold, TITLE * k2, &title, tw);
     let artist = g.fit(F::Med, SUB * k2, &artist, tw);
-    g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
+    g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
     design::name(g, "Music", M, WY, WS, WS, on);
 }
@@ -348,7 +349,7 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as f32 / 1000.0;
-    let accent = gfx::shade(palette(art.as_ref())[0], 1.6) | 0xff000000;
+    let accent = gfx::shade(palette(art.as_ref())[0], 1.6) | color::BLACK;
     for i in 0..3 * song.is_some() as usize {
         let lvl = if app.music.playing { 0.35 + 0.65 * ((t * (2.1 + i as f32 * 0.7) + i as f32 * 1.7).sin() * 0.5 + 0.5) } else { 0.3 };
         let bh = 44.0 * k * lvl;
@@ -383,7 +384,7 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     // the fortnight as a small saffron word beside the moon (full and new moon need none)
     if tithi != "Purnima" && tithi != "Amavasya" {
         let k2 = w / WS;
-        g.text(F::Bold, 22.0 * k2, &pk.to_uppercase(), x + w - pad, y + pad + 22.0 * k2, 0xffff9933, Align::Right);
+        g.text(F::Bold, 22.0 * k2, &pk.to_uppercase(), x + w - pad, y + pad + 22.0 * k2, color::SAFFRON, Align::Right);
     }
     let tw = w - 2.0 * pad;
     // a long name gets smaller before it is cut
@@ -393,7 +394,7 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
         ts -= 1.0;
     }
     let tithi = g.fit(F::Bold, ts, &tithi, tw);
-    g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
+    g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     // Rahu Kalam while it is still ahead today, else the nakshatra
     let line = match d.kalam.iter().find(|q| q.0 == "Rahu Kalam" && q.2 > now) {
         Some(r) => {
@@ -429,9 +430,9 @@ fn calendar_widget(g: &mut Gfx, app: &mut App) {
     let (wd, d, mo) = saranpod_ui::date();
     const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, 0xffff453a, Align::Left);
-    g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, 0xffffffff, Align::Left);
-    g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, 0x99ffffff, Align::Left);
+    g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, color::RED, Align::Left);
+    g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, color::WHITE, Align::Left);
+    g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, color::TEXT2, Align::Left);
     design::name(g, "Calendar", design::widget_x(2), WY, WS, WS, on);
 }
 

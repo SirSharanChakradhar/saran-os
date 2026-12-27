@@ -18,6 +18,7 @@ mod gallery;
 mod tasks;
 mod wallpick;
 
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::ipc::{self, State};
 use saranpod_ui::media;
@@ -1378,7 +1379,7 @@ const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "Jun
 /// App icon (Cuscon / theme / letter tile) of size `s` with its top-left at (x, y).
 /// The "Opening …" screen shown while an app or game starts.
 fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str) {
-    g.fill(0xff000000);
+    g.fill(color::BLACK);
     let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
     let sz = 132.0;
     if kind.is_empty() {
@@ -1387,7 +1388,7 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
         draw_app_icon(g, app, kind, name, cx - sz / 2.0, cy - 60.0 - sz / 2.0, sz);
     }
     let t = g.fit(F::Semi, 30.0, &format!("Opening {label}…"), W as f32 - 160.0);
-    g.text(F::Semi, 30.0, &t, cx, cy + 62.0, 0xffffffff, Align::Center);
+    g.text(F::Semi, 30.0, &t, cx, cy + 62.0, color::WHITE, Align::Center);
     g.text(F::Med, 19.0, "One moment", cx, cy + 100.0, 0x80ffffff, Align::Center);
 }
 
@@ -1424,9 +1425,9 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
         let (wd, d, _) = saranpod_ui::date();
         let day = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][wd.clamp(0, 6) as usize];
         let r = s * 0.225;
-        g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, 0xffffffff);
+        g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, color::WHITE);
         g.text(F::Bold, s * 0.17, day, x + s / 2.0, y + s * 0.30, 0xffff3b30, Align::Center);
-        g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, 0xff1c1c1e, Align::Center);
+        g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, color::BG, Align::Center);
         return;
     }
     if kind == "stock" {
@@ -1463,7 +1464,7 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
         None => {
             g.pill(x, y, s, s, s * 0.24, 0xff3a3a40);
             let l: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-            g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, 0xffffffff, Align::Center);
+            g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, color::WHITE, Align::Center);
         }
     }
 }
@@ -1472,8 +1473,8 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
 /// rounded square with a light sheen, and the app's symbol.
 fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
     let (base, glyph): (u32, &str) = match key {
-        "clockapp" => (0xff1c1c1e, ""),
-        "calc" => (0xff2c2c2e, ""),
+        "clockapp" => (color::BG, ""),
+        "calc" => (color::RAISED, ""),
         "weather" => (0xff2f7cf6, "sun"),
         "notes" => (0xfff7f2e3, ""),
         "panchang" => (0xffe8710a, "moon"),
@@ -1481,7 +1482,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "batteryapp" => (0xff2fbf55, "bolt"),
         "files" => (0xff1a8cff, ""),
         "storeapp" => (0xff0a6cff, "apps"),
-        "fitapp" => (0xff30d158, "bolt"),
+        "fitapp" => (color::GREEN, "bolt"),
         "notifs" => (0xffff3b30, "info"),
         "homeapp" => (0xff18bcf2, "house"),
         "gallery" => (0xffff6b5e, "photo"),
@@ -1493,24 +1494,24 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
     g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.47, r, 0x1affffff); // sheen
     match key {
         "clockapp" => {
-            g.circle(cx, cy, s * 0.36, 0xffffffff);
+            g.circle(cx, cy, s * 0.36, color::WHITE);
             for k in 0..12 {
                 let a = k as f32 * std::f32::consts::PI / 6.0;
                 let (r0, r1) = (s * 0.29, s * 0.33);
-                g.line(&[(cx + a.sin() * r0, cy - a.cos() * r0), (cx + a.sin() * r1, cy - a.cos() * r1)], s * 0.018, 0xff1c1c1e);
+                g.line(&[(cx + a.sin() * r0, cy - a.cos() * r0), (cx + a.sin() * r1, cy - a.cos() * r1)], s * 0.018, color::BG);
             }
-            g.line(&[(cx, cy), (cx + s * 0.13, cy - s * 0.08)], s * 0.04, 0xff1c1c1e);
-            g.line(&[(cx, cy), (cx - s * 0.03, cy - s * 0.25)], s * 0.03, 0xff1c1c1e);
-            g.line(&[(cx, cy + s * 0.06), (cx + s * 0.1, cy - s * 0.22)], s * 0.012, 0xffff9f0a);
-            g.circle(cx, cy, s * 0.03, 0xffff9f0a);
+            g.line(&[(cx, cy), (cx + s * 0.13, cy - s * 0.08)], s * 0.04, color::BG);
+            g.line(&[(cx, cy), (cx - s * 0.03, cy - s * 0.25)], s * 0.03, color::BG);
+            g.line(&[(cx, cy + s * 0.06), (cx + s * 0.1, cy - s * 0.22)], s * 0.012, color::ORANGE);
+            g.circle(cx, cy, s * 0.03, color::ORANGE);
         }
         "calc" => {
             let d = s * 0.17;
-            let pos = [(-1.0, -1.0, 0xff636366u32, "±"), (1.0, -1.0, 0xffff9f0a, "÷"), (-1.0, 1.0, 0xff636366, "×"), (1.0, 1.0, 0xffff9f0a, "=")];
+            let pos = [(-1.0, -1.0, 0xff636366u32, "±"), (1.0, -1.0, color::ORANGE, "÷"), (-1.0, 1.0, 0xff636366, "×"), (1.0, 1.0, color::ORANGE, "=")];
             for (px, py, c, t) in pos {
                 let (bx, by) = (cx + px * s * 0.17, cy + py * s * 0.17);
                 g.circle(bx, by, d * 0.85, c);
-                g.text(F::Semi, s * 0.17, t, bx, by + s * 0.06, 0xffffffff, Align::Center);
+                g.text(F::Semi, s * 0.17, t, bx, by + s * 0.06, color::WHITE, Align::Center);
             }
         }
         "notes" => {
@@ -1523,9 +1524,9 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         }
         "files" => {
             g.pill(cx - s * 0.3, cy - s * 0.2, s * 0.26, s * 0.14, s * 0.04, 0xffbfe0ff);
-            g.pill(cx - s * 0.3, cy - s * 0.12, s * 0.6, s * 0.4, s * 0.06, 0xffffffff);
+            g.pill(cx - s * 0.3, cy - s * 0.12, s * 0.6, s * 0.4, s * 0.06, color::WHITE);
         }
-        _ => g.glyph(glyph, cx, cy, s * 0.52, if key == "panchang" { 0xfffff4d6 } else { 0xffffffff }),
+        _ => g.glyph(glyph, cx, cy, s * 0.52, if key == "panchang" { 0xfffff4d6 } else { color::WHITE }),
     }
     true
 }
@@ -1602,8 +1603,8 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             ts -= 2.0;
         }
         let title = g.fit(F::Bold, ts, &app.cfg.title, mw - 60.0);
-        g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, 0xffffffff, Align::Center);
-        g.text(F::Med, 21.0, &date, mx + mw / 2.0, my + 79.0, 0x99ffffff, Align::Center);
+        g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, color::WHITE, Align::Center);
+        g.text(F::Med, 21.0, &date, mx + mw / 2.0, my + 79.0, color::TEXT2, Align::Center);
         }
         let (lb, small) = list_box(&app.cfg, mh);
         let top = list_top(&app.cfg);
@@ -1621,12 +1622,12 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             let (rx, ry, rw, rh) = rects[i];
             let on = app.zone == Zone::Menu && app.menu_sel == i;
             if on {
-                g.pill(rx, ry + 3.0, rw, rh - 6.0, (rh - 6.0) / 2.0, 0x33ffffff);
+                g.pill(rx, ry + 3.0, rw, rh - 6.0, (rh - 6.0) / 2.0, color::FILL);
             }
             menu_icon(g, app, icon, glyph, rx + 14.0, ry + rh / 2.0 - 21.0, 42.0, accent);
-            g.text(F::Semi, 27.0, t, rx + 72.0, ry + rh / 2.0 + 9.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 27.0, t, rx + 72.0, ry + rh / 2.0 + 9.0, color::WHITE, Align::Left);
             if on {
-                g.chevron(rx + rw - 28.0, ry + rh / 2.0, 0xffffffff);
+                g.chevron(rx + rw - 28.0, ry + rh / 2.0, color::WHITE);
             }
         }
     } else {
@@ -1647,13 +1648,13 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
                 // icon and name as one block, centred in the tile
                 let iy = ry + (rh - 116.0) / 2.0;
                 menu_icon(g, app, icon, glyph, rx + rw / 2.0 - 38.0, iy, 76.0, accent);
-                g.text(F::Semi, 26.0, t, rx + rw / 2.0, iy + 120.0, 0xffffffff, Align::Center);
+                g.text(F::Semi, 26.0, t, rx + rw / 2.0, iy + 120.0, color::WHITE, Align::Center);
             } else if power {
                 // Power: a round button
-                g.glyph("power", rx + rw / 2.0, ry + rh / 2.0, 34.0, 0xffffffff);
+                g.glyph("power", rx + rw / 2.0, ry + rh / 2.0, 34.0, color::WHITE);
             } else {
                 menu_icon(g, app, icon, glyph, rx + 14.0, ry + rh / 2.0 - 22.0, 44.0, accent);
-                g.text(F::Semi, 26.0, t, rx + 70.0, ry + rh / 2.0 + 9.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 26.0, t, rx + 70.0, ry + rh / 2.0 + 9.0, color::WHITE, Align::Left);
             }
         }
     }
@@ -1733,7 +1734,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             let cx = x + isz / 2.0;
             let w = g.fonts.width(F::Semi, 21.0, label) + 30.0;
             g.pill(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
-            g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 21.0, label, cx, y - 18.0 - 22.0, color::WHITE, Align::Center);
         }
     }
     rail_tag(g, app);
@@ -1754,20 +1755,20 @@ fn widget_bg(g: &mut Gfx, app: &App, kind: &str, x: f32, y: f32, w: f32, h: f32,
         "panchang" => (0xffc25a1c, 0xff5c1a30),
         "notes" => (0xffe9a700, 0xffa86f00),
         "clockapp" | "timer" => (0xffff8a00, 0xffc25400),
-        "torch" => (0xff3a3a3c, 0xff1c1c1e),
-        "calc" => (0xff48484a, 0xff1c1c1e),
+        "torch" => (color::PRESSED, color::BG),
+        "calc" => (color::SEPARATOR, color::BG),
         "calapp" | "calendar" => (0xffd7263d, 0xff7a0d1c),
         "batteryapp" | "battery" => (0xff1e6b3a, 0xff0c2a17),
         "speed" => (0xff23a050, 0xff11602d),
-        "lan" | "wifi" => (0xff0a84ff, 0xff0050b8),
-        "memos" => (0xffff9f0a, 0xffb86400),
+        "lan" | "wifi" => (color::BLUE, 0xff0050b8),
+        "memos" => (color::ORANGE, 0xffb86400),
         "claude" => (0xffd97757, 0xff8f3f24),
         "tv" => (0xff5e5ce6, 0xff2e2c9a),
         "fitapp" => (0xff30b0c7, 0xff14606e),
-        _ => (0xff3a3a3c, 0xff1c1c1e),
+        _ => (color::PRESSED, color::BG),
     };
     g.pill_gradient(x, y, w, h, rr, top, bottom);
-    g.ring_rrect(x, y, w, h, rr, 1.5, 0x33ffffff);
+    g.ring_rrect(x, y, w, h, rr, 1.5, color::FILL);
 }
 
 /// Home's app grid (pinned apps, with their names), or how to pin when there are none.
@@ -1784,8 +1785,8 @@ fn draw_grid(g: &mut Gfx, app: &mut App) {
         let gy = if uh > 0.0 { my + uh + 20.0 } else { my };
         let gh = (my + mh - gy).min(200.0);
         g.glass(ux, gy, uw, gh, 32.0);
-        g.text(F::Semi, 24.0, "Pin your apps here", ux + uw / 2.0, gy + gh / 2.0 - 6.0, 0xffffffff, Align::Center);
-        g.text(F::Med, 19.0, "App Library › X › Pin to Home", ux + uw / 2.0, gy + gh / 2.0 + 26.0, 0x99ffffff, Align::Center);
+        g.text(F::Semi, 24.0, "Pin your apps here", ux + uw / 2.0, gy + gh / 2.0 - 6.0, color::WHITE, Align::Center);
+        g.text(F::Med, 19.0, "App Library › X › Pin to Home", ux + uw / 2.0, gy + gh / 2.0 + 26.0, color::TEXT2, Align::Center);
         return;
     }
     let pins = app.cfg.pins.clone();
@@ -1866,7 +1867,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
                 let (ts, as_) = if xl { (50.0, 30.0) } else { (40.0, 26.0) };
                 let top = uy + if xl { 120.0 } else { 40.0 };
                 g.text(F::Semi, 18.0, &np_label(st.playing, &app.music_app, app.music_saran), mx2, top, accent, Align::Left);
-                g.marquee(F::Bold, ts, &sg.title, mx2, top + ts + 14.0, mw2, 0xffffffff, Align::Left);
+                g.marquee(F::Bold, ts, &sg.title, mx2, top + ts + 14.0, mw2, color::WHITE, Align::Left);
                 let a = g.fit(F::Semi, as_, &sg.artist, mw2);
                 g.text(F::Semi, as_, &a, mx2, top + ts + as_ + 26.0, 0xb3ffffff, Align::Left);
             } else {
@@ -1875,7 +1876,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
             match app.art.clone() {
                 Some(img) => g.image(&img, ax, ay, cs, cs, 20.0, 1.0),
                 None => {
-                    g.pill(ax, ay, cs, cs, 20.0, 0x33ffffff);
+                    g.pill(ax, ay, cs, cs, 20.0, color::FILL);
                     g.note(ax + cs / 2.0, ay + cs / 2.0, 70.0, 0x80ffffff);
                 }
             }
@@ -1883,7 +1884,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
             if !xl {
                 g.text(F::Semi, 18.0, &np_label(st.playing, &app.music_app, app.music_saran), tx, ty + 22.0, accent, Align::Left);
             }
-            g.marquee(F::Bold, 30.0, &sg.title, tx, ty + if xl { 24.0 } else { 68.0 }, tw, 0xffffffff, align);
+            g.marquee(F::Bold, 30.0, &sg.title, tx, ty + if xl { 24.0 } else { 68.0 }, tw, color::WHITE, align);
             let a = g.fit(F::Semi, 24.0, &sg.artist, tw);
             g.text(F::Semi, 24.0, &a, tx, ty + if xl { 58.0 } else { 102.0 }, 0xb3ffffff, align);
             if !xl && !sg.album.is_empty() && sg.album != sg.title {
@@ -1895,33 +1896,33 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
             let (px, pw, py) = (ux + 26.0, uw - 52.0, uy + uh - if xl { 150.0 } else { 98.0 });
             // Noir: a hairline progress bar
             let bh = if noir { 4.0 } else { 7.0 };
-            g.pill(px, py, pw, bh, bh / 2.0, if noir { 0x26ffffff } else { 0x33ffffff });
-            g.pill(px, py, (pw * st.position.min(dur) / dur).max(bh), bh, bh / 2.0, if noir { 0xffffffff } else { 0xe6ffffff });
-            g.text(F::Med, 19.0, &mmss(st.position), px, py + 30.0, 0x99ffffff, Align::Left);
-            g.text(F::Med, 19.0, &saranpod_ui::left(st.duration, st.position), px + pw, py + 30.0, 0x99ffffff, Align::Right);
+            g.pill(px, py, pw, bh, bh / 2.0, if noir { color::FILL2 } else { color::FILL });
+            g.pill(px, py, (pw * st.position.min(dur) / dur).max(bh), bh, bh / 2.0, if noir { color::WHITE } else { 0xe6ffffff });
+            g.text(F::Med, 19.0, &mmss(st.position), px, py + 30.0, color::TEXT2, Align::Left);
+            g.text(F::Med, 19.0, &saranpod_ui::left(st.duration, st.position), px + pw, py + 30.0, color::TEXT2, Align::Right);
             let cy = uy + uh - if xl { 82.0 } else { 40.0 };
             let c = ux + uw / 2.0;
             if noir {
                 // Noir: plain white controls, no buttons around them
-                g.skip(c - 96.0, cy, 30.0, 0xffffffff, false);
+                g.skip(c - 96.0, cy, 30.0, color::WHITE, false);
                 if st.playing {
-                    g.pause(c, cy, 38.0, 0xffffffff);
+                    g.pause(c, cy, 38.0, color::WHITE);
                 } else {
-                    g.play(c + 4.0, cy, 42.0, 0xffffffff);
+                    g.play(c + 4.0, cy, 42.0, color::WHITE);
                 }
-                g.skip(c + 96.0, cy, 30.0, 0xffffffff, true);
+                g.skip(c + 96.0, cy, 30.0, color::WHITE, true);
             } else {
             // big cream play button + frosted round skip buttons
-            g.circle(c - 100.0, cy, 28.0, 0x33ffffff);
-            g.skip(c - 100.0, cy, 26.0, 0xffffffff, false);
+            g.circle(c - 100.0, cy, 28.0, color::FILL);
+            g.skip(c - 100.0, cy, 26.0, color::WHITE, false);
             g.circle(c, cy, 36.0, 0xfff4efe6);
             if st.playing {
                 g.pause(c, cy, 30.0, 0xff1c1c20);
             } else {
                 g.play(c + 3.0, cy, 32.0, 0xff1c1c20);
             }
-            g.circle(c + 100.0, cy, 28.0, 0x33ffffff);
-            g.skip(c + 100.0, cy, 26.0, 0xffffffff, true);
+            g.circle(c + 100.0, cy, 28.0, color::FILL);
+            g.skip(c + 100.0, cy, 26.0, color::WHITE, true);
             }
         }
         None => {
@@ -1931,7 +1932,7 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
             let ap = saranpod_ui::ampm();
             let size = (uh * 0.34).min(uw * 0.3).min(170.0);
             let tw = g.fonts.width(F::Bold, size, &t) + if ap.is_empty() { 0.0 } else { 54.0 };
-            g.glass_text(F::Bold, size, &t, cx - tw / 2.0, mid + size * 0.3, 0xffffffff, Align::Left);
+            g.glass_text(F::Bold, size, &t, cx - tw / 2.0, mid + size * 0.3, color::WHITE, Align::Left);
             if !ap.is_empty() {
                 g.text(F::Semi, 28.0, ap, cx + tw / 2.0, mid + size * 0.3, 0xb3ffffff, Align::Right);
             }
@@ -1947,10 +1948,10 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
         let (bw, bh) = (tw + 66.0, 34.0);
         let (bx, by) = (ux + uw - bw - 16.0, uy + 16.0);
         g.pill(bx, by, bw, bh, bh / 2.0, 0xe6ffffff);
-        g.circle(bx + 18.0, by + bh / 2.0, 11.0, 0xff1c1c1e);
-        g.text(F::Bold, 14.0, "A", bx + 18.0, by + bh / 2.0 + 5.0, 0xffffffff, Align::Center);
-        g.text(F::Semi, 18.0, t, bx + 36.0, by + bh / 2.0 + 6.0, 0xff1c1c1e, Align::Left);
-        g.text(F::Bold, 18.0, "›", bx + bw - 14.0, by + bh / 2.0 + 6.0, 0xff1c1c1e, Align::Center);
+        g.circle(bx + 18.0, by + bh / 2.0, 11.0, color::BG);
+        g.text(F::Bold, 14.0, "A", bx + 18.0, by + bh / 2.0 + 5.0, color::WHITE, Align::Center);
+        g.text(F::Semi, 18.0, t, bx + 36.0, by + bh / 2.0 + 6.0, color::BG, Align::Left);
+        g.text(F::Bold, 18.0, "›", bx + bw - 14.0, by + bh / 2.0 + 6.0, color::BG, Align::Center);
     }
 
 }
@@ -2057,7 +2058,7 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
             if on {
                 // lift: a soft light behind the icon
                 g.circle(x + s / 2.0, y + s / 2.0 + 3.0, s / 2.0 + 12.0, 0x30000000);
-                g.circle(x + s / 2.0, y + s / 2.0, s / 2.0 + 9.0, 0x4dffffff);
+                g.circle(x + s / 2.0, y + s / 2.0, s / 2.0 + 9.0, color::TEXT3);
             }
             match app.dock.get(k) {
                 Some(&i) => {
@@ -2077,7 +2078,7 @@ fn draw_rail(g: &mut Gfx, app: &mut App) {
             if on {
                 g.focus_card(x, y, s, s, s / 2.0);
             }
-            g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 38.0, 0xffffffff);
+            g.glyph(if i == 4 { "gear" } else { "power" }, x + s / 2.0, y + s / 2.0, 38.0, color::WHITE);
             MENU[i].0.to_string()
         };
         let _ = name;
@@ -2107,7 +2108,7 @@ fn rail_tag(g: &mut Gfx, app: &mut App) {
         g.pill(tx - k as f32, cy - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
     }
     g.pill(tx, cy - 26.0, w, 52.0, 26.0, 0xf2232326);
-    g.text(F::Semi, 28.0, &name, tx + w / 2.0, cy + 10.0, 0xffffffff, Align::Center);
+    g.text(F::Semi, 28.0, &name, tx + w / 2.0, cy + 10.0, color::WHITE, Align::Center);
 }
 
 /// Tiles style: height of the tiles card for columns `mh` tall (the actions card is under it).
@@ -2429,16 +2430,16 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                             g.glass(mx, my, mw, mh, 32.0);
                             g.pill(mx, my, mw, mh, 32.0, 0xd9101012);
                             let t = g.fit(F::Bold, 28.0, an, mw - 60.0);
-                            g.text(F::Bold, 28.0, &t, mx + 30.0, my + 54.0, 0xffffffff, Align::Left);
+                            g.text(F::Bold, 28.0, &t, mx + 30.0, my + 54.0, color::WHITE, Align::Left);
                             for (i, o) in opts.iter().enumerate() {
                                 let y = my + 84.0 + i as f32 * rh;
                                 if i == opt {
-                                    g.pill(mx + 12.0, y + 4.0, mw - 24.0, rh - 8.0, 16.0, 0x33ffffff);
+                                    g.pill(mx + 12.0, y + 4.0, mw - 24.0, rh - 8.0, 16.0, color::FILL);
                                 }
                                 let (label, col) = match i {
-                                    2 if asked => ("Press A again to delete", 0xffff453a),
-                                    2 => (*o, 0xffff453a),
-                                    _ => (*o, 0xffffffff),
+                                    2 if asked => ("Press A again to delete", color::RED),
+                                    2 => (*o, color::RED),
+                                    _ => (*o, color::WHITE),
                                 };
                                 g.text(F::Semi, 25.0, label, mx + 32.0, y + rh / 2.0 + 9.0, col, Align::Left);
                             }
@@ -2528,7 +2529,7 @@ fn clock_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, city: &str, off: Opti
         let mut pb = tiny_skia::PathBuilder::new();
         pb.move_to(cx + c * r, cy + s * r);
         pb.line_to(cx + c * (r - len), cy + s * (r - len));
-        let col = if k <= ss as usize { 0xff1c1c1e } else { 0x40000000 };
+        let col = if k <= ss as usize { color::BG } else { 0x40000000 };
         if let Some(path) = pb.finish() {
             g.px.stroke_path(&path, &gfx::paint(col), &tiny_skia::Stroke { width: 2.6, line_cap: tiny_skia::LineCap::Round, ..Default::default() }, tiny_skia::Transform::identity(), None);
         }
@@ -2536,12 +2537,12 @@ fn clock_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, city: &str, off: Opti
     let h12 = if clock12 { (hh + 11) % 12 + 1 } else { hh };
     let t = format!("{h12}:{mm:02}");
     let size = (h * 0.38).min(w * 0.3);
-    g.text(F::Semi, 19.0, city, cx, y + h * 0.3, 0xff8e8e93, Align::Center);
-    g.text(F::Bold, size, &t, cx, cy + size * 0.36, 0xff000000, Align::Center);
+    g.text(F::Semi, 19.0, city, cx, y + h * 0.3, color::GRAY, Align::Center);
+    g.text(F::Bold, size, &t, cx, cy + size * 0.36, color::BLACK, Align::Center);
     if let Some(o) = off {
         let d = (o - local_off) / 60;
         let sign = if d < 0 { "-" } else { "+" };
-        g.text(F::Semi, 18.0, &format!("{sign}{}:{:02}", d.abs() / 60, d.abs() % 60), cx, y + h * 0.84, 0xff8e8e93, Align::Center);
+        g.text(F::Semi, 18.0, &format!("{sign}{}:{:02}", d.abs() / 60, d.abs() % 60), cx, y + h * 0.84, color::GRAY, Align::Center);
     }
 }
 
@@ -2562,7 +2563,7 @@ fn analog_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
     for k in 1..=12 {
         let th = -FRAC_PI_2 + TAU * k as f32 / 12.0;
         let fs = r * 0.2;
-        g.text(F::Semi, fs, &k.to_string(), cx + th.cos() * r * 0.82, cy + th.sin() * r * 0.82 + fs * 0.36, 0xff1c1c1e, Align::Center);
+        g.text(F::Semi, fs, &k.to_string(), cx + th.cos() * r * 0.82, cy + th.sin() * r * 0.82 + fs * 0.36, color::BG, Align::Center);
     }
     for k in 0..60 {
         if k % 5 == 0 {
@@ -2581,8 +2582,8 @@ fn analog_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
         }
     };
     let (h_, m_, s_) = (hh as f32, mm as f32, ss as f32);
-    hand(g, ((h_ % 12.0) + m_ / 60.0) / 12.0, r * 0.5, 7.0, 0xff1c1c1e, 0.0);
-    hand(g, (m_ + s_ / 60.0) / 60.0, r * 0.78, 5.0, 0xff1c1c1e, 0.0);
+    hand(g, ((h_ % 12.0) + m_ / 60.0) / 12.0, r * 0.5, 7.0, color::BG, 0.0);
+    hand(g, (m_ + s_ / 60.0) / 60.0, r * 0.78, 5.0, color::BG, 0.0);
     hand(g, s_ / 60.0, r * 0.86, 2.2, 0xffff9500, r * 0.16);
     g.circle(cx, cy, 6.0, 0xffff9500);
     g.circle(cx, cy, 2.5, 0xfff7f7f5);
@@ -2606,7 +2607,7 @@ fn month_grid(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
     let pad = 22.0;
     let (gx, gw) = (x + pad, w - 2.0 * pad);
     let cell = gw / 7.0;
-    g.text(F::Bold, 20.0, &MONTHS[mon as usize].to_uppercase(), gx + 2.0, y + 38.0, if gfx::noir() { 0xffffffff } else { 0xffff3b30 }, Align::Left);
+    g.text(F::Bold, 20.0, &MONTHS[mon as usize].to_uppercase(), gx + 2.0, y + 38.0, if gfx::noir() { color::WHITE } else { 0xffff3b30 }, Align::Left);
     let rows = ((first_wd + ndays + 6) / 7) as f32;
     let gy = y + 64.0;
     let rh = (y + h - 16.0 - (gy + 22.0)) / rows;
@@ -2619,10 +2620,10 @@ fn month_grid(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
         let (r, c) = ((i / 7) as f32, (i % 7) as f32);
         let (cx, cy) = (gx + cell * (c + 0.5), gy + 22.0 + rh * (r + 0.5));
         if day == today {
-            g.circle(cx, cy, (rh * 0.5).min(cell * 0.5) - 1.0, 0xffffffff);
-            g.text(F::Bold, fs, &day.to_string(), cx, cy + fs * 0.36, 0xff1c1c1e, Align::Center);
+            g.circle(cx, cy, (rh * 0.5).min(cell * 0.5) - 1.0, color::WHITE);
+            g.text(F::Bold, fs, &day.to_string(), cx, cy + fs * 0.36, color::BG, Align::Center);
         } else {
-            let col = if c == 0.0 || c == 6.0 { 0x8cffffff } else { 0xffffffff };
+            let col = if c == 0.0 || c == 6.0 { 0x8cffffff } else { color::WHITE };
             g.text(F::Semi, fs, &day.to_string(), cx, cy + fs * 0.36, col, Align::Center);
         }
     }
@@ -2634,7 +2635,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
     let rr = wradius(w, h);
     let noir = gfx::noir();
     // Noir keeps colour only for warnings: everything else is white
-    let c = |col: u32| if noir { 0xffffffff } else { col };
+    let c = |col: u32| if noir { color::WHITE } else { col };
     if apps::is_app(kind) {
         widget_bg(g, app, kind, x, y, w, h, rr);
         app.apps.tile(g, kind, x, y, w, h);
@@ -2660,11 +2661,11 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
         "battery" => {
             let (pct, chg) = app.sys.battery();
             let (bcy, br) = (y + h * 0.44, (h * 0.3).min(w * 0.3));
-            g.arc(cx, bcy, br, 0.0, std::f32::consts::TAU, 12.0, 0x33ffffff);
+            g.arc(cx, bcy, br, 0.0, std::f32::consts::TAU, 12.0, color::FILL);
             let col = if pct <= 20 && !chg { 0xffff3b30 } else { c(0xff34c759) };
             g.arc(cx, bcy, br, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * pct.min(100) as f32 / 100.0, 12.0, col);
-            g.text(F::Bold, 34.0, &format!("{pct}%"), cx, bcy + 12.0, 0xffffffff, Align::Center);
-            g.text(F::Med, 20.0, if chg { "Charging" } else { "Battery" }, cx, y + h - 18.0, 0x99ffffff, Align::Center);
+            g.text(F::Bold, 34.0, &format!("{pct}%"), cx, bcy + 12.0, color::WHITE, Align::Center);
+            g.text(F::Med, 20.0, if chg { "Charging" } else { "Battery" }, cx, y + h - 18.0, color::TEXT2, Align::Center);
         }
         "calendar" if h >= 200.0 && w >= 200.0 => {
             if w > h * 1.6 {
@@ -2672,7 +2673,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
                 let (wd_, d, _) = saranpod_ui::date();
                 let lw = w * 0.38;
                 g.text(F::Bold, 20.0, &DAYS[wd_ as usize % 7].to_uppercase(), x + 26.0, y + 44.0, c(0xffff3b30), Align::Left);
-                g.text(F::Bold, h * 0.42, &d.to_string(), x + 22.0, y + h * 0.62, 0xffffffff, Align::Left);
+                g.text(F::Bold, h * 0.42, &d.to_string(), x + 22.0, y + h * 0.62, color::WHITE, Align::Left);
                 month_grid(g, x + lw - 10.0, y, w - lw + 10.0, h);
             } else {
                 month_grid(g, x, y, w, h);
@@ -2682,7 +2683,7 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
             // big Liquid Glass time, like the laptop's glass-text clock
             let t = saranpod_ui::clock();
             let size = (h * 0.42).min(w * 0.32);
-            g.glass_text(F::Bold, size, &t, cx, y + h * 0.5 + size * 0.36, 0xffffffff, Align::Center);
+            g.glass_text(F::Bold, size, &t, cx, y + h * 0.5 + size * 0.36, color::WHITE, Align::Center);
             let (wd_, d, mo) = saranpod_ui::date();
             let date = if w < 300.0 {
                 format!("{} {} {}", &DAYS[wd_ as usize % 7][..3], d, &MONTHS[mo as usize % 12][..3])
@@ -2693,29 +2694,29 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
         }
         "calendar" if app.cfg.widget_colour => {
             // iOS: a white card, the day in red, the date in black
-            g.pill(x, y, w, h, rr, 0xffffffff);
+            g.pill(x, y, w, h, rr, color::WHITE);
             let (wd_, d, mo) = saranpod_ui::date();
             g.text(F::Bold, 22.0, &DAYS[wd_ as usize % 7].to_uppercase(), cx, y + 44.0, 0xffff3b30, Align::Center);
             g.text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, 0xff111111, Align::Center);
-            g.text(F::Med, 20.0, MONTHS[mo as usize % 12], cx, y + h - 18.0, 0xff8e8e93, Align::Center);
+            g.text(F::Med, 20.0, MONTHS[mo as usize % 12], cx, y + h - 18.0, color::GRAY, Align::Center);
         }
         "calendar" => {
             let (wd_, d, mo) = saranpod_ui::date();
             g.text(F::Semi, 22.0, &DAYS[wd_ as usize % 7].to_uppercase(), cx, y + 44.0, accent, Align::Center);
-            g.glass_text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, 0xffffffff, Align::Center);
-            g.text(F::Med, 20.0, MONTHS[mo as usize % 12], cx, y + h - 18.0, 0x99ffffff, Align::Center);
+            g.glass_text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, color::WHITE, Align::Center);
+            g.text(F::Med, 20.0, MONTHS[mo as usize % 12], cx, y + h - 18.0, color::TEXT2, Align::Center);
         }
         "clock" => {
             let t = saranpod_ui::clock();
             let ap = saranpod_ui::ampm();
             let size = (h * 0.36).min(w * 0.26);
             let tw = g.fonts.width(F::Bold, size, &t) + if ap.is_empty() { 0.0 } else { 44.0 };
-            g.text(F::Bold, size, &t, cx - tw / 2.0, y + h * 0.56, 0xffffffff, Align::Left);
+            g.text(F::Bold, size, &t, cx - tw / 2.0, y + h * 0.56, color::WHITE, Align::Left);
             if !ap.is_empty() {
                 g.text(F::Semi, 20.0, ap, cx + tw / 2.0, y + h * 0.56, 0xb3ffffff, Align::Right);
             }
             let (wd_, d, mo) = saranpod_ui::date();
-            g.text(F::Med, 21.0, &format!("{} {} {}", &DAYS[wd_ as usize % 7][..3], d, &MONTHS[mo as usize % 12][..3]), cx, y + h - 22.0, 0x99ffffff, Align::Center);
+            g.text(F::Med, 21.0, &format!("{} {} {}", &DAYS[wd_ as usize % 7][..3], d, &MONTHS[mo as usize % 12][..3]), cx, y + h - 22.0, color::TEXT2, Align::Center);
         }
         "status" => {
             // everything at a glance: a row each for battery, Wi-Fi, sound and storage
@@ -2725,9 +2726,9 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
             let free = if st.sd_total > 0.0 { format!("{} GB free", gb(st.sd_free)) } else { "No SD card".into() };
             let rows: [(&str, String, String, u32); 4] = [
                 ("bolt", "Battery".into(), if chg { format!("{pct}% · charging") } else { format!("{pct}%") }, if pct <= 20 && !chg { 0xffff3b30 } else { c(0xff34c759) }),
-                ("wifi", "Wi-Fi".into(), if wifi { if st.ssid.is_empty() { "Connected".into() } else { st.ssid.clone() } } else if saranpod_hw::load().wifi { "Not connected".into() } else { "Off".into() }, if wifi { c(0xff0a84ff) } else { 0x33ffffff }),
+                ("wifi", "Wi-Fi".into(), if wifi { if st.ssid.is_empty() { "Connected".into() } else { st.ssid.clone() } } else if saranpod_hw::load().wifi { "Not connected".into() } else { "Off".into() }, if wifi { c(color::BLUE) } else { color::FILL }),
                 (app.sys.audio_icon(), "Sound".into(), name.clone(), c(0xff5e5ce6)),
-                ("server", "Storage".into(), free, c(0xffff9f0a)),
+                ("server", "Storage".into(), free, c(color::ORANGE)),
             ];
             let n = if h < 260.0 { 2 } else { 4 };
             let rh = (h - 28.0) / n as f32;
@@ -2736,15 +2737,15 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
                 let r = (rh * 0.3).min(22.0);
                 let icx = x + 24.0 + r;
                 g.circle(icx, ry + rh / 2.0, r, *col);
-                g.glyph(icon, icx, ry + rh / 2.0, r * 1.1, if noir && *col != 0x33ffffff { 0xff000000 } else { 0xffffffff });
+                g.glyph(icon, icx, ry + rh / 2.0, r * 1.1, if noir && *col != color::FILL { color::BLACK } else { color::WHITE });
                 let tx = icx + r + 16.0;
-                g.text(F::Med, 18.0, label, tx, ry + rh / 2.0 - 4.0, 0x99ffffff, Align::Left);
+                g.text(F::Med, 18.0, label, tx, ry + rh / 2.0 - 4.0, color::TEXT2, Align::Left);
                 let v = g.fit(F::Semi, 21.0, val, x + w - 20.0 - tx);
-                g.text(F::Semi, 21.0, &v, tx, ry + rh / 2.0 + 20.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 21.0, &v, tx, ry + rh / 2.0 + 20.0, color::WHITE, Align::Left);
             }
         }
         "storage" => {
-            g.text(F::Semi, 22.0, "Storage", x + 24.0, y + 40.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 22.0, "Storage", x + 24.0, y + 40.0, color::WHITE, Align::Left);
             let (bx, bw) = (x + 24.0, w - 48.0);
             // one row per storage: name, "free of total", used bar
             let row = |g: &mut Gfx, yy: f32, label: &str, free: f64, total: f64, c: u32| {
@@ -2753,42 +2754,42 @@ fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h
                 let lw = g.fonts.width(F::Med, 19.0, label) + 14.0;
                 if lw + g.fonts.width(F::Semi, 19.0, &val) <= bw {
                     g.text(F::Med, 19.0, label, bx, yy, 0xb3ffffff, Align::Left);
-                    g.text(F::Semi, 19.0, &val, bx + bw, yy, 0xffffffff, Align::Right);
+                    g.text(F::Semi, 19.0, &val, bx + bw, yy, color::WHITE, Align::Right);
                 } else {
                     g.text(F::Med, 17.0, label, bx, yy - 24.0, 0xb3ffffff, Align::Left);
                     let short = if total > 0.0 { format!("{} GB free", gb(free)) } else { val.clone() };
                     let v = g.fit(F::Semi, 19.0, &short, bw);
-                    g.text(F::Semi, 19.0, &v, bx, yy, 0xffffffff, Align::Left);
+                    g.text(F::Semi, 19.0, &v, bx, yy, color::WHITE, Align::Left);
                 }
                 let used = if total > 0.0 { (1.0 - free / total) as f32 } else { 0.0 };
-                g.pill(bx, yy + 10.0, bw, 7.0, 3.5, 0x33ffffff);
-                g.pill(bx, yy + 10.0, (bw * used.clamp(0.0, 1.0)).max(7.0), 7.0, 3.5, if used > 0.9 { 0xffff9f0a } else { c });
+                g.pill(bx, yy + 10.0, bw, 7.0, 3.5, color::FILL);
+                g.pill(bx, yy + 10.0, (bw * used.clamp(0.0, 1.0)).max(7.0), 7.0, 3.5, if used > 0.9 { color::ORANGE } else { c });
             };
-            row(g, y + h * 0.42, "Internal", st.int_free, st.int_total, c(0xff0a84ff));
-            row(g, y + h * 0.68, "SD card", st.sd_free, st.sd_total, c(0xff30d158));
+            row(g, y + h * 0.42, "Internal", st.int_free, st.int_total, c(color::BLUE));
+            row(g, y + h * 0.68, "SD card", st.sd_free, st.sd_total, c(color::GREEN));
         }
         "wifi" => {
             let on = app.sys.wifi();
             let r = (h * 0.17).min(36.0);
             let cy = y + h * 0.36;
-            g.circle(cx, cy, r, if on { c(0xff0a84ff) } else { 0x33ffffff });
-            g.glyph("wifi", cx, cy, r * 0.95, if on && noir { 0xff000000 } else { 0xffffffff });
-            g.text(F::Semi, 23.0, if on { "Connected" } else { "Not connected" }, cx, y + h * 0.72, 0xffffffff, Align::Center);
+            g.circle(cx, cy, r, if on { c(color::BLUE) } else { color::FILL });
+            g.glyph("wifi", cx, cy, r * 0.95, if on && noir { color::BLACK } else { color::WHITE });
+            g.text(F::Semi, 23.0, if on { "Connected" } else { "Not connected" }, cx, y + h * 0.72, color::WHITE, Align::Center);
             let ip = if on && !st.ip.is_empty() { st.ip.clone() } else { "Wi-Fi".into() };
-            g.text(F::Med, 18.0, &ip, cx, y + h - 18.0, 0x99ffffff, Align::Center);
+            g.text(F::Med, 18.0, &ip, cx, y + h - 18.0, color::TEXT2, Align::Center);
         }
         _ => {
             // system
-            g.text(F::Semi, 22.0, "System", x + 24.0, y + 40.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 22.0, "System", x + 24.0, y + 40.0, color::WHITE, Align::Left);
             let (bx, bw) = (x + 24.0, w - 48.0);
             let row = |g: &mut Gfx, yy: f32, label: &str, val: String, frac: f32, c: u32| {
                 g.text(F::Med, 19.0, label, bx, yy, 0xb3ffffff, Align::Left);
-                g.text(F::Semi, 19.0, &val, bx + bw, yy, 0xffffffff, Align::Right);
-                g.pill(bx, yy + 10.0, bw, 7.0, 3.5, 0x33ffffff);
+                g.text(F::Semi, 19.0, &val, bx + bw, yy, color::WHITE, Align::Right);
+                g.pill(bx, yy + 10.0, bw, 7.0, 3.5, color::FILL);
                 g.pill(bx, yy + 10.0, (bw * frac.clamp(0.0, 1.0)).max(7.0), 7.0, 3.5, c);
             };
-            row(g, y + h * 0.42, "Memory", format!("{:.0}%", st.mem_pct), st.mem_pct / 100.0, c(0xff30d158));
-            row(g, y + h * 0.68, "Temperature", format!("{:.0}°C", st.temp), st.temp / 90.0, if st.temp > 70.0 { 0xffff9f0a } else { c(0xff64d2ff) });
+            row(g, y + h * 0.42, "Memory", format!("{:.0}%", st.mem_pct), st.mem_pct / 100.0, c(color::GREEN));
+            row(g, y + h * 0.68, "Temperature", format!("{:.0}°C", st.temp), st.temp / 90.0, if st.temp > 70.0 { color::ORANGE } else { c(0xff64d2ff) });
             let (hh, mm) = (st.uptime / 3600, st.uptime / 60 % 60);
             g.text(F::Med, 18.0, &format!("Up {hh}h {mm}m"), bx, y + h - 16.0, 0x80ffffff, Align::Left);
         }
@@ -2803,10 +2804,10 @@ fn draw_refresh(g: &mut Gfx, since: Instant) {
     let (i, f) = (t as usize % 5, t.fract());
     let (a, b) = (COLS[i], COLS[(i + 1) % 5]);
     let c: Vec<u32> = (0..3).map(|k| ((a[k] + (b[k] - a[k]) * f) * 255.0) as u32).collect();
-    g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000 | c[0] << 16 | c[1] << 8 | c[2]);
+    g.rect(0.0, 0.0, W as f32, H as f32, color::BLACK | c[0] << 16 | c[1] << 8 | c[2]);
     let left = REFRESH_SECS.saturating_sub(since.elapsed().as_secs());
     let lum = c[0] * 3 + c[1] * 6 + c[2];
-    let ink = if lum > 1100 { 0x99000000 } else { 0x99ffffff };
+    let ink = if lum > 1100 { 0x99000000 } else { color::TEXT2 };
     g.text(F::Semi, 20.0, &format!("Clearing ghosting · {} min left · any button stops", left / 60 + 1), W as f32 / 2.0, H as f32 - 30.0, ink, Align::Center);
 }
 
@@ -2847,7 +2848,7 @@ fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
     }
     let t = saranpod_ui::clock();
     let size = ((h - 60.0) * 0.62).min((w - 60.0) * 0.36);
-    g.text(F::Med, size, &t, cx, cy + size * 0.36, 0xffffffff, Align::Center);
+    g.text(F::Med, size, &t, cx, cy + size * 0.36, color::WHITE, Align::Center);
 }
 
 /// Widgets page: every widget (A puts it on / takes it off the Home screen).
@@ -2891,7 +2892,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
             let (bx, by) = (x + cw - 10.0, y + 10.0);
             g.circle(bx, by, 17.0, 0xff1c1c20);
             g.circle(bx, by, 14.0, 0xff34c759);
-            g.text(F::Bold, 17.0, "✓", bx, by + 6.0, 0xffffffff, Align::Center);
+            g.text(F::Bold, 17.0, "✓", bx, by + 6.0, color::WHITE, Align::Center);
         }
     }
     if let Some((x, y, cw)) = glow {
@@ -3034,18 +3035,18 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x33000000);
     }
-    let blue = if noir { 0xffffffff } else { 0xff0a84ff };
+    let blue = if noir { color::WHITE } else { color::BLUE };
     // a round switch: Noir draws on as solid white (dark icon), off as dark with a rim
     let switch = |g: &mut Gfx, cx: f32, cy: f32, r: f32, on: bool, off_fill: u32| -> u32 {
         if noir {
-            g.circle(cx, cy, r, if on { 0xffffffff } else { 0x1fffffff });
+            g.circle(cx, cy, r, if on { color::WHITE } else { 0x1fffffff });
             if !on {
-                g.ring(cx, cy, r - 0.75, 1.5, 0x33ffffff);
+                g.ring(cx, cy, r - 0.75, 1.5, color::FILL);
             }
-            if on { 0xff000000 } else { 0xffffffff }
+            if on { color::BLACK } else { color::WHITE }
         } else {
-            g.circle(cx, cy, r, if on { 0xff0a84ff } else { off_fill });
-            0xffffffff
+            g.circle(cx, cy, r, if on { color::BLUE } else { off_fill });
+            color::WHITE
         }
     };
     let items = cc_items();
@@ -3055,14 +3056,14 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
     // header: Wi-Fi name on the left; audio + battery on the right (iOS 27)
     let wifi = app.sys.wifi();
     let st = app.stats.clone();
-    g.wifi(x0 + 16.0, 100.0, wifi, 0xffffffff);
+    g.wifi(x0 + 16.0, 100.0, wifi, color::WHITE);
     let ssid = if wifi && !st.ssid.is_empty() { st.ssid.clone() } else { "Not connected".into() };
-    g.text(F::Semi, 26.0, &ssid, x0 + 46.0, 110.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 26.0, &ssid, x0 + 46.0, 110.0, color::WHITE, Align::Left);
     let (pct, chg) = app.sys.battery();
-    g.battery(x1 - 56.0, 100.0, pct, chg, 0xffffffff);
+    g.battery(x1 - 56.0, 100.0, pct, chg, color::WHITE);
     let (rk, rn) = app.sys.audio_out();
     if rk == "headphones" || rk == "bluetooth" {
-        g.glyph(app.sys.audio_icon(), x1 - 92.0, 100.0, 26.0, 0xffffffff);
+        g.glyph(app.sys.audio_icon(), x1 - 92.0, 100.0, 26.0, color::WHITE);
     }
 
     for (i, &(id, x, y, w, h)) in items.iter().enumerate() {
@@ -3085,10 +3086,10 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                         g.px.fill_rect(rc, &gfx::paint(0xf2ffffff), tiny_skia::Transform::identity(), Some(&mask));
                     }
                 }
-                let ic = if noir { (if id == "vol" { "speaker" } else { "sun" }, 0xff000000) } else if id == "vol" { ("speaker", blue) } else { ("sun", 0xffffb800) };
-                g.glyph(ic.0, x + w / 2.0, y + h - 52.0, 40.0, if v > 0.2 { ic.1 } else { 0xffffffff });
+                let ic = if noir { (if id == "vol" { "speaker" } else { "sun" }, color::BLACK) } else if id == "vol" { ("speaker", blue) } else { ("sun", 0xffffb800) };
+                g.glyph(ic.0, x + w / 2.0, y + h - 52.0, 40.0, if v > 0.2 { ic.1 } else { color::WHITE });
                 if on {
-                    g.text(F::Bold, 22.0, &format!("{}%", (v * 100.0).round()), x + w / 2.0, y + 40.0, if v > 0.85 { 0xff1c1c1e } else { 0xffffffff }, Align::Center);
+                    g.text(F::Bold, 22.0, &format!("{}%", (v * 100.0).round()), x + w / 2.0, y + 40.0, if v > 0.85 { color::BG } else { color::WHITE }, Align::Center);
                 }
             }
             "conn" => {
@@ -3102,9 +3103,9 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 let fg = switch(g, c2.0, c2.1, 50.0, st.bt_on, 0x40ffffff);
                 g.glyph("bluetooth", c2.0, c2.1, 44.0, fg);
                 let sw = g.fit(F::Semi, 21.0, if wifi { &ssid } else if radio { "On" } else { "Off" }, w * 0.44);
-                g.text(F::Semi, 21.0, "Wi-Fi", c1.0, y + h * 0.7, 0xffffffff, Align::Center);
+                g.text(F::Semi, 21.0, "Wi-Fi", c1.0, y + h * 0.7, color::WHITE, Align::Center);
                 g.text(F::Med, 17.0, &sw, c1.0, y + h * 0.7 + 26.0, 0xb3ffffff, Align::Center);
-                g.text(F::Semi, 21.0, "Bluetooth", c2.0, y + h * 0.7, 0xffffffff, Align::Center);
+                g.text(F::Semi, 21.0, "Bluetooth", c2.0, y + h * 0.7, color::WHITE, Align::Center);
                 g.text(F::Med, 17.0, if st.bt_on { "On" } else { "Off" }, c2.0, y + h * 0.7 + 26.0, 0xb3ffffff, Align::Center);
             }
             "media" => {
@@ -3113,25 +3114,25 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 let (ax, ay, asz) = (x + 24.0, y + 24.0, 96.0);
                 match app.art.clone().filter(|_| ms.song.is_some()) {
                     Some(img) => g.image(&img, ax, ay, asz, asz, 16.0, 1.0),
-                    None => g.pill(ax, ay, asz, asz, 16.0, 0x33ffffff),
+                    None => g.pill(ax, ay, asz, asz, 16.0, color::FILL),
                 }
-                g.circle(x + w - 52.0, y + 52.0, 28.0, 0x33ffffff);
-                g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { 0xffffffff } else { blue });
+                g.circle(x + w - 52.0, y + 52.0, 28.0, color::FILL);
+                g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { color::WHITE } else { blue });
                 let (t, a) = match &ms.song {
                     Some(sg) => (sg.title.clone(), sg.artist.clone()),
                     None => ("Not Playing".into(), String::new()),
                 };
                 let t = g.fit(F::Semi, 22.0, &t, w - 48.0);
-                g.text(F::Semi, 22.0, &t, x + 24.0, y + 158.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 22.0, &t, x + 24.0, y + 158.0, color::WHITE, Align::Left);
                 let a = g.fit(F::Med, 18.0, &a, w - 48.0);
                 g.text(F::Med, 18.0, &a, x + 24.0, y + 184.0, 0xb3ffffff, Align::Left);
                 let cy = y + h - 38.0;
                 let c = x + w / 2.0;
                 g.skip(c - 70.0, cy, 26.0, 0xb3ffffff, false);
                 if ms.playing {
-                    g.pause(c, cy, 30.0, 0xffffffff);
+                    g.pause(c, cy, 30.0, color::WHITE);
                 } else {
-                    g.play(c + 3.0, cy, 32.0, 0xffffffff);
+                    g.play(c + 3.0, cy, 32.0, color::WHITE);
                 }
                 g.skip(c + 70.0, cy, 26.0, 0xb3ffffff, true);
             }
@@ -3141,22 +3142,22 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 g.glass(x, y, w, h, r);
                 let fg = switch(g, x + h / 2.0, y + h / 2.0, 30.0, on, 0x40ffffff);
                 g.glyph("house", x + h / 2.0, y + h / 2.0, 34.0, fg);
-                g.text(F::Semi, 22.0, "Home mode", x + h - 2.0, y + h / 2.0 - 2.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 22.0, "Home mode", x + h - 2.0, y + h / 2.0 - 2.0, color::WHITE, Align::Left);
                 let sub = if !on { "Off" } else if rk == "bluetooth" { "On · speaking" } else { "On · needs a speaker" };
                 g.text(F::Med, 17.0, sub, x + h - 2.0, y + h / 2.0 + 22.0, 0xb3ffffff, Align::Left);
             }
             "audio" => {
                 g.glass(x, y, w, h, r);
                 g.circle(x + h / 2.0, y + h / 2.0, 42.0, 0xf2ffffff);
-                g.glyph(app.sys.audio_icon(), x + h / 2.0, y + h / 2.0, 40.0, if rk == "speaker" || noir { 0xff1c1c1e } else { 0xffff375f });
+                g.glyph(app.sys.audio_icon(), x + h / 2.0, y + h / 2.0, 40.0, if rk == "speaker" || noir { color::BG } else { 0xffff375f });
                 let n = g.fit(F::Semi, 22.0, &rn, w - h - 20.0);
-                g.text(F::Semi, 22.0, &n, x + h + 6.0, y + h / 2.0 - 2.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 22.0, &n, x + h + 6.0, y + h / 2.0 - 2.0, color::WHITE, Align::Left);
                 g.text(F::Med, 17.0, "Audio output", x + h + 6.0, y + h / 2.0 + 24.0, 0xb3ffffff, Align::Left);
             }
             _ => {
                 let confirm = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false) && on;
                 if confirm || !noir {
-                    g.circle(x + w / 2.0, y + h / 2.0, w / 2.0, if confirm { 0xffff453a } else { 0x40ffffff });
+                    g.circle(x + w / 2.0, y + h / 2.0, w / 2.0, if confirm { color::RED } else { 0x40ffffff });
                 } else {
                     switch(g, x + w / 2.0, y + h / 2.0, w / 2.0, false, 0);
                 }
@@ -3166,7 +3167,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                     "sleep" => "moon",
                     _ => "gear",
                 };
-                g.glyph(gl, x + w / 2.0, y + h / 2.0, 46.0, 0xffffffff);
+                g.glyph(gl, x + w / 2.0, y + h / 2.0, 46.0, color::WHITE);
                 let label = match id {
                     "restart" => "Restart",
                     "power" => "Power Off",
@@ -4334,7 +4335,7 @@ fn main() {
             let t = hud_text(hud_ms);
             let w = g.fonts.width(F::Semi, 18.0, &t) + 28.0;
             g.pill(16.0, H as f32 - 44.0, w, 32.0, 16.0, 0xcc000000);
-            g.text(F::Semi, 18.0, &t, 30.0, H as f32 - 22.0, 0xff30d158, Align::Left);
+            g.text(F::Semi, 18.0, &t, 30.0, H as f32 - 22.0, color::GREEN, Align::Left);
         }
         saranpod_ui::motion::end_frame();
         g.maybe_shot();

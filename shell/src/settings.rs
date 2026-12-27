@@ -1,5 +1,6 @@
 //! Settings, in the style of macOS System Settings / iOS 27: a sidebar of categories on the
 //! left, and on the right grouped glass panels of rows with switches, sliders and pop-up buttons.
+use saranpod_ui::design::color;
 use super::{DATE_FORMATS, default_music_app, pak_launch, set_default_music_app, sysd, App, Theme, B_A, B_B, B_MENU, B_L1, B_R1, B_SELECT, B_START, B_X, B_Y, MUSIC_APPS};
 use saranpod_ui::keyboard::{Kb, Keyboard};
 use saranpod_ui::gfx::{self, Align, Gfx, F, H, W};
@@ -10,21 +11,21 @@ use tiny_skia::Pixmap;
 
 /// (name, glyph, icon colour) — iOS Settings colours.
 const ALL_CATS: [(&str, &str, u32); 15] = [
-    ("Wi-Fi", "wifi", 0xff0a84ff),
-    ("Bluetooth", "bluetooth", 0xff0a84ff),
+    ("Wi-Fi", "wifi", color::BLUE),
+    ("Bluetooth", "bluetooth", color::BLUE),
     ("Sound", "speaker", 0xffff375f),
     ("Display", "sun", 0xff5e5ce6),
-    ("Appearance", "palette", 0xff48484a),
-    ("Home Screen", "apps", 0xffff9f0a),
+    ("Appearance", "palette", color::SEPARATOR),
+    ("Home Screen", "apps", color::ORANGE),
     ("Music", "playlist", 0xffff2d55),
-    ("Battery", "bolt", 0xff30d158),
-    ("Apps", "apps", 0xffff9f0a),
+    ("Battery", "bolt", color::GREEN),
+    ("Apps", "apps", color::ORANGE),
     ("Accounts", "artist", 0xff5856d6),
-    ("Sharing", "laptop", 0xff0a84ff),
-    ("General", "gear", 0xff8e8e93),
+    ("Sharing", "laptop", color::BLUE),
+    ("General", "gear", color::GRAY),
     ("System", "sliders", 0xff636366),
     ("Developer", "sliders", 0xff30b0c7),
-    ("About", "info", 0xff8e8e93),
+    ("About", "info", color::GRAY),
 ];
 
 /// Developer mode: turned on by pressing Saran's version in About seven times, like Android
@@ -1575,17 +1576,17 @@ const GREEN: u32 = 0xff34c759;
 fn on_accent(c: u32) -> u32 {
     let (r, g, b) = (((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32);
     if 0.299 * r + 0.587 * g + 0.114 * b > 170.0 {
-        0xff1c1c1e
+        color::BG
     } else {
-        0xffffffff
+        color::WHITE
     }
 }
 
 fn squircle(g: &mut Gfx, cx: f32, cy: f32, s: f32, colour: u32, glyph: &str) {
     // Noir: no colour, a dark tile with a white symbol
-    let colour = if gfx::noir() { 0xff2c2c2e } else { colour };
+    let colour = if gfx::noir() { color::RAISED } else { colour };
     g.pill(cx - s / 2.0, cy - s / 2.0, s, s, s * 0.27, colour);
-    g.glyph(glyph, cx, cy, s * 0.56, 0xffffffff);
+    g.glyph(glyph, cx, cy, s * 0.56, color::WHITE);
 }
 
 /// iOS switch: green when on, the white knob slides to the end.
@@ -1594,29 +1595,29 @@ fn switch(g: &mut Gfx, rx: f32, cy: f32, on: bool) {
     let x = rx - w;
     let noir = gfx::noir();
     // Noir: white track and a black knob when on; a dim track and a white knob when off
-    g.pill(x, cy - h / 2.0, w, h, h / 2.0, if on { if noir { 0xffffffff } else { GREEN } } else if noir { 0x33ffffff } else { 0x47787880 });
+    g.pill(x, cy - h / 2.0, w, h, h / 2.0, if on { if noir { color::WHITE } else { GREEN } } else if noir { color::FILL } else { 0x47787880 });
     let kx = if on { x + w - h / 2.0 } else { x + h / 2.0 };
     g.circle(kx, cy + 1.5, h / 2.0 - 2.0, 0x26000000);
-    g.circle(kx, cy, h / 2.0 - 3.0, if on && noir { 0xff000000 } else { 0xffffffff });
+    g.circle(kx, cy, h / 2.0 - 3.0, if on && noir { color::BLACK } else { color::WHITE });
 }
 
 fn slider(g: &mut Gfx, x0: f32, x1: f32, cy: f32, v: i32, lo: i32, hi: i32, accent: u32, on: bool) {
     let t = (v - lo) as f32 / (hi - lo).max(1) as f32;
     let noir = gfx::noir();
     let th = if noir { 6.0 } else { 8.0 };
-    g.pill(x0, cy - th / 2.0, x1 - x0, th, th / 2.0, 0x33ffffff);
+    g.pill(x0, cy - th / 2.0, x1 - x0, th, th / 2.0, color::FILL);
     let kx = x0 + (x1 - x0) * t;
     if kx - x0 > 1.0 {
-        g.pill(x0, cy - th / 2.0, kx - x0, th, th / 2.0, if noir { 0xffffffff } else { accent });
+        g.pill(x0, cy - th / 2.0, kx - x0, th, th / 2.0, if noir { color::WHITE } else { accent });
     }
     if noir {
         // a wide white pill for the thumb, like the desktop's sliders
         g.pill(kx - 22.0, cy - 13.0 + 1.5, 44.0, 26.0, 13.0, 0x33000000);
-        g.pill(kx - 22.0, cy - 13.0, 44.0, 26.0, 13.0, 0xffffffff);
+        g.pill(kx - 22.0, cy - 13.0, 44.0, 26.0, 13.0, color::WHITE);
         return;
     }
     g.circle(kx, cy + 1.5, 15.0, 0x33000000);
-    g.circle(kx, cy, 14.0, 0xffffffff);
+    g.circle(kx, cy, 14.0, color::WHITE);
     if on {
         g.circle(kx, cy, 5.0, accent);
     }
@@ -1632,7 +1633,7 @@ fn popup_button(g: &mut Gfx, rx: f32, cy: f32, text: &str, dot: Option<u32>, on:
     if let Some(c) = dot {
         g.circle(x + 26.0, cy, 9.0, c);
     }
-    g.text(F::Med, 23.0, text, x + 16.0 + dw, cy + 8.0, 0xffffffff, Align::Left);
+    g.text(F::Med, 23.0, text, x + 16.0 + dw, cy + 8.0, color::WHITE, Align::Left);
     let cx = rx - 22.0;
     g.pill(cx - 13.0, cy - 13.0, 26.0, 26.0, 7.0, accent);
     g.glyph("up", cx, cy - 4.5, 11.0, on_accent(accent));
@@ -1643,7 +1644,7 @@ fn popup_button(g: &mut Gfx, rx: f32, cy: f32, text: &str, dot: Option<u32>, on:
 /// The section list on the left.
 fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: bool, accent: u32) {
     g.glass(sx, sy, sw, sh, 30.0);
-    g.text(F::Bold, 34.0, "Settings", sx + 24.0, sy + 50.0, 0xffffffff, Align::Left);
+    g.text(F::Bold, 34.0, "Settings", sx + 24.0, sy + 50.0, color::WHITE, Align::Left);
     let rh = 54.0;
     // more sections than fit: the list scrolls to keep the chosen one in view
     let fit = ((sh - 82.0) / rh) as usize;
@@ -1660,7 +1661,7 @@ fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: b
         }
         let _ = accent;
         squircle(g, sx + 42.0, y + rh / 2.0, 36.0, colour, glyph);
-        let fg = 0xffffffff;
+        let fg = color::WHITE;
         g.text(F::Semi, 25.0, name, sx + 76.0, y + rh / 2.0 + 9.0, fg, Align::Left);
     }
     // more sections above or below
@@ -1681,21 +1682,21 @@ fn glass_preview(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32) {
         let scene = c.get_or_init(|| gfx::preview_scene(sw as u32, sh as u32));
         g.image(scene, sx, sy, sw, sh, gfx::card_radius(sw, sh, 30.0), 1.0);
     });
-    g.text(F::Bold, 26.0, "Preview", sx + 22.0, sy + 40.0, 0xffffffff, Align::Left);
+    g.text(F::Bold, 26.0, "Preview", sx + 22.0, sy + 40.0, color::WHITE, Align::Left);
     // a square widget, a wide one, a round button and a capsule, like Home
     let (x, w) = (sx + 20.0, sw - 40.0);
     let sq = 120.0;
     g.glass(x, sy + 64.0, sq, sq, 30.0);
-    g.text(F::Bold, 40.0, &saranpod_ui::clock(), x + sq / 2.0, sy + 64.0 + sq / 2.0 + 14.0, 0xffffffff, Align::Center);
+    g.text(F::Bold, 40.0, &saranpod_ui::clock(), x + sq / 2.0, sy + 64.0 + sq / 2.0 + 14.0, color::WHITE, Align::Center);
     g.glass(x + sq + 16.0, sy + 64.0, w - sq - 16.0, sq, 30.0);
-    g.glyph("headphones", x + sq + 16.0 + (w - sq - 16.0) / 2.0, sy + 64.0 + sq / 2.0, 44.0, 0xffffffff);
+    g.glyph("headphones", x + sq + 16.0 + (w - sq - 16.0) / 2.0, sy + 64.0 + sq / 2.0, 44.0, color::WHITE);
     g.glass(x, sy + 204.0, w, 170.0, 30.0);
-    g.text(F::Semi, 24.0, "Liquid glass", x + 24.0, sy + 252.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 24.0, "Liquid glass", x + 24.0, sy + 252.0, color::WHITE, Align::Left);
     g.text(F::Med, 19.0, "bends what is behind", x + 24.0, sy + 282.0, 0xccffffff, Align::Left);
     g.text(F::Med, 19.0, "it at the rim", x + 24.0, sy + 306.0, 0xccffffff, Align::Left);
     let by = sy + 394.0;
     g.glass(x, by, 96.0, 96.0, 48.0);
-    g.glyph("now", x + 48.0, by + 48.0, 40.0, 0xffffffff);
+    g.glyph("now", x + 48.0, by + 48.0, 40.0, color::WHITE);
     g.glass(x + 112.0, by + 8.0, w - 112.0, 80.0, 40.0);
     let cw = w - 112.0;
     for i in 0..3 {
@@ -1776,7 +1777,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let oy = ptop - scroll;
     // scrolled up: what has left the top is not drawn (it would cover the status bar)
     if oy >= ptop - 2.0 {
-        g.text(F::Bold, 40.0, cats().get(cat).map(|c| c.0).unwrap_or(""), px + 6.0, oy + 34.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 40.0, cats().get(cat).map(|c| c.0).unwrap_or(""), px + 6.0, oy + 34.0, color::WHITE, Align::Left);
     }
     let mut popup_at = None;
     for (gi, gr) in groups.iter().enumerate() {
@@ -1793,7 +1794,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         // until they scroll into view
         let Some(last) = (first..gr.rows.len()).rev().find(|&ri| gy + (ri + 1) as f32 * rh <= pbot + 2.0) else { continue };
         if !gr.title.is_empty() && ty >= ptop - 2.0 {
-            g.text(F::Semi, 20.0, gr.title, px + 18.0, ty + 22.0, 0x99ffffff, Align::Left);
+            g.text(F::Semi, 20.0, gr.title, px + 18.0, ty + 22.0, color::TEXT2, Align::Left);
         }
         let vy = gy + first as f32 * rh;
         g.glass(px, vy, pw, gy + (last + 1) as f32 * rh - vy, 22.0);
@@ -1814,12 +1815,12 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             let icon = r.key.strip_prefix("log:bticon:").or_else(|| r.key.strip_prefix("bt:")).map(saranpod_ui::sys::bt_icon);
             let lx0 = match icon {
                 Some(ic) => {
-                    g.glyph(ic, px + 40.0, cy, 28.0, 0xffffffff);
+                    g.glyph(ic, px + 40.0, cy, 28.0, color::WHITE);
                     px + 66.0
                 }
                 None => px + 22.0,
             };
-            g.text(F::Med, 25.0, &r.label, lx0, cy + 9.0, 0xffffffff, Align::Left);
+            g.text(F::Med, 25.0, &r.label, lx0, cy + 9.0, color::WHITE, Align::Left);
             let rx = px + pw - 22.0;
             match &r.ctl {
                 Ctl::Toggle(v) => switch(g, rx, cy, *v),
@@ -1827,7 +1828,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                     // shape and glass sliders show their real value (120 px, 35%); others the step
                     let shape = gfx::SHAPE_KEYS.iter().any(|k| k.0 == r.key);
                     let label = if shape { gfx::shape_label(r.key, *v) } else { format!("{v}") };
-                    g.text(F::Semi, 22.0, &label, rx, cy + 8.0, 0x99ffffff, Align::Right);
+                    g.text(F::Semi, 22.0, &label, rx, cy + 8.0, color::TEXT2, Align::Right);
                     let (sx0, sx1) = if shape { (rx - 270.0, rx - 96.0) } else { (rx - 330.0, rx - 56.0) };
                     slider(g, sx0, sx1, cy, *v, *lo, *hi, accent, on);
                 }
@@ -1836,7 +1837,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                     if r.key.starts_with("log:bticon:") {
                         // the icon on the button too
                         if let Some(ic) = saranpod_ui::sys::BT_ICONS.get(*i) {
-                            g.glyph(ic.0, lx - 24.0, cy, 26.0, 0xffffffff);
+                            g.glyph(ic.0, lx - 24.0, cy, 26.0, color::WHITE);
                         }
                     }
                     if on && popup.is_some() {
@@ -1845,12 +1846,12 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 }
                 Ctl::Info(v) => {
                     let t = g.fit(F::Med, 23.0, v, pw * 0.55);
-                    g.text(F::Med, 23.0, &t, rx, cy + 8.0, 0x99ffffff, Align::Right);
+                    g.text(F::Med, 23.0, &t, rx, cy + 8.0, color::TEXT2, Align::Right);
                 }
                 Ctl::Button(v) => {
                     // a good result is green; a failed test is shown in the accent colour even unfocused
                     let failed = (r.key == "nd-test" || r.key == "cl-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…";
-                    let col = if v.starts_with("Connected") { GREEN } else if on || failed { accent } else { 0x99ffffff };
+                    let col = if v.starts_with("Connected") { GREEN } else if on || failed { accent } else { color::TEXT2 };
                     let v = g.fit(F::Semi, 23.0, v, pw * 0.5);
                     g.text(F::Semi, 23.0, &v, rx - 26.0, cy + 8.0, col, Align::Right);
                     g.chevron(rx - 6.0, cy, 0x66ffffff);
@@ -1882,7 +1883,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             g.image(&pic, vx, vy, pw2, ph2, 18.0, 1.0);
             let name = if key == "player" { STYLES[sel] } else { WIDGET_STYLES[sel] };
             g.pill(vx + 12.0, vy + 12.0, g.fonts.width(F::Semi, 20.0, name) + 28.0, 34.0, 17.0, 0xcc1c1c1e);
-            g.text(F::Semi, 20.0, name, vx + 26.0, vy + 36.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 20.0, name, vx + 26.0, vy + 36.0, color::WHITE, Align::Left);
         }
         g.pill(x - 1.0, y + 3.0, w + 2.0, h + 2.0, 17.0, 0x59000000);
         g.pill(x, y, w, h, 16.0, 0xff2a2a2e);
@@ -1891,7 +1892,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             if i == sel {
                 g.pill(x + 6.0, iy, w - 12.0, ih, 11.0, accent);
             }
-            let fg = if i == sel { on_accent(accent) } else { 0xffffffff };
+            let fg = if i == sel { on_accent(accent) } else { color::WHITE };
             if i == cur {
                 g.glyph("check", x + 30.0, iy + ih / 2.0, 20.0, fg);
             }
@@ -1907,10 +1908,10 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         }
         // more above / below
         if first > 0 {
-            g.glyph("up", x + w / 2.0, y + 4.0, 12.0, 0x99ffffff);
+            g.glyph("up", x + w / 2.0, y + 4.0, 12.0, color::TEXT2);
         }
         if first + vis < n {
-            g.glyph("down", x + w / 2.0, y + h - 4.0, 12.0, 0x99ffffff);
+            g.glyph("down", x + w / 2.0, y + h - 4.0, 12.0, color::TEXT2);
         }
     }
 

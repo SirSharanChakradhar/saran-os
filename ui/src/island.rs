@@ -2,6 +2,7 @@
 //! brightness changes (by the keys, Control Centre or Settings), an iOS-style Liquid Glass
 //! capsule slides in at the right edge, beside the volume keys, fills with white to the
 //! level, and slides away a moment later. At volume 0 it says Silent, in red.
+use crate::design::color;
 use crate::gfx::{Align, Gfx, F, W};
 use std::time::{Duration, Instant};
 
@@ -118,15 +119,15 @@ impl Island {
         let (ix, iy) = (x + cw / 2.0, y + ch - 44.0);
         if silent {
             // a speaker crossed out, in red
-            g.glyph("speaker", ix, iy, 34.0, 0xffff453a);
-            g.line(&[(ix - 19.0, iy - 19.0), (ix + 19.0, iy + 19.0)], 4.0, 0xffff453a);
+            g.glyph("speaker", ix, iy, 34.0, color::RED);
+            g.line(&[(ix - 19.0, iy - 19.0), (ix + 19.0, iy + 19.0)], 4.0, color::RED);
         } else {
-            g.glyph(self.icon, ix, iy, 34.0, 0xff3a3a3c);
+            g.glyph(self.icon, ix, iy, 34.0, color::PRESSED);
         }
         // the value above the capsule; "Silent" in red when muted
         let a = ((k - 0.4) / 0.4).clamp(0.0, 1.0);
         let alpha = |c: u32| ((((c >> 24) as f32 * a) as u32) << 24) | (c & 0x00ffffff);
         let label = if silent { "Silent".to_string() } else { format!("{}", (pct * 100.0).round() as i32) };
-        g.text(F::Semi, 22.0, &label, x + cw / 2.0, y - 14.0, alpha(if silent { 0xffff453a } else { 0xffffffff }), Align::Center);
+        g.text(F::Semi, 22.0, &label, x + cw / 2.0, y - 14.0, alpha(if silent { color::RED } else { color::WHITE }), Align::Center);
     }
 }

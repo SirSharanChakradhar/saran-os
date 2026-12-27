@@ -3,6 +3,7 @@
 //! service), today's panchang, sums worked out on the spot, and a few actions.
 //! The keyboard sits along the bottom; L1/R1 choose a result, START opens it, SELECT hides
 //! the keyboard to see more results.
+use saranpod_ui::design::color;
 use crate::{App, AppEntry, B_A, B_B, B_L1, B_MENU, B_R1, B_SELECT, B_START, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use saranpod_ui::ipc;
@@ -47,20 +48,20 @@ pub struct Hit {
 
 /// Settings pages and the words that find them.
 const SETTINGS: [(&str, &str, &str, u32); 14] = [
-    ("Wi-Fi", "wifi wireless network internet hotspot", "wifi", 0xff0a84ff),
-    ("Bluetooth", "bluetooth speaker headphones earbuds pair", "bluetooth", 0xff0a84ff),
+    ("Wi-Fi", "wifi wireless network internet hotspot", "wifi", color::BLUE),
+    ("Bluetooth", "bluetooth speaker headphones earbuds pair", "bluetooth", color::BLUE),
     ("Sound", "sound volume audio output speaker headphones", "speaker", 0xffff375f),
     ("Display", "display brightness screen dim", "sun", 0xff5e5ce6),
-    ("Appearance", "appearance look theme dark accent colour color font text size wallpaper liquid glass noir shape", "palette", 0xff48484a),
-    ("Home Screen", "home screen dock widgets pins", "apps", 0xffff9f0a),
+    ("Appearance", "appearance look theme dark accent colour color font text size wallpaper liquid glass noir shape", "palette", color::SEPARATOR),
+    ("Home Screen", "home screen dock widgets pins", "apps", color::ORANGE),
     ("Music", "music navidrome server quality lossless now playing style lyrics", "playlist", 0xffff2d55),
-    ("Battery", "battery charge charging power saving", "bolt", 0xff30d158),
-    ("Apps", "apps weather place memos notes tv claude calculator units", "apps", 0xffff9f0a),
+    ("Battery", "battery charge charging power saving", "bolt", color::GREEN),
+    ("Apps", "apps weather place memos notes tv claude calculator units", "apps", color::ORANGE),
     ("Accounts", "accounts login password", "artist", 0xff5856d6),
-    ("Sharing", "sharing adb ssh files computer", "laptop", 0xff0a84ff),
-    ("General", "general time date clock zone 12 hour 24 hour", "gear", 0xff8e8e93),
+    ("Sharing", "sharing adb ssh files computer", "laptop", color::BLUE),
+    ("General", "general time date clock zone 12 hour 24 hour", "gear", color::GRAY),
     ("System", "system restart update logs storage memory", "sliders", 0xff636366),
-    ("About", "about version software licence credits", "info", 0xff8e8e93),
+    ("About", "about version software licence credits", "info", color::GRAY),
 ];
 
 pub struct Spot {
@@ -178,7 +179,7 @@ impl Spot {
         }
         // sums: "12*7", "1500/3", "18% of 2400"
         if let Some(v) = calc(&q) {
-            hits.push(Hit { section: "Calculator", title: format!("= {}", num(v)), sub: self.query.trim().to_string(), icon: Icon::Text("=".into(), 0xffff9f0a), go: Go::Saran("calc"), score: 100 });
+            hits.push(Hit { section: "Calculator", title: format!("= {}", num(v)), sub: self.query.trim().to_string(), icon: Icon::Text("=".into(), color::ORANGE), go: Go::Saran("calc"), score: 100 });
         }
         // apps and consoles
         for (name, cmd) in &self.apps {
@@ -211,12 +212,12 @@ impl Spot {
         for (_, name, sum) in &self.store {
             let sc = score(&name.to_lowercase(), &q).max(sum.to_lowercase().split(' ').map(|w| score(w, &q)).max().unwrap_or(0) - 2);
             if sc > 0 {
-                hits.push(Hit { section: "Store", title: name.clone(), sub: if sum.is_empty() { "Get it in the Store".into() } else { sum.clone() }, icon: Icon::Glyph("down", 0xff0a84ff), go: Go::Saran("storeapp"), score: 12 + sc });
+                hits.push(Hit { section: "Store", title: name.clone(), sub: if sum.is_empty() { "Get it in the Store".into() } else { sum.clone() }, icon: Icon::Glyph("down", color::BLUE), go: Go::Saran("storeapp"), score: 12 + sc });
             }
         }
         // actions
         let acts: [(&str, &str, &str, u32, Go); 4] = [
-            ("Home mode", "home mode speak voice announcements", "house", 0xff30d158, Go::HomeMode),
+            ("Home mode", "home mode speak voice announcements", "house", color::GREEN, Go::HomeMode),
             ("Control Centre", "control centre center toggles", "sliders", 0xff636366, Go::ControlCentre),
             ("Now Playing", "now playing music song", "now", 0xffff2d55, Go::NowPlaying),
             ("Shuffle all songs", "shuffle random all songs music", "shuffle", 0xffff2d55, Go::ShuffleAll),
@@ -495,7 +496,7 @@ fn panchang(q: &str) -> Vec<Hit> {
     };
     rows.into_iter()
         .filter(|(n, _)| want(n))
-        .map(|(n, v)| Hit { section: "Panchang", title: v, sub: n, icon: Icon::Glyph("moon", 0xffff9f0a), go: Go::Saran("panchang"), score: 60 })
+        .map(|(n, v)| Hit { section: "Panchang", title: v, sub: n, icon: Icon::Glyph("moon", color::ORANGE), go: Go::Saran("panchang"), score: 60 })
         .collect()
 }
 
@@ -528,7 +529,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         g.text(F::Med, 28.0, "Apps, Settings, music, notes and more", bx + 78.0, by + 46.0, 0x80ffffff, Align::Left);
     } else {
         let t = g.fit(F::Semi, 30.0, &query, bw - 220.0);
-        g.text(F::Semi, 30.0, &t, bx + 78.0, by + 47.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 30.0, &t, bx + 78.0, by + 47.0, color::WHITE, Align::Left);
     }
     if keys {
         let before: String = query.chars().take(caret).collect();
@@ -544,7 +545,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let bottom = if keys { H as f32 - 324.0 - 30.0 } else { H as f32 - 24.0 };
     if hits.is_empty() {
         let msg = if busy { "Searching…" } else { "No results" };
-        g.text(F::Semi, 28.0, msg, (bx + right) / 2.0, top + (bottom - top) / 2.0, 0x99ffffff, Align::Center);
+        g.text(F::Semi, 28.0, msg, (bx + right) / 2.0, top + (bottom - top) / 2.0, color::TEXT2, Align::Center);
     }
     // lay everything out first: (y, height, what) — a section heading, the Top Hit card,
     // the suggestion icons row, or a result row inside its section's glass card
@@ -608,7 +609,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let view = bottom - top;
     let off = if sy + sh + 8.0 > view { sy + sh + 8.0 - view } else { 0.0 }.max(0.0);
     let off = if sy - off < head_h { (sy - head_h).max(0.0) } else { off };
-    let lens = 0x2effffff;
+    let lens = color::TEXT4;
     // each section's rows sit on one glass card, covering only the rows on screen
     let shown = |iy: f32, ih: f32| {
         let y = top + iy - off;
@@ -638,7 +639,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         }
         match it {
             It::Head(sec) => {
-                g.text(F::Bold, 19.0, &sec.to_uppercase(), bx + 8.0, y + 26.0, 0x99ffffff, Align::Left);
+                g.text(F::Bold, 19.0, &sec.to_uppercase(), bx + 8.0, y + 26.0, color::TEXT2, Align::Left);
             }
             It::Top(i) => {
                 // the best match, big: its icon, name, what it is, and Open when chosen
@@ -654,12 +655,12 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 let t = g.fit(F::Bold, 32.0, &unent(&h.title), tw);
                 let tx = bx + is + 36.0;
                 let mid = y + (ih - 8.0) / 2.0;
-                g.text(F::Bold, 32.0, &t, tx, mid - 2.0, 0xffffffff, Align::Left);
+                g.text(F::Bold, 32.0, &t, tx, mid - 2.0, color::WHITE, Align::Left);
                 let s = g.fit(F::Med, 21.0, &unent(&h.sub), tw);
                 g.text(F::Med, 21.0, &s, tx, mid + 26.0, 0xa6ffffff, Align::Left);
                 let pw = 108.0;
-                g.pill(bx + bw - pw - 20.0, y + (ih - 8.0) / 2.0 - 22.0, pw, 44.0, 22.0, if on { accent | 0xff000000 } else { 0x33ffffff });
-                g.text(F::Semi, 22.0, verb(&h.go), bx + bw - pw / 2.0 - 20.0, y + (ih - 8.0) / 2.0 + 8.0, 0xffffffff, Align::Center);
+                g.pill(bx + bw - pw - 20.0, y + (ih - 8.0) / 2.0 - 22.0, pw, 44.0, 22.0, if on { accent | color::BLACK } else { color::FILL });
+                g.text(F::Semi, 22.0, verb(&h.go), bx + bw - pw / 2.0 - 20.0, y + (ih - 8.0) / 2.0 + 8.0, color::WHITE, Align::Center);
             }
             It::Icons(v) => {
                 // suggested apps as icons, like the row at the top of iPhone search
@@ -692,9 +693,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 let t = g.fit(F::Semi, 24.0, &unent(&h.title), tw);
                 let s = g.fit(F::Med, 18.0, &unent(&h.sub), tw);
                 if s.is_empty() {
-                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 39.0, 0xffffffff, Align::Left);
+                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 39.0, color::WHITE, Align::Left);
                 } else {
-                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 28.0, 0xffffffff, Align::Left);
+                    g.text(F::Semi, 24.0, &t, bx + 78.0, y + 28.0, color::WHITE, Align::Left);
                     g.text(F::Med, 18.0, &s, bx + 78.0, y + 50.0, if on { 0xd9ffffff } else { 0x8cffffff }, Align::Left);
                 }
                 if on {
@@ -735,19 +736,19 @@ fn draw_icon(g: &mut Gfx, app: &mut App, icon: &Icon, ix: f32, iy: f32, is: f32)
         Icon::Glyph(name, c) => {
             g.pill(ix, iy, is, is, r, *c);
             match *name {
-                "note" => g.note(ix + is / 2.0, iy + is / 2.0, is * 0.55, 0xffffffff),
+                "note" => g.note(ix + is / 2.0, iy + is / 2.0, is * 0.55, color::WHITE),
                 "note_pad" => {
                     // a little note page: lines on yellow
                     for j in 0..3 {
                         g.pill(ix + is * 0.24, iy + is * (0.32 + j as f32 * 0.16), is * 0.52, is * 0.07, is * 0.035, 0xb3000000);
                     }
                 }
-                _ => g.glyph(name, ix + is / 2.0, iy + is / 2.0, is * 0.58, 0xffffffff),
+                _ => g.glyph(name, ix + is / 2.0, iy + is / 2.0, is * 0.58, color::WHITE),
             }
         }
         Icon::Text(t, c) => {
             g.pill(ix, iy, is, is, r, *c);
-            g.text(F::Bold, is * 0.62, t, ix + is / 2.0, iy + is / 2.0 + is * 0.22, 0xffffffff, Align::Center);
+            g.text(F::Bold, is * 0.62, t, ix + is / 2.0, iy + is / 2.0 + is * 0.22, color::WHITE, Align::Center);
         }
     }
 }

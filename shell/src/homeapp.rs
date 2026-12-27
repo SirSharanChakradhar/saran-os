@@ -5,6 +5,7 @@
 //! or runs a scene; temperature and humidity show as readings. It talks to Home Assistant's
 //! REST API with a long-lived access token (Settings › Accounts › Home Assistant), and keeps
 //! itself fresh every few seconds while open.
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -446,7 +447,7 @@ impl HomeApp {
             None => g.rect(0.0, 0.0, W as f32, H as f32, BG),
         }
         let (x0, right) = (44.0f32, RAIL_EDGE);
-        g.text(F::Bold, 68.0, "Smart Home", x0, 140.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 68.0, "Smart Home", x0, 140.0, color::WHITE, Align::Left);
         let tw = g.fonts.width(F::Bold, 68.0, "Smart Home");
         let on = self.ents.values().filter(|e| controllable(e) && !matches!(e.domain.as_str(), "scene" | "script") && is_on(e)).count();
         let sub = match (&self.note, &self.error) {
@@ -477,7 +478,7 @@ impl HomeApp {
             };
             let cx = (x0 + right) / 2.0;
             g.glyph("house", cx, H as f32 / 2.0 - 70.0, 72.0, 0x80ffffff);
-            g.text(F::Semi, 32.0, big, cx, H as f32 / 2.0 + 20.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 32.0, big, cx, H as f32 / 2.0 + 20.0, color::WHITE, Align::Center);
             let s = g.fit(F::Med, 22.0, small, right - x0 - 40.0);
             g.text(F::Med, 22.0, &s, cx, H as f32 / 2.0 + 60.0, 0xa6ffffff, Align::Center);
             side_rail(g, &rail[..1], None);
@@ -495,13 +496,13 @@ impl HomeApp {
             let sel = k == self.room;
             if sel {
                 if self.in_tiles {
-                    g.pill(x0 - 14.0, y, lw, rh - 8.0, (rh - 8.0) / 2.0, 0x33ffffff);
+                    g.pill(x0 - 14.0, y, lw, rh - 8.0, (rh - 8.0) / 2.0, color::FILL);
                 } else {
                     g.glass(x0 - 14.0, y, lw, rh - 8.0, (rh - 8.0) / 2.0);
                 }
             }
             let n = g.fit(F::Semi, 28.0, &r.name, lw - 30.0);
-            g.text(F::Semi, 28.0, &n, x0 + 6.0, y + 37.0, if sel { 0xffffffff } else { 0xb3ffffff }, Align::Left);
+            g.text(F::Semi, 28.0, &n, x0 + 6.0, y + 37.0, if sel { color::WHITE } else { 0xb3ffffff }, Align::Left);
         }
         // the room's tiles, right
         let gx = x0 + lw + 24.0;
@@ -522,20 +523,20 @@ impl HomeApp {
             let lit = is_on(e) && controllable(e) && !matches!(e.domain.as_str(), "scene" | "script");
             // on: a bright tile, like the Home app; off: glass
             if focus {
-                g.pill(x - 5.0, y - 5.0, tw + 10.0, th + 10.0, 30.0, 0xffffffff);
-                g.pill(x - 2.0, y - 2.0, tw + 4.0, th + 4.0, 27.0, 0xff1c1c1e);
+                g.pill(x - 5.0, y - 5.0, tw + 10.0, th + 10.0, 30.0, color::WHITE);
+                g.pill(x - 2.0, y - 2.0, tw + 4.0, th + 4.0, 27.0, color::BG);
             }
             if lit {
                 g.pill(x, y, tw, th, 26.0, 0xf2f2f2f7);
             } else {
                 g.pill(x, y, tw, th, 26.0, 0x591c1c1e);
-                g.ring_rrect(x, y, tw, th, 26.0, 1.0, 0x33ffffff);
+                g.ring_rrect(x, y, tw, th, 26.0, 1.0, color::FILL);
             }
             let (glyph, words) = look(e);
-            let (ink, dim) = if lit { (0xff1c1c1e, 0x991c1c1e) } else { (0xffffffff, 0x99ffffff) };
-            let icon_bg = if lit { if e.domain == "light" { 0xffffcc00 } else { 0xff0a84ff } } else { 0x26ffffff };
+            let (ink, dim) = if lit { (color::BG, 0x991c1c1e) } else { (color::WHITE, color::TEXT2) };
+            let icon_bg = if lit { if e.domain == "light" { 0xffffcc00 } else { color::BLUE } } else { color::FILL2 };
             g.circle(x + 40.0, y + 40.0, 24.0, icon_bg);
-            g.glyph(glyph, x + 40.0, y + 40.0, 26.0, if lit { 0xffffffff } else { 0xccffffff });
+            g.glyph(glyph, x + 40.0, y + 40.0, 26.0, if lit { color::WHITE } else { 0xccffffff });
             let n = g.fit(F::Semi, 22.0, &e.name, tw - 28.0);
             g.text(F::Semi, 22.0, &n, x + 18.0, y + 94.0, ink, Align::Left);
             let w = g.fit(F::Med, 19.0, &words, tw - 28.0);

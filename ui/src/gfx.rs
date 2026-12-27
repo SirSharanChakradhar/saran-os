@@ -1,11 +1,12 @@
 //! Drawing: tiny-skia shapes + fontdue text into one 1024x768 RGBA frame.
+use crate::design::color;
 use fontdue::{Font, FontSettings};
 use std::collections::HashMap;
 use tiny_skia::*;
 
 pub const W: u32 = 1024;
 pub const H: u32 = 768;
-pub const RED: u32 = 0xffc71432; // SaranPod red #C71432
+pub const RED: u32 = color::SARAN_RED;
 
 pub fn col(argb: u32) -> Color {
     Color::from_rgba8((argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8)
@@ -585,7 +586,7 @@ impl Gfx {
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, a: f32) {
         for i in 1..=3 {
             let i = i as f32;
-            self.pill(x - 2.0 * i, y + 4.0 * i, w + 4.0 * i, h + 4.0 * i, r + 3.0 * i, (((16.0 * a) as u32) << 24) & 0xff000000);
+            self.pill(x - 2.0 * i, y + 4.0 * i, w + 4.0 * i, h + 4.0 * i, r + 3.0 * i, (((16.0 * a) as u32) << 24) & color::BLACK);
         }
     }
 
@@ -670,7 +671,7 @@ impl Gfx {
                     GradientStop::new(0.0, col(0xb3ffffff)),
                     GradientStop::new(0.25, col(0x40ffffff)),
                     GradientStop::new(0.6, col(0x14ffffff)),
-                    GradientStop::new(1.0, col(0x2effffff)),
+                    GradientStop::new(1.0, col(color::TEXT4)),
                 ],
                 SpreadMode::Pad,
                 Transform::identity(),
@@ -993,7 +994,7 @@ impl Gfx {
         let key = (fingerprint(img), W, H, shade | 0x8000_0000);
         if !self.scaled.contains_key(&key) {
             let Some(mut l) = Pixmap::new(W, H) else { return };
-            l.fill(col(0xff000000));
+            l.fill(col(color::BLACK));
             Self::image_into(&mut l, img, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
             if shade >> 24 != 0 {
                 if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, W as f32, H as f32) {
@@ -1798,7 +1799,7 @@ impl Gfx {
                 n += 1;
             }
         }
-        if n > 0 && sum / n > 170 { 0xff000000 } else { 0xffffffff }
+        if n > 0 && sum / n > 170 { color::BLACK } else { color::WHITE }
     }
 
     pub fn battery(&mut self, x: f32, cy: f32, pct: u32, charging: bool, c: u32) {
@@ -1819,7 +1820,7 @@ impl Gfx {
         self.pill(x + w + 2.5, cy - 4.5, 3.5, 9.0, 1.75, (c & 0x00ffffff) | 0x66000000);
         // digits like iOS: dark over the filled part, white over the empty part
         let t = pct.min(100).to_string();
-        let on_fill = if !charging && pct <= 20 { 0xffffffff } else { 0xff000000 };
+        let on_fill = if !charging && pct <= 20 { color::WHITE } else { color::BLACK };
         let tw = self.fonts.width(F::Bold, 17.0, &t);
         let bolt = if charging { 9.0 } else { 0.0 };
         let tx = x + w / 2.0 - (tw + bolt) / 2.0;
@@ -1935,7 +1936,7 @@ impl Gfx {
                 tmp.fill_rect(r, &p, Transform::identity(), None);
             }
         };
-        let o = col(0xffffffff);
+        let o = col(color::WHITE);
         let z = col(0x00ffffff);
         fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(s, 0.0), vec![GradientStop::new(0.0, o), GradientStop::new(1.0 - fr, o), GradientStop::new(1.0, z)]);
         fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(0.0, s), vec![GradientStop::new(0.0, z), GradientStop::new(ft, o), GradientStop::new(1.0 - fb, o), GradientStop::new(1.0, z)]);
@@ -1994,7 +1995,7 @@ impl Gfx {
             }
         }
         if let Some(path) = pb.finish() {
-            self.px.fill_path(&path, &paint(0xffffffff), FillRule::Winding, Transform::identity(), None);
+            self.px.fill_path(&path, &paint(color::WHITE), FillRule::Winding, Transform::identity(), None);
         }
     }
 
@@ -2027,7 +2028,7 @@ impl Gfx {
         let Some(layer) = Pixmap::new(lw.max(1), lh.max(1)) else { return };
         // draw the text alone into a layer to get its shape
         let saved = std::mem::replace(&mut self.px, layer);
-        self.text(f, size, s, left - ox as f32, y - oy as f32, 0xffffffff, Align::Left);
+        self.text(f, size, s, left - ox as f32, y - oy as f32, color::WHITE, Align::Left);
         let layer = std::mem::replace(&mut self.px, saved);
         let a = |xx: i32, yy: i32| -> f32 {
             if xx < 0 || yy < 0 || xx >= lw as i32 || yy >= lh as i32 { 0.0 } else { layer.data()[((yy * lw as i32 + xx) * 4 + 3) as usize] as f32 / 255.0 }
@@ -2104,7 +2105,7 @@ pub fn preview_scene(w: u32, h: u32) -> Pixmap {
             px.stroke_path(&path, &paint(0x40ffffff), &Stroke { width: 6.0, ..Default::default() }, Transform::identity(), None);
         }
     }
-    let balls = [(0.72, 0.16, 0.14, 0xffffe066), (0.2, 0.42, 0.09, 0xff34c759), (0.8, 0.55, 0.11, 0xff0a84ff), (0.35, 0.8, 0.12, 0xffff3b30), (0.75, 0.88, 0.07, 0xffffffff)];
+    let balls = [(0.72, 0.16, 0.14, 0xffffe066), (0.2, 0.42, 0.09, 0xff34c759), (0.8, 0.55, 0.11, color::BLUE), (0.35, 0.8, 0.12, 0xffff3b30), (0.75, 0.88, 0.07, color::WHITE)];
     for (bx, by, br, c) in balls {
         if let Some(path) = PathBuilder::from_circle(fw * bx, fh * by, fw * br) {
             px.fill_path(&path, &paint(c), FillRule::Winding, Transform::identity(), None);
@@ -2220,11 +2221,11 @@ pub fn avg_color(img: &Pixmap) -> u32 {
         n += 1;
     }
     let n = n.max(1);
-    0xff000000 | ((r / n) as u32) << 16 | ((g / n) as u32) << 8 | (b / n) as u32
+    color::BLACK | ((r / n) as u32) << 16 | ((g / n) as u32) << 8 | (b / n) as u32
 }
 
 /// Scale an ARGB colour's brightness (keeps alpha).
 pub fn shade(c: u32, k: f32) -> u32 {
     let f = |v: u32| ((v as f32 * k).clamp(0.0, 255.0)) as u32;
-    (c & 0xff000000) | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255)
+    (c & color::BLACK) | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255)
 }

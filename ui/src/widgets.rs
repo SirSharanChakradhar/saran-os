@@ -1,4 +1,5 @@
 //! Shared SaranPod widgets: status bar, list card, headers, button hints, toast.
+use crate::design::color;
 use crate::gfx::{Align, F, Gfx, H, W};
 use crate::sys::Sys;
 use tiny_skia::Pixmap;
@@ -6,8 +7,8 @@ use tiny_skia::Pixmap;
 pub const ROWS: usize = 7;
 pub const EDGE: f32 = 32.0;
 pub const RADIUS: f32 = 40.0;
-pub const FG: u32 = 0xffffffff;
-pub const DIM: u32 = 0x99ffffff;
+pub const FG: u32 = color::WHITE;
+pub const DIM: u32 = color::TEXT2;
 
 #[derive(Clone)]
 pub enum Icon {
@@ -140,7 +141,7 @@ pub fn header(g: &mut Gfx, title: &str, crumb: &str, back: bool, accent: u32, co
         hx += 106.0;
     }
     let t = g.fit(F::Bold, 46.0, title, W as f32 - 48.0 - hx);
-    g.glass_text(F::Bold, 50.0, &t, hx, 126.0, 0xffffffff, Align::Left);
+    g.glass_text(F::Bold, 50.0, &t, hx, 126.0, color::WHITE, Align::Left);
     let c = g.fit(F::Semi, 24.0, crumb, 600.0);
     let w = g.text(if back { F::Semi } else { F::Med }, 24.0, &c, hx, 157.0, if back { accent } else { DIM }, Align::Left);
     if let Some(n) = count {
@@ -156,7 +157,7 @@ pub fn collection_panel(g: &mut Gfx, title: &str, back: &str, accent: u32, cover
     match cover {
         Some(img) => g.image(img, cx, cy, cs, cs, 18.0, 1.0),
         None => {
-            g.pill(cx, cy, cs, cs, 18.0, 0x26ffffff);
+            g.pill(cx, cy, cs, cs, 18.0, color::FILL2);
             g.glyph(placeholder, cx + cs / 2.0, cy + cs / 2.0, 90.0, DIM);
         }
     }
@@ -229,7 +230,7 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
         let r = &rows[i];
         let sel = i == st.sel;
         if sel {
-            g.pill(cx0 + 12.0, y + 4.0, cw - 24.0, row_h - 8.0, (row_h - 8.0) / 2.0, 0x2effffff);
+            g.pill(cx0 + 12.0, y + 4.0, cw - 24.0, row_h - 8.0, (row_h - 8.0) / 2.0, color::TEXT4);
         }
         let ix = cx0 + 50.0;
         let cz = (29.0f32).min(row_h / 2.0 - 6.0);
@@ -239,11 +240,11 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
             Icon::Dim(name) => g.glyph(name, ix, cyr, 28.0, DIM),
             Icon::Image(img, rad) => g.image(img, ix - cz, cyr - cz, cz * 2.0, cz * 2.0, rad.min(cz), 1.0),
             Icon::Placeholder(name, rad) => {
-                g.pill(ix - cz, cyr - cz, cz * 2.0, cz * 2.0, rad.min(cz), 0x26ffffff);
+                g.pill(ix - cz, cyr - cz, cz * 2.0, cz * 2.0, rad.min(cz), color::FILL2);
                 g.glyph(name, ix, cyr, 26.0, DIM);
             }
             Icon::Letter(s) => {
-                g.pill(ix - 24.0, cyr - 24.0, 48.0, 48.0, 14.0, 0x26ffffff);
+                g.pill(ix - 24.0, cyr - 24.0, 48.0, 48.0, 14.0, color::FILL2);
                 g.text(F::Bold, 24.0, s, ix, cyr + 9.0, FG, Align::Center);
             }
             Icon::Playing => g.glyph("now", ix, cyr, 26.0, accent),
@@ -310,7 +311,7 @@ pub fn backdrop(g: &mut Gfx, img: Option<&Pixmap>, accent: u32, shade: u32) {
     let img = img.filter(|_| !crate::gfx::noir());
     match img {
         Some(b) => g.backdrop_layer(b, shade),
-        None if crate::gfx::noir() => g.fill(0xff000000),
+        None if crate::gfx::noir() => g.fill(color::BLACK),
         None => {
             g.fill(0xff101014);
             for i in 0..12 {
@@ -359,8 +360,8 @@ pub fn no_wifi(g: &mut Gfx, msg: &str) {
     let (x, y) = ((W as f32 - w) / 2.0, 62.0);
     g.shadow(x, y, w, 40.0, 20.0, 0.35);
     g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
-    g.wifi(x + 30.0, y + 24.0, false, 0xffff453a);
-    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, 0xffffffff, Align::Left);
+    g.wifi(x + 30.0, y + 24.0, false, color::RED);
+    g.text(F::Semi, 20.0, msg, x + 52.0, y + 27.0, color::WHITE, Align::Left);
 }
 
 // ---------------------------------------------------------------- the side rail
@@ -488,9 +489,9 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
         for t in items {
             let yy = lerp(y, hy);
             let rr = item / 2.0 * (1.0 - e * 0.8);
-            let bg = if t.tint { 0xff0a84ff } else { 0x1affffff };
+            let bg = if t.tint { color::BLUE } else { 0x1affffff };
             g.circle(cx, yy, rr, fade(bg, vis));
-            let c = fade(0xffffffff, vis);
+            let c = fade(color::WHITE, vis);
             match t.glyph {
                 "play" => play_tri(g, cx + 2.0, yy, 28.0 * (1.0 - e * 0.8), c),
                 "back" => g.arrow(cx - 3.0, yy, 30.0 * (1.0 - e * 0.8), c, "left"),
@@ -500,7 +501,7 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
         }
     }
     g.glass(cx - hs / 2.0, hy - hs / 2.0, hs, hs, hs / 2.0);
-    g.glyph("house", cx, hy, lerp(40.0, 34.0), 0xffffffff);
+    g.glyph("house", cx, hy, lerp(40.0, 34.0), color::WHITE);
 }
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
@@ -528,7 +529,7 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
     if let Some((art, f)) = np {
         g.image(art, cx - 30.0, y - 30.0, 60.0, 60.0, 30.0, 1.0);
         g.ring(cx, y, 38.0, 5.0, 0x40ffffff);
-        g.arc(cx, y, 38.0, -1.5708, -1.5708 + 6.2832 * f.clamp(0.0, 1.0), 5.0, 0xffffffff);
+        g.arc(cx, y, 38.0, -1.5708, -1.5708 + 6.2832 * f.clamp(0.0, 1.0), 5.0, color::WHITE);
         y += step;
     }
     for (i, t) in items.iter().enumerate() {
@@ -538,13 +539,13 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
             for k in 0..6 {
                 g.circle(cx, y + 5.0 + k as f32, rr + 2.0 + k as f32, 0x12000000);
             }
-            g.circle(cx, y, rr, 0xffffffff);
+            g.circle(cx, y, rr, color::WHITE);
         } else if t.tint {
-            g.circle(cx, y, rr, 0xff0a84ff);
+            g.circle(cx, y, rr, color::BLUE);
         } else {
             g.circle(cx, y, rr, 0x1affffff);
         }
-        let c = if on { 0xff000000 } else { 0xffffffff };
+        let c = if on { color::BLACK } else { color::WHITE };
         match t.glyph {
             "play" => play_tri(g, cx + 2.0, y, 28.0, c),
             "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
@@ -561,7 +562,7 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
             let (kx, ky) = (cx + 27.0, y + 27.0);
             g.circle(kx, ky, 15.0, 0xf2141416);
             g.ring(kx, ky, 15.0, 1.5, 0x80ffffff);
-            g.text(F::Bold, 18.0, t.key, kx, ky + 6.5, 0xffffffff, Align::Center);
+            g.text(F::Bold, 18.0, t.key, kx, ky + 6.5, color::WHITE, Align::Center);
         }
         if on {
             let w = g.fonts.width(F::Semi, 28.0, t.name) + 44.0;
@@ -570,13 +571,13 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
                 g.pill(tx - k as f32, y - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
             }
             g.pill(tx, y - 26.0, w, 52.0, 26.0, 0xf2232326);
-            g.text(F::Semi, 28.0, t.name, tx + w / 2.0, y + 10.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 28.0, t.name, tx + w / 2.0, y + 10.0, color::WHITE, Align::Center);
         }
         y += step;
     }
     let fy = top + cap + 30.0;
     g.glass(cx - foot / 2.0, fy, foot, foot, foot / 2.0);
-    g.glyph("house", cx, fy + foot / 2.0, 40.0, 0xffffffff);
+    g.glyph("house", cx, fy + foot / 2.0, 40.0, color::WHITE);
 }
 
 /// An app's backdrop: the person's wallpaper, softened and dimmed so content reads on it.
@@ -636,8 +637,8 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
         for t in items {
             let xx = lerp(x, hx);
             let s = 1.0 - e * 0.8;
-            g.circle(xx, cy, item / 2.0 * s, fade(if t.tint { 0xff0a84ff } else { 0x1affffff }));
-            let c = fade(0xffffffff);
+            g.circle(xx, cy, item / 2.0 * s, fade(if t.tint { color::BLUE } else { 0x1affffff }));
+            let c = fade(color::WHITE);
             match t.glyph {
                 "play" => play_tri(g, xx + 2.0, cy, 24.0 * s, c),
                 "back" => g.arrow(xx - 3.0, cy, 26.0 * s, c, "left"),
@@ -654,13 +655,13 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
                 let (kx, ky) = (xx + 23.0, cy + 23.0);
                 g.circle(kx, ky, 13.0, 0xf2141416);
                 g.ring(kx, ky, 13.0, 1.5, 0x80ffffff);
-                g.text(F::Bold, 16.0, t.key, kx, ky + 5.5, 0xffffffff, Align::Center);
+                g.text(F::Bold, 16.0, t.key, kx, ky + 5.5, color::WHITE, Align::Center);
             }
             x += step;
         }
     }
     g.glass(hx - home / 2.0, cy - home / 2.0, home, home, home / 2.0);
-    g.glyph("house", hx, cy, 36.0, 0xffffffff);
+    g.glyph("house", hx, cy, 36.0, color::WHITE);
 }
 
 fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], horizontal: bool) {

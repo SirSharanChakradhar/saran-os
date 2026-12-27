@@ -2,6 +2,7 @@
 //! Weather. They open as pop-up sheets like the other small apps (apps.rs) and are listed
 //! in the App Library under "Saran". Weather asks Open-Meteo (free, no account) on a worker
 //! thread; nothing here blocks the screen.
+use saranpod_ui::design::color;
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
@@ -419,7 +420,7 @@ impl Stock {
         wd::status(g, sys, 48.0, W as f32 - 48.0);
         if key == "notes" {
             if let Some(kb) = &self.notes.kb {
-                kb.draw(g, 0xffffd60a);
+                kb.draw(g, color::YELLOW);
             }
         }
     }
@@ -616,17 +617,17 @@ fn app_bg(g: &mut Gfx) {
             Some(p) => {
                 g.backdrop_layer(p, 0xb3000000); // darkened once, then copied
             }
-            None => g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000),
+            None => g.rect(0.0, 0.0, W as f32, H as f32, color::BLACK),
         }
     });
 }
 
 fn title(g: &mut Gfx, x: f32, y: f32, glyph: &str, name: &str, sub: &str, c: u32) {
     g.circle(x + 40.0, y + 52.0, 24.0, c);
-    g.glyph(glyph, x + 40.0, y + 52.0, 26.0, 0xffffffff);
-    g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, 0xffffffff, Align::Left);
+    g.glyph(glyph, x + 40.0, y + 52.0, 26.0, color::WHITE);
+    g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, color::WHITE, Align::Left);
     let s = g.fit(F::Med, 19.0, sub, 380.0);
-    g.text(F::Med, 19.0, &s, x + 78.0, y + 78.0, 0x99ffffff, Align::Left);
+    g.text(F::Med, 19.0, &s, x + 78.0, y + 78.0, color::TEXT2, Align::Left);
 }
 
 fn stopwatch(t: Duration) -> String {
@@ -823,9 +824,9 @@ fn weather_icon(g: &mut Gfx, code: i32, cx: f32, cy: f32, s: f32) {
     let sun = |g: &mut Gfx, x: f32, y: f32, r: f32| {
         for k in 0..8 {
             let a = k as f32 * std::f32::consts::TAU / 8.0;
-            g.line(&[(x + a.cos() * r * 1.35, y + a.sin() * r * 1.35), (x + a.cos() * r * 1.75, y + a.sin() * r * 1.75)], r * 0.18, 0xffffd60a);
+            g.line(&[(x + a.cos() * r * 1.35, y + a.sin() * r * 1.35), (x + a.cos() * r * 1.75, y + a.sin() * r * 1.75)], r * 0.18, color::YELLOW);
         }
-        g.circle(x, y, r, 0xffffd60a);
+        g.circle(x, y, r, color::YELLOW);
     };
     let cloud = |g: &mut Gfx, x: f32, y: f32, k: f32, c: u32| {
         g.circle(x - k * 0.22, y, k * 0.22, c);
@@ -837,32 +838,32 @@ fn weather_icon(g: &mut Gfx, code: i32, cx: f32, cy: f32, s: f32) {
         0 | 1 => sun(g, cx, cy, s * 0.26),
         2 => {
             sun(g, cx - s * 0.14, cy - s * 0.12, s * 0.2);
-            cloud(g, cx + s * 0.06, cy + s * 0.08, s * 0.8, 0xffffffff);
+            cloud(g, cx + s * 0.06, cy + s * 0.08, s * 0.8, color::WHITE);
         }
         3 | 45 | 48 => {
             cloud(g, cx, cy - s * 0.04, s * 0.9, 0xffd1d1d6);
             if code != 3 {
                 for i in 0..2 {
                     let y = cy + s * 0.26 + i as f32 * s * 0.12;
-                    g.pill(cx - s * 0.36, y, s * 0.72, s * 0.06, s * 0.03, 0x99ffffff);
+                    g.pill(cx - s * 0.36, y, s * 0.72, s * 0.06, s * 0.03, color::TEXT2);
                 }
             }
         }
         _ => {
             let storm = code >= 95;
             let snow = (71..=77).contains(&code) || code == 85 || code == 86;
-            cloud(g, cx, cy - s * 0.14, s * 0.9, if storm { 0xff8e8e93 } else { 0xffd1d1d6 });
+            cloud(g, cx, cy - s * 0.14, s * 0.9, if storm { color::GRAY } else { 0xffd1d1d6 });
             for i in 0..3 {
                 let x = cx - s * 0.22 + i as f32 * s * 0.22;
                 let y = cy + s * 0.2;
                 if snow {
-                    g.circle(x, y + s * 0.06, s * 0.05, 0xffffffff);
+                    g.circle(x, y + s * 0.06, s * 0.05, color::WHITE);
                 } else {
                     g.line(&[(x + s * 0.04, y), (x - s * 0.04, y + s * 0.18)], s * 0.05, 0xff64d2ff);
                 }
             }
             if storm {
-                g.line(&[(cx + s * 0.04, cy + s * 0.08), (cx - s * 0.06, cy + s * 0.26), (cx + s * 0.06, cy + s * 0.26), (cx - s * 0.04, cy + s * 0.44)], s * 0.06, 0xffffd60a);
+                g.line(&[(cx + s * 0.04, cy + s * 0.08), (cx - s * 0.06, cy + s * 0.26), (cx + s * 0.06, cy + s * 0.26), (cx - s * 0.04, cy + s * 0.44)], s * 0.06, color::YELLOW);
             }
         }
     }
@@ -881,8 +882,8 @@ impl Stock {
         let pad = 22.0;
         let head = |g: &mut Gfx, glyph: &str, name: &str, c: u32| {
             g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, c);
-            g.glyph(glyph, x + pad + 16.0, y + pad + 16.0, 17.0, 0xffffffff);
-            g.text(F::Semi, 20.0, name, x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+            g.glyph(glyph, x + pad + 16.0, y + pad + 16.0, 17.0, color::WHITE);
+            g.text(F::Semi, 20.0, name, x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
         };
         match key {
             "weather" => {
@@ -890,18 +891,18 @@ impl Stock {
                 match wt.now {
                     Some((t, _, code, _, _)) => {
                         let place = g.fit(F::Semi, 20.0, &wt.place, w * 0.5);
-                        g.text(F::Semi, 20.0, &place, x + pad, y + pad + 20.0, 0xffffffff, Align::Left);
-                        g.text(F::Bold, (h * 0.34).min(64.0), &format!("{}°", t.round() as i32), x + pad, y + h * 0.62, 0xffffffff, Align::Left);
+                        g.text(F::Semi, 20.0, &place, x + pad, y + pad + 20.0, color::WHITE, Align::Left);
+                        g.text(F::Bold, (h * 0.34).min(64.0), &format!("{}°", t.round() as i32), x + pad, y + h * 0.62, color::WHITE, Align::Left);
                         let today = wt.days.first().map(|d| format!("H {}°  L {}°", d.2.round() as i32, d.3.round() as i32)).unwrap_or_default();
                         g.text(F::Med, 18.0, describe(code), x + pad, y + h - 44.0, 0xccffffff, Align::Left);
-                        g.text(F::Med, 18.0, &today, x + pad, y + h - 20.0, 0x99ffffff, Align::Left);
+                        g.text(F::Med, 18.0, &today, x + pad, y + h - 20.0, color::TEXT2, Align::Left);
                         let s = (h * 0.5).min(w * 0.3);
                         weather_icon(g, code, x + w - pad - s * 0.55, y + h * 0.42, s);
                     }
                     None => {
-                        head(g, "sun", "Weather", 0xff0a84ff);
+                        head(g, "sun", "Weather", color::BLUE);
                         let msg = if wt.loading { "Updating…" } else if wt.error.is_some() { "No connection" } else { "Open to look" };
-                        g.text(F::Med, 19.0, msg, x + pad, y + h - 24.0, 0x99ffffff, Align::Left);
+                        g.text(F::Med, 19.0, msg, x + pad, y + h - 24.0, color::TEXT2, Align::Left);
                     }
                 }
             }
@@ -919,10 +920,10 @@ impl Stock {
                 } else {
                     ("Timer", format!("{:02}:00", c.t_set / 60))
                 };
-                head(g, "recent", label, 0xffff9f0a);
-                g.text(F::Bold, (h * 0.26).min(w * 0.24), &value, x + w / 2.0, y + h * 0.68, 0xffffffff, Align::Center);
+                head(g, "recent", label, color::ORANGE);
+                g.text(F::Bold, (h * 0.26).min(w * 0.24), &value, x + w / 2.0, y + h * 0.68, color::WHITE, Align::Center);
                 let sub = if c.t_end.is_some() || c.sw_start.is_some() { "Running" } else { "Ready" };
-                g.text(F::Med, 18.0, sub, x + w / 2.0, y + h - 20.0, 0x99ffffff, Align::Center);
+                g.text(F::Med, 18.0, sub, x + w / 2.0, y + h - 20.0, color::TEXT2, Align::Center);
             }
             "notes" => {
                 head(g, "memo", "Notes", 0xffffb300);
@@ -931,11 +932,11 @@ impl Stock {
                     let (t, _, _) = note_parts(&m.content);
                     let ry = y + pad + 66.0 + i as f32 * 52.0;
                     let tf = g.fit(F::Semi, 20.0, &t, w - 2.0 * pad);
-                    g.text(F::Semi, 20.0, &tf, x + pad, ry, 0xffffffff, Align::Left);
-                    g.text(F::Med, 16.0, &note_date(m.created), x + pad, ry + 22.0, 0x99ffffff, Align::Left);
+                    g.text(F::Semi, 20.0, &tf, x + pad, ry, color::WHITE, Align::Left);
+                    g.text(F::Med, 16.0, &note_date(m.created), x + pad, ry + 22.0, color::TEXT2, Align::Left);
                 }
                 if self.notes.list.is_empty() {
-                    g.text(F::Med, 18.0, "Open to read", x + pad, y + h - 24.0, 0x99ffffff, Align::Left);
+                    g.text(F::Med, 18.0, "Open to read", x + pad, y + h - 24.0, color::TEXT2, Align::Left);
                 }
             }
             "panchang" => {
@@ -959,7 +960,7 @@ impl Stock {
                     ts -= 2.0;
                 }
                 let tt = g.fit(F::Bold, ts, &d.tithi.0, tw);
-                g.text(F::Bold, ts, &tt, x + pad, y + pad + 54.0, 0xffffffff, Align::Left);
+                g.text(F::Bold, ts, &tt, x + pad, y + pad + 54.0, color::WHITE, Align::Left);
                 let nw = if pad + 82.0 > pad + s * 1.15 { w - 2.0 * pad } else { tw };
                 let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), nw);
                 g.text(F::Med, 18.0, &nf, x + pad, y + pad + 82.0, 0xccffffff, Align::Left);
@@ -980,21 +981,21 @@ impl Stock {
                 }
             }
             "torch" => {
-                head(g, "sun", "Flashlight", 0xff3a3a3c);
-                g.circle(x + w / 2.0, y + h * 0.6, h * 0.18, 0x33ffffff);
-                g.glyph("power", x + w / 2.0, y + h * 0.6, h * 0.16, 0xffffffff);
+                head(g, "sun", "Flashlight", color::PRESSED);
+                g.circle(x + w / 2.0, y + h * 0.6, h * 0.18, color::FILL);
+                g.glyph("power", x + w / 2.0, y + h * 0.6, h * 0.16, color::WHITE);
             }
             "calc" => {
-                head(g, "plus", "Calculator", 0xff8e8e93);
+                head(g, "plus", "Calculator", color::GRAY);
                 match &self.calc.last {
                     Some((e, r)) => {
                         let ef = g.fit(F::Med, 18.0, &format!("{e} ="), w - 2.0 * pad);
-                        g.text(F::Med, 18.0, &ef, x + w - pad, y + h - 66.0, 0x99ffffff, Align::Right);
+                        g.text(F::Med, 18.0, &ef, x + w - pad, y + h - 66.0, color::TEXT2, Align::Right);
                         let mut size = (h * 0.24).min(48.0);
                         while size > 20.0 && g.fonts.width(F::Bold, size, r) > w - 2.0 * pad {
                             size -= 2.0;
                         }
-                        g.text(F::Bold, size, r, x + w - pad, y + h - 22.0, 0xffffffff, Align::Right);
+                        g.text(F::Bold, size, r, x + w - pad, y + h - 22.0, color::WHITE, Align::Right);
                     }
                     None => {
                         g.text(F::Bold, (h * 0.28).min(52.0), "0", x + w - pad, y + h - 22.0, 0x66ffffff, Align::Right);
@@ -1035,29 +1036,29 @@ fn hm(h: i32, m: i32) -> (String, &'static str) {
     }
 }
 
-const ORANGE: u32 = 0xffff9f0a;
-const GREY_TXT: u32 = 0xff8e8e93;
-const HAIR: u32 = 0x33ffffff;
+const ORANGE: u32 = color::ORANGE;
+const GREY_TXT: u32 = color::GRAY;
+const HAIR: u32 = color::FILL;
 
 /// A round iPhone-style button with its label; a white ring when the d-pad is on it.
 fn round_button(g: &mut Gfx, cx: f32, cy: f32, r: f32, fill: u32, label: &str, ink: u32, size: f32, focus: bool) {
     g.circle(cx, cy, r, fill);
     // the thin inner ring iOS draws on the Clock buttons
-    g.ring(cx, cy, r - 4.0, 2.0, 0xff000000);
+    g.ring(cx, cy, r - 4.0, 2.0, color::BLACK);
     if focus {
-        g.ring(cx, cy, r + 5.0, 3.0, 0xffffffff);
+        g.ring(cx, cy, r + 5.0, 3.0, color::WHITE);
     }
     g.text(F::Med, size, label, cx, cy + size * 0.36, ink, Align::Center);
 }
 
 /// A small analog face (the World Clock rows).
 fn mini_clock(g: &mut Gfx, cx: f32, cy: f32, r: f32, h: i32, m: i32, day: bool) {
-    let (face, hand) = if day { (0xffffffff, 0xff000000) } else { (0xff1c1c1e, 0xffffffff) };
+    let (face, hand) = if day { (color::WHITE, color::BLACK) } else { (color::BG, color::WHITE) };
     g.circle(cx, cy, r, face);
     for k in 0..12 {
         let a = k as f32 / 12.0 * std::f32::consts::TAU;
         let (c, s) = (a.cos(), a.sin());
-        g.line(&[(cx + c * r * 0.78, cy + s * r * 0.78), (cx + c * r * 0.9, cy + s * r * 0.9)], 1.6, if day { 0x99000000 } else { 0x99ffffff });
+        g.line(&[(cx + c * r * 0.78, cy + s * r * 0.78), (cx + c * r * 0.9, cy + s * r * 0.9)], 1.6, if day { 0x99000000 } else { color::TEXT2 });
     }
     let am = (m as f32 / 60.0) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
     let ah = ((h % 12) as f32 + m as f32 / 60.0) / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
@@ -1091,13 +1092,13 @@ impl Stock {
             let pulse = c.ringing.map(|t| (t.elapsed().as_secs_f32() * 3.0).sin() * 0.5 + 0.5).unwrap_or(1.0);
             g.circle(w / 2.0, h * 0.4, 120.0 + pulse * 18.0, 0x33ff9f0a);
             g.circle(w / 2.0, h * 0.4, 110.0, ORANGE);
-            g.glyph("bolt", w / 2.0, h * 0.4, 90.0, 0xffffffff);
-            g.text(F::Bold, 54.0, "Timer", w / 2.0, h * 0.4 + 190.0, 0xffffffff, Align::Center);
+            g.glyph("bolt", w / 2.0, h * 0.4, 90.0, color::WHITE);
+            g.text(F::Bold, 54.0, "Timer", w / 2.0, h * 0.4 + 190.0, color::WHITE, Align::Center);
             g.text(F::Med, 24.0, "Press A to stop", w / 2.0, h * 0.4 + 230.0, GREY_TXT, Align::Center);
             return;
         }
         if let Some(p) = c.picking {
-            g.text(F::Bold, 44.0, "Choose a City", 48.0, 130.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 44.0, "Choose a City", 48.0, 130.0, color::WHITE, Align::Left);
             let zones = crate::settings::zones();
             let (cols, rows) = (3usize, 8usize);
             let first = (p / (cols * rows)) * cols * rows;
@@ -1106,14 +1107,14 @@ impl Stock {
                 let i = k - first;
                 let (cx, cy) = (48.0 + (i / rows) as f32 * cw, 160.0 + (i % rows) as f32 * 54.0);
                 if k == p {
-                    g.pill(cx - 8.0, cy, cw - 16.0, 48.0, 12.0, 0xff2c2c2e);
+                    g.pill(cx - 8.0, cy, cw - 16.0, 48.0, 12.0, color::RAISED);
                 }
                 let l = g.fit(F::Med, 23.0, z.1, cw - 40.0);
-                g.text(F::Med, 23.0, &l, cx + 10.0, cy + 32.0, if k == p { ORANGE } else { 0xffffffff }, Align::Left);
+                g.text(F::Med, 23.0, &l, cx + 10.0, cy + 32.0, if k == p { ORANGE } else { color::WHITE }, Align::Left);
             }
             return;
         }
-        g.text(F::Bold, 44.0, TITLES[c.tab], 48.0, 130.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 44.0, TITLES[c.tab], 48.0, 130.0, color::WHITE, Align::Left);
         match c.tab {
             0 => {
                 let local = crate::settings::zone_now();
@@ -1130,7 +1131,7 @@ impl Stock {
                     let (hh, mm, _, _) = crate::time_at(Some(off));
                     let name = crate::settings::ALL_ZONES.iter().find(|q| q.0 == z).map(|q| q.1.to_string()).unwrap_or_else(|| z.rsplit('/').next().unwrap_or(z).replace('_', " "));
                     if i == c.sel {
-                        g.pill(24.0, ry + 4.0, w - 48.0, rh - 8.0, 22.0, 0xff1c1c1e);
+                        g.pill(24.0, ry + 4.0, w - 48.0, rh - 8.0, 22.0, color::BG);
                     }
                     let diff = off - here;
                     let sub = if i == 0 {
@@ -1145,12 +1146,12 @@ impl Stock {
                     let daytime = (6..18).contains(&hh);
                     mini_clock(g, 84.0, ry + rh / 2.0, 30.0, hh, mm, daytime);
                     g.text(F::Med, 18.0, &sub, 134.0, ry + 40.0, GREY_TXT, Align::Left);
-                    g.text(F::Semi, 32.0, &name, 134.0, ry + 76.0, 0xffffffff, Align::Left);
+                    g.text(F::Semi, 32.0, &name, 134.0, ry + 76.0, color::WHITE, Align::Left);
                     let (t, ap) = hm(hh, mm);
                     let apw = if ap.is_empty() { 0.0 } else { g.fonts.width(F::Med, 26.0, ap) + 8.0 };
-                    g.text(F::Med, 64.0, &t, w - 56.0 - apw, ry + 74.0, 0xffffffff, Align::Right);
+                    g.text(F::Med, 64.0, &t, w - 56.0 - apw, ry + 74.0, color::WHITE, Align::Right);
                     if !ap.is_empty() {
-                        g.text(F::Med, 26.0, ap, w - 56.0, ry + 74.0, 0xffffffff, Align::Right);
+                        g.text(F::Med, 26.0, ap, w - 56.0, ry + 74.0, color::WHITE, Align::Right);
                     }
                     if i + 1 < rows.len() && i != c.sel && i + 1 != c.sel {
                         g.rect(134.0, ry + rh - 1.0, w - 182.0, 1.0, HAIR);
@@ -1159,12 +1160,12 @@ impl Stock {
             }
             1 => {
                 let t = c.sw_kept + c.sw_start.map(|s| s.elapsed()).unwrap_or_default();
-                g.text(F::Med, 150.0, &stopwatch(t), w / 2.0, 300.0, 0xffffffff, Align::Center);
+                g.text(F::Med, 150.0, &stopwatch(t), w / 2.0, 300.0, color::WHITE, Align::Center);
                 let running = c.sw_start.is_some();
                 let by = 380.0;
-                let (ll, lf, li) = if running || t.is_zero() { ("Lap", 0xff333333, if t.is_zero() { 0xff8e8e93 } else { 0xffffffff }) } else { ("Reset", 0xff333333, 0xffffffff) };
+                let (ll, lf, li) = if running || t.is_zero() { ("Lap", 0xff333333, if t.is_zero() { color::GRAY } else { color::WHITE }) } else { ("Reset", 0xff333333, color::WHITE) };
                 round_button(g, 140.0, by, 52.0, lf, ll, li, 22.0, false);
-                let (rl, rf, ri) = if running { ("Stop", 0xff3a0f0d, 0xffff453a) } else { ("Start", 0xff0b2a12, 0xff30d158) };
+                let (rl, rf, ri) = if running { ("Stop", 0xff3a0f0d, color::RED) } else { ("Start", 0xff0b2a12, color::GREEN) };
                 round_button(g, w - 140.0, by, 52.0, rf, rl, ri, 22.0, false);
                 // laps: each lap's own time; fastest green, slowest red (like iOS)
                 let mut splits: Vec<Duration> = vec![];
@@ -1177,10 +1178,10 @@ impl Stock {
                 let (fast, slow) = if splits.len() >= 2 { (splits.iter().min().copied(), splits.iter().max().copied()) } else { (None, None) };
                 let mut rows: Vec<(String, Duration, u32)> = vec![];
                 if running || !c.laps.is_empty() {
-                    rows.push((format!("Lap {}", splits.len() + 1), cur, 0xffffffff));
+                    rows.push((format!("Lap {}", splits.len() + 1), cur, color::WHITE));
                 }
                 for (n, sp) in splits.iter().enumerate().rev() {
-                    let col = if Some(*sp) == fast { 0xff30d158 } else if Some(*sp) == slow { 0xffff453a } else { 0xffffffff };
+                    let col = if Some(*sp) == fast { color::GREEN } else if Some(*sp) == slow { color::RED } else { color::WHITE };
                     rows.push((format!("Lap {}", n + 1), *sp, col));
                 }
                 for (i, (name, d, col)) in rows.iter().take(3).enumerate() {
@@ -1198,7 +1199,7 @@ impl Stock {
                 };
                 let set = c.t_end.is_none() && c.t_left.is_none();
                 let (cx, cy, r) = (w / 2.0, 340.0, 170.0);
-                g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 12.0, 0xff2c2c2e);
+                g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 12.0, color::RAISED);
                 if !set {
                     let f = (left.as_secs_f32() / c.t_set.max(1) as f32).clamp(0.0, 1.0);
                     let a0 = -std::f32::consts::FRAC_PI_2;
@@ -1206,7 +1207,7 @@ impl Stock {
                 }
                 let s = left.as_secs() + if left.subsec_millis() > 0 && c.t_end.is_some() { 1 } else { 0 };
                 let txt = if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{:02}:{:02}", s / 60, s % 60) };
-                g.text(F::Med, 96.0, &txt, cx, cy + 32.0, 0xffffffff, Align::Center);
+                g.text(F::Med, 96.0, &txt, cx, cy + 32.0, color::WHITE, Align::Center);
                 if set {
                     g.glyph("up", cx, cy - 92.0, 30.0, GREY_TXT);
                     g.glyph("down", cx, cy + 96.0, 30.0, GREY_TXT);
@@ -1220,8 +1221,8 @@ impl Stock {
                     g.text(F::Med, 24.0, &format!("Ends {t} {ap}").trim().to_string(), cx, cy + 80.0, GREY_TXT, Align::Center);
                 }
                 let by = cy;
-                round_button(g, 120.0, by, 52.0, 0xff333333, "Cancel", if set { 0xff8e8e93 } else { 0xffffffff }, 20.0, false);
-                let (rl, rf, ri) = if c.t_end.is_some() { ("Pause", 0xff3a2600, ORANGE) } else if c.t_left.is_some() { ("Resume", 0xff0b2a12, 0xff30d158) } else { ("Start", 0xff0b2a12, 0xff30d158) };
+                round_button(g, 120.0, by, 52.0, 0xff333333, "Cancel", if set { color::GRAY } else { color::WHITE }, 20.0, false);
+                let (rl, rf, ri) = if c.t_end.is_some() { ("Pause", 0xff3a2600, ORANGE) } else if c.t_left.is_some() { ("Resume", 0xff0b2a12, color::GREEN) } else { ("Start", 0xff0b2a12, color::GREEN) };
                 round_button(g, w - 120.0, by, 52.0, rf, rl, ri, 20.0, false);
             }
         }
@@ -1245,11 +1246,11 @@ impl Stock {
             let func = i < 3;
             let focus = i == c.key;
             let (fill, ink) = if op {
-                if focus { (0xffffffff, ORANGE) } else { (ORANGE, 0xffffffff) }
+                if focus { (color::WHITE, ORANGE) } else { (ORANGE, color::WHITE) }
             } else if func {
-                (if focus { 0xffd4d4d2 } else { 0xffa5a5a5 }, 0xff000000)
+                (if focus { 0xffd4d4d2 } else { 0xffa5a5a5 }, color::BLACK)
             } else {
-                (if focus { 0xff737373 } else { 0xff333333 }, 0xffffffff)
+                (if focus { 0xff737373 } else { 0xff333333 }, color::WHITE)
             };
             g.circle(cx, cy, r, fill);
             if focus {
@@ -1272,7 +1273,7 @@ impl Stock {
             let e = g.fit(F::Med, 30.0, &format!("{} =", c.expr), dw);
             g.text(F::Med, 30.0, &e, dx1, 196.0, GREY_TXT, Align::Right);
         }
-        g.text(F::Med, size, &shown, dx1, 300.0, 0xffffffff, Align::Right);
+        g.text(F::Med, size, &shown, dx1, 300.0, color::WHITE, Align::Right);
         if !c.hist.is_empty() {
             g.text(F::Semi, 16.0, "HISTORY", 48.0, 382.0, GREY_TXT, Align::Left);
             g.rect(48.0, 394.0, dw, 1.0, HAIR);
@@ -1281,7 +1282,7 @@ impl Stock {
                 let ef = g.fit(F::Med, 20.0, e, dw * 0.55);
                 g.text(F::Med, 20.0, &ef, 48.0, y, GREY_TXT, Align::Left);
                 let rf = g.fit(F::Semi, 26.0, r, dw * 0.45);
-                g.text(F::Semi, 26.0, &rf, dx1, y, 0xffffffff, Align::Right);
+                g.text(F::Semi, 26.0, &rf, dx1, y, color::WHITE, Align::Right);
             }
         }
     }
@@ -1307,16 +1308,16 @@ impl Stock {
         g.vgradient(0.0, 0.0, W as f32, h, top, bottom);
         let Some((t, feels, code, hum, wind)) = wt.now else {
             let msg = if wt.loading { "Updating…" } else if let Some(e) = &wt.error { e.as_str() } else { "Press A to look" };
-            g.text(F::Semi, 30.0, msg, w / 2.0, h / 2.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 30.0, msg, w / 2.0, h / 2.0, color::WHITE, Align::Center);
             return;
         };
         // the big hero on the left
         let lx = 230.0;
-        g.text(F::Semi, 40.0, &wt.place, lx, 160.0, 0xffffffff, Align::Center);
-        g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, 0xffffffff, Align::Center);
+        g.text(F::Semi, 40.0, &wt.place, lx, 160.0, color::WHITE, Align::Center);
+        g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, color::WHITE, Align::Center);
         g.text(F::Semi, 26.0, describe(code), lx, 336.0, 0xe6ffffff, Align::Center);
         if let Some(d) = wt.days.first() {
-            g.text(F::Semi, 24.0, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 24.0, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, color::WHITE, Align::Center);
         }
         // detail tiles under it (2 × 2)
         let tiles = [
@@ -1329,9 +1330,9 @@ impl Stock {
         for (i, (k, v)) in tiles.iter().enumerate() {
             let (x, y) = (tx0 + (i % 2) as f32 * (tw + 14.0), ty0 + (i / 2) as f32 * (th + 14.0));
             g.pill(x, y, tw, th, 22.0, 0x2bffffff);
-            g.text(F::Semi, 15.0, k, x + 18.0, y + 32.0, 0x99ffffff, Align::Left);
+            g.text(F::Semi, 15.0, k, x + 18.0, y + 32.0, color::TEXT2, Align::Left);
             let vf = g.fit(F::Semi, 32.0, v, tw - 36.0);
-            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 84.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 84.0, color::WHITE, Align::Left);
         }
         // right column: hourly card, then the week
         let (cx0, cw) = (462.0, w - 462.0 - 40.0);
@@ -1339,19 +1340,19 @@ impl Stock {
         let line = if wt.uv >= 6.0 { format!("UV index high today ({:.0}). Rain chance {}%.", wt.uv, wt.days.first().map(|d| d.4).unwrap_or(0)) } else { format!("{} now. Rain chance today {}%.", describe(code), wt.days.first().map(|d| d.4).unwrap_or(0)) };
         let lf = g.fit(F::Med, 17.0, &line, cw - 40.0);
         g.text(F::Med, 17.0, &lf, cx0 + 20.0, 106.0, 0xe6ffffff, Align::Left);
-        g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, 0x33ffffff);
+        g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, color::FILL);
         let n = wt.hours.len().min(7);
         for (i, (lab, hc, ht, _)) in wt.hours.iter().take(n).enumerate() {
             let x = cx0 + 20.0 + (cw - 40.0) / n as f32 * (i as f32 + 0.5);
-            g.text(F::Semi, 17.0, lab, x, 150.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 17.0, lab, x, 150.0, color::WHITE, Align::Center);
             weather_icon(g, *hc, x, 182.0, 40.0);
-            g.text(F::Semi, 21.0, &format!("{}°", ht.round() as i32), x, 230.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 21.0, &format!("{}°", ht.round() as i32), x, 230.0, color::WHITE, Align::Center);
         }
         // the week with temperature bars spanning the week's lowest to highest
         let (wy, wh) = (260.0, h - 70.0 - 260.0);
         g.pill(cx0, wy, cw, wh, 24.0, 0x2bffffff);
-        g.text(F::Semi, 15.0, "7-DAY FORECAST", cx0 + 20.0, wy + 30.0, 0x99ffffff, Align::Left);
-        g.rect(cx0 + 20.0, wy + 42.0, cw - 40.0, 1.0, 0x33ffffff);
+        g.text(F::Semi, 15.0, "7-DAY FORECAST", cx0 + 20.0, wy + 30.0, color::TEXT2, Align::Left);
+        g.rect(cx0 + 20.0, wy + 42.0, cw - 40.0, 1.0, color::FILL);
         let lo = wt.days.iter().map(|d| d.3).fold(f32::MAX, f32::min);
         let hi = wt.days.iter().map(|d| d.2).fold(f32::MIN, f32::max);
         let span = (hi - lo).max(1.0);
@@ -1360,20 +1361,20 @@ impl Stock {
         let (bx, bw) = (cx0 + 270.0, cw - 270.0 - 90.0);
         for (i, (day, dc, dhi, dlo, rain)) in wt.days.iter().take(rows).enumerate() {
             let y = wy + 50.0 + i as f32 * rh + rh / 2.0;
-            g.text(F::Semi, 22.0, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 22.0, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, color::WHITE, Align::Left);
             weather_icon(g, *dc, cx0 + 128.0, y, 34.0);
             if *rain >= 20 {
                 g.text(F::Semi, 17.0, &format!("{rain}%"), cx0 + 156.0, y + 7.0, 0xff9fe0ff, Align::Left);
             }
-            g.text(F::Semi, 21.0, &format!("{}°", dlo.round() as i32), bx - 14.0, y + 8.0, 0x99ffffff, Align::Right);
+            g.text(F::Semi, 21.0, &format!("{}°", dlo.round() as i32), bx - 14.0, y + 8.0, color::TEXT2, Align::Right);
             g.pill(bx, y - 3.0, bw, 6.0, 3.0, 0x33000000);
             let (a, b) = ((dlo - lo) / span, (dhi - lo) / span);
-            g.hgradient(bx + bw * a, y - 3.0, (bw * (b - a)).max(6.0), 6.0, 0xff5ac8fa, 0xffff9f0a);
+            g.hgradient(bx + bw * a, y - 3.0, (bw * (b - a)).max(6.0), 6.0, 0xff5ac8fa, color::ORANGE);
             if i == 0 {
                 let tx = bx + bw * ((t - lo) / span).clamp(0.0, 1.0);
-                g.circle(tx, y, 6.0, 0xffffffff);
+                g.circle(tx, y, 6.0, color::WHITE);
             }
-            g.text(F::Semi, 21.0, &format!("{}°", dhi.round() as i32), bx + bw + 14.0, y + 8.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 21.0, &format!("{}°", dhi.round() as i32), bx + bw + 14.0, y + 8.0, color::WHITE, Align::Left);
         }
         if wt.loading {
             g.text(F::Med, 16.0, "Updating…", w / 2.0, h - 54.0, 0xccffffff, Align::Center);
@@ -1401,7 +1402,7 @@ pub struct Notes {
 }
 
 /// Flashlight colours: (name, screen colour, light colour).
-const TORCH: [(&str, u32, &str); 3] = [("White", 0xffffffff, "FFFFFF"), ("Warm", 0xffffd29a, "FF9A40"), ("Night red", 0xffff2a14, "FF0000")];
+const TORCH: [(&str, u32, &str); 3] = [("White", color::WHITE, "FFFFFF"), ("Warm", 0xffffd29a, "FF9A40"), ("Night red", 0xffff2a14, "FF0000")];
 
 #[derive(Default)]
 pub struct Torch {
@@ -1527,7 +1528,7 @@ fn in_time(secs: i64) -> String {
     if m >= 60 { format!("in {} h {} min", m / 60, m % 60) } else { format!("in {m} min") }
 }
 
-const YELLOW: u32 = 0xffffd60a;
+const YELLOW: u32 = color::YELLOW;
 
 impl Stock {
     // ---------------------------------------------------------------- Notes
@@ -1650,7 +1651,7 @@ impl Stock {
             if scroll == 0 {
                 let tl = wd::wrap(g, F::Bold, 40.0, &title, w - 120.0, 3);
                 for l in tl {
-                    g.text(F::Bold, 40.0, &l, 60.0, y, 0xffffffff, Align::Left);
+                    g.text(F::Bold, 40.0, &l, 60.0, y, color::WHITE, Align::Left);
                     y += 50.0;
                 }
                 let mut x = 60.0;
@@ -1673,7 +1674,7 @@ impl Stock {
             }
             return;
         }
-        g.text(F::Bold, 52.0, "Notes", 48.0, 140.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 52.0, "Notes", 48.0, 140.0, color::WHITE, Align::Left);
         let sub = if n.loading && n.list.is_empty() {
             "Loading…".to_string()
         } else if let Some(e) = &n.error {
@@ -1692,17 +1693,17 @@ impl Stock {
         let first = n.sel.saturating_sub(fit.saturating_sub(1));
         let shown = n.list.len().saturating_sub(first).min(fit);
         if shown > 0 {
-            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, color::BG);
         }
         for (i, m) in n.list.iter().enumerate().skip(first).take(fit) {
             let y = y0 + (i - first) as f32 * rh;
             if i == n.sel {
-                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+                g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, color::PRESSED);
             }
             let (title, rest, tags) = note_parts(&m.content);
             let pin = if m.pinned { "• " } else { "" };
             let tf = g.fit(F::Semi, 25.0, &format!("{pin}{title}"), cw - 60.0);
-            g.text(F::Semi, 25.0, &tf, x0 + 26.0, y + 38.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 25.0, &tf, x0 + 26.0, y + 38.0, color::WHITE, Align::Left);
             let date = note_date(m.created);
             let dw = g.text(F::Semi, 19.0, &date, x0 + 26.0, y + 68.0, 0xccffffff, Align::Left);
             let mut tx = x0 + 26.0 + dw + 14.0;
@@ -1748,16 +1749,16 @@ impl Stock {
         // left: the moon, the tithi, the year and month
         let (lx, mx, my, r) = (48.0, 230.0, 236.0, 92.0);
         moon_phase(g, mx, my, r, d.lit, d.waxing ^ south);
-        g.text(F::Semi, 17.0, &format!("{} · {}", d.vara.to_uppercase(), place.to_uppercase()).trim_end_matches(" · ").to_string(), mx, 116.0, 0x99ffffff, Align::Center);
-        g.text(F::Bold, 44.0, &d.tithi.0, mx, my + r + 66.0, 0xffffffff, Align::Center);
+        g.text(F::Semi, 17.0, &format!("{} · {}", d.vara.to_uppercase(), place.to_uppercase()).trim_end_matches(" · ").to_string(), mx, 116.0, color::TEXT2, Align::Center);
+        g.text(F::Bold, 44.0, &d.tithi.0, mx, my + r + 66.0, color::WHITE, Align::Center);
         g.text(F::Semi, 21.0, &d.paksha, mx, my + r + 100.0, SAFFRON, Align::Center);
         g.text(F::Med, 19.0, &until(d.tithi.1), mx, my + r + 128.0, 0xb3ffffff, Align::Center);
         g.pill(lx, my + r + 152.0, 364.0, 106.0, 22.0, 0x1fffffff);
-        g.text(F::Semi, 15.0, "SAMVATSARA", lx + 20.0, my + r + 182.0, 0x99ffffff, Align::Left);
-        g.text(F::Semi, 24.0, &d.samvatsara, lx + 20.0, my + r + 220.0, 0xffffffff, Align::Left);
-        g.text(F::Semi, 15.0, "MASA", lx + 176.0, my + r + 182.0, 0x99ffffff, Align::Left);
+        g.text(F::Semi, 15.0, "SAMVATSARA", lx + 20.0, my + r + 182.0, color::TEXT2, Align::Left);
+        g.text(F::Semi, 24.0, &d.samvatsara, lx + 20.0, my + r + 220.0, color::WHITE, Align::Left);
+        g.text(F::Semi, 15.0, "MASA", lx + 176.0, my + r + 182.0, color::TEXT2, Align::Left);
         let mf = g.fit(F::Semi, 24.0, &d.masa, 180.0);
-        g.text(F::Semi, 24.0, &mf, lx + 176.0, my + r + 220.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 24.0, &mf, lx + 176.0, my + r + 220.0, color::WHITE, Align::Left);
         // right: the other limbs
         let (cx0, cw) = (440.0, w - 440.0 - 40.0);
         g.pill(cx0, 76.0, cw, 196.0, 24.0, 0x1fffffff);
@@ -1765,10 +1766,10 @@ impl Stock {
         let colw = cw / 3.0;
         for (i, (k, (name, end))) in cells.iter().enumerate() {
             let x = cx0 + 22.0 + colw * i as f32;
-            g.text(F::Semi, 15.0, k, x, 110.0, 0x99ffffff, Align::Left);
+            g.text(F::Semi, 15.0, k, x, 110.0, color::TEXT2, Align::Left);
             let lines = wd::wrap(g, F::Semi, 24.0, name, colw - 24.0, 2);
             for (j, l) in lines.iter().enumerate() {
-                g.text(F::Semi, 24.0, l, x, 148.0 + j as f32 * 30.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 24.0, l, x, 148.0 + j as f32 * 30.0, color::WHITE, Align::Left);
             }
             let u = until(*end).replace("until ", "till ").replace(" tomorrow", " ›");
             let uf = g.fit(F::Med, 17.0, &u, colw - 26.0);
@@ -1781,7 +1782,7 @@ impl Stock {
             Some((rise, set)) => {
                 let (ax0, ax1, base) = (cx0 + 150.0, cx0 + cw - 150.0, sy + 104.0);
                 let (acx, ar) = ((ax0 + ax1) / 2.0, (ax1 - ax0) / 2.0);
-                g.rect(cx0 + 24.0, base, cw - 48.0, 1.0, 0x33ffffff);
+                g.rect(cx0 + 24.0, base, cw - 48.0, 1.0, color::FILL);
                 let mut pts = vec![];
                 for k in 0..=40 {
                     let a = std::f32::consts::PI * k as f32 / 40.0;
@@ -1793,12 +1794,12 @@ impl Stock {
                 let (sx, syy) = (acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4);
                 if now > rise && now < set {
                     g.circle(sx, syy, 16.0, 0x44ffd60a);
-                    g.circle(sx, syy, 10.0, 0xffffd60a);
+                    g.circle(sx, syy, 10.0, color::YELLOW);
                 }
-                g.text(F::Semi, 15.0, "SUNRISE", cx0 + 24.0, sy + 34.0, 0x99ffffff, Align::Left);
-                g.text(F::Semi, 26.0, &at(rise), cx0 + 24.0, sy + 72.0, 0xffffffff, Align::Left);
-                g.text(F::Semi, 15.0, "SUNSET", cx0 + cw - 24.0, sy + 34.0, 0x99ffffff, Align::Right);
-                g.text(F::Semi, 26.0, &at(set), cx0 + cw - 24.0, sy + 72.0, 0xffffffff, Align::Right);
+                g.text(F::Semi, 15.0, "SUNRISE", cx0 + 24.0, sy + 34.0, color::TEXT2, Align::Left);
+                g.text(F::Semi, 26.0, &at(rise), cx0 + 24.0, sy + 72.0, color::WHITE, Align::Left);
+                g.text(F::Semi, 15.0, "SUNSET", cx0 + cw - 24.0, sy + 34.0, color::TEXT2, Align::Right);
+                g.text(F::Semi, 26.0, &at(set), cx0 + cw - 24.0, sy + 72.0, color::WHITE, Align::Right);
             }
             None => {
                 g.text(F::Med, 20.0, "Sunrise needs your place: open Weather once", cx0 + cw / 2.0, sy + 72.0, 0xb3ffffff, Align::Center);
@@ -1811,15 +1812,15 @@ impl Stock {
         g.pill(cx0, ky, cw, 18.0 + rows as f32 * rh, 24.0, 0x1fffffff);
         for (i, (name, a, b, good)) in d.kalam.iter().enumerate() {
             let y = ky + 9.0 + i as f32 * rh;
-            let dot = if *good { 0xff30d158 } else { 0xffff453a };
+            let dot = if *good { color::GREEN } else { color::RED };
             g.circle(cx0 + 30.0, y + rh / 2.0, 6.0, dot);
             // the name over its times: the column beside the rail is too narrow for both in a row
-            g.text(F::Semi, 20.0, name, cx0 + 48.0, y + 22.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 20.0, name, cx0 + 48.0, y + 22.0, color::WHITE, Align::Left);
             g.text(F::Med, 16.0, &format!("{} – {}", at(*a), at(*b)), cx0 + 48.0, y + 43.0, 0xb3ffffff, Align::Left);
             let (chip, col) = if now >= *a && now < *b {
                 ("Now".to_string(), dot)
             } else if now < *a {
-                (in_time(*a - now), 0x99ffffff)
+                (in_time(*a - now), color::TEXT2)
             } else {
                 ("Done".to_string(), 0x55ffffff)
             };
@@ -1883,7 +1884,7 @@ fn moon_phase(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, right: bool) {
 
 // ==================================================================== Calendar, Battery, Files
 
-const RED: u32 = 0xffff453a;
+const RED: u32 = color::RED;
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 fn unix_now() -> i64 {
@@ -1968,7 +1969,7 @@ impl Stock {
             self.cal.cache = Some((start, v));
         }
         let tithis = self.cal.cache.as_ref().unwrap().1.clone();
-        g.text(F::Bold, 44.0, MONTHS[(m - 1) as usize], 40.0, 130.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 44.0, MONTHS[(m - 1) as usize], 40.0, 130.0, color::WHITE, Align::Left);
         let mw = g.fonts.width(F::Bold, 44.0, MONTHS[(m - 1) as usize]);
         g.text(F::Bold, 44.0, &y.to_string(), 52.0 + mw, 130.0, RED, Align::Left);
         let (gx, gy, cw, ch) = (32.0, 186.0, 92.0, 78.0);
@@ -1982,11 +1983,11 @@ impl Stock {
             let (cx, cy) = (gx + cw * ((i % 7) as f32 + 0.5), gy + ch * (i / 7) as f32 + 30.0);
             let inmonth = dm == m;
             if day == sel {
-                g.circle(cx, cy, 24.0, if day == today { RED } else { 0xffffffff });
+                g.circle(cx, cy, 24.0, if day == today { RED } else { color::WHITE });
             } else if day == today {
                 g.circle(cx, cy, 24.0, 0x33ff453a);
             }
-            let ink = if day == sel { if day == today { 0xffffffff } else { 0xff000000 } } else if day == today { RED } else if inmonth { 0xffffffff } else { 0x55ffffff };
+            let ink = if day == sel { if day == today { color::WHITE } else { color::BLACK } } else if day == today { RED } else if inmonth { color::WHITE } else { 0x55ffffff };
             g.text(F::Semi, 24.0, &dd.to_string(), cx, cy + 9.0, ink, Align::Center);
             let t = tithis[i as usize];
             // Ekadashi, Purnima and Amavasya marked under the date
@@ -2003,12 +2004,12 @@ impl Stock {
         // the day panel on the right
         let (px, pw) = (700.0, w - 700.0 - 32.0);
         let card_end = h - 128.0; // clear of the dock
-        g.pill(px, 96.0, pw, card_end - 96.0, 26.0, 0xff1c1c1e);
+        g.pill(px, 96.0, pw, card_end - 96.0, 26.0, color::BG);
         let (yy, mm, dd) = civil(sel);
         let wd = ((sel + 4).rem_euclid(7)) as usize;
         let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
         g.text(F::Semi, 18.0, &wname.to_uppercase(), px + 24.0, 138.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
-        g.text(F::Bold, 40.0, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 184.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 40.0, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 184.0, color::WHITE, Align::Left);
         g.text(F::Med, 18.0, &yy.to_string(), px + 24.0, 212.0, GREY_TXT, Align::Left);
         // that day's panchang at sunrise
         let d = crate::panchang::compute(sel * 86400 - off + 6 * 3600, off, coords);
@@ -2023,7 +2024,7 @@ impl Stock {
             g.rect(px + 24.0, ry - 30.0, pw - 48.0, 1.0, HAIR);
             g.text(F::Semi, 15.0, &k.to_uppercase(), px + 24.0, ry, GREY_TXT, Align::Left);
             let vf = g.fit(F::Semi, 23.0, v, pw - 48.0);
-            g.text(F::Semi, 23.0, &vf, px + 24.0, ry + 30.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 23.0, &vf, px + 24.0, ry + 30.0, color::WHITE, Align::Left);
         }
         let t = tithis[(sel - start).clamp(0, 41) as usize];
         let note = match t {
@@ -2050,17 +2051,17 @@ impl Stock {
             1 => "1 notification".to_string(),
             _ => format!("{n} notifications"),
         };
-        g.text(F::Bold, 56.0, "Notifications", 44.0, 118.0, 0xffffffff, Align::Left);
-        g.text(F::Med, 24.0, &sub, 46.0, 154.0, 0x99ffffff, Align::Left);
+        g.text(F::Bold, 56.0, "Notifications", 44.0, 118.0, color::WHITE, Align::Left);
+        g.text(F::Med, 24.0, &sub, 46.0, 154.0, color::TEXT2, Align::Left);
         if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
-            g.text(F::Semi, 22.0, "Press X again to clear all", wd::RAIL_EDGE - 10.0, 154.0, 0xffff453a, Align::Right);
+            g.text(F::Semi, 22.0, "Press X again to clear all", wd::RAIL_EDGE - 10.0, 154.0, color::RED, Align::Right);
         }
         let (x, w) = (40.0f32, wd::RAIL_EDGE - 40.0);
         let top = 180.0f32;
         let ch = 112.0f32;
         let step = ch + 12.0;
         if n == 0 {
-            g.circle((x + w / 2.0), 420.0, 54.0, 0x26ffffff);
+            g.circle((x + w / 2.0), 420.0, 54.0, color::FILL2);
             g.glyph("check", x + w / 2.0, 420.0, 52.0, 0xccffffff);
             g.text(F::Semi, 28.0, "No notifications", x + w / 2.0, 520.0, 0xccffffff, Align::Center);
             return;
@@ -2079,16 +2080,16 @@ impl Stock {
             g.pill(x + 20.0, y + (ch - ic) / 2.0, ic, ic, ic * 0.26, colour(&it.app));
             let gl = if it.glyph.is_empty() { "info" } else { it.glyph.as_str() };
             if gl == "note" {
-                g.note(x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.55, 0xffffffff);
+                g.note(x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.55, color::WHITE);
             } else {
-                g.glyph(gl, x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.56, 0xffffffff);
+                g.glyph(gl, x + 20.0 + ic / 2.0, y + ch / 2.0, ic * 0.56, color::WHITE);
             }
             let tx = x + 20.0 + ic + 18.0;
             let tw = x + w - 24.0 - tx;
-            g.text(F::Semi, 18.0, &it.app.to_uppercase(), tx, y + 32.0, 0x99ffffff, Align::Left);
+            g.text(F::Semi, 18.0, &it.app.to_uppercase(), tx, y + 32.0, color::TEXT2, Align::Left);
             g.text(F::Med, 18.0, &ago(it.t), x + w - 24.0, y + 32.0, 0x8cffffff, Align::Right);
             let t = g.fit(F::Bold, 26.0, &it.title, tw);
-            g.text(F::Bold, 26.0, &t, tx, y + 64.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 26.0, &t, tx, y + 64.0, color::WHITE, Align::Left);
             if !it.body.is_empty() {
                 let b = g.fit(F::Med, 21.0, &it.body, tw);
                 g.text(F::Med, 21.0, &b, tx, y + 92.0, 0xccffffff, Align::Left);
@@ -2115,17 +2116,17 @@ impl Stock {
             .filter(|p: &(i64, i32, bool)| p.0 > now - 86400)
             .collect();
         // the colour of the moment: green, amber under 30, red under 15 (charging: green)
-        let col = if chg { 0xff30d158 } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { 0xff30d158 };
-        g.vgradient(0.0, 0.0, W as f32, h, 0xff05120a, 0xff000000);
+        let col = if chg { color::GREEN } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { color::GREEN };
+        g.vgradient(0.0, 0.0, W as f32, h, 0xff05120a, color::BLACK);
         // the ring: level all the way round, a glow behind it
         let (rx, ry, rr) = (220.0, 330.0, 150.0);
         g.circle(rx, ry, rr + 30.0, (col & 0x00ffffff) | 0x14000000);
         g.arc(rx, ry, rr, 0.0, std::f32::consts::TAU, 26.0, 0xff1f1f22);
         let a0 = -std::f32::consts::FRAC_PI_2;
         g.arc(rx, ry, rr, a0, a0 + std::f32::consts::TAU * pct.clamp(1, 100) as f32 / 100.0, 26.0, col);
-        g.text(F::Bold, 92.0, &pct.to_string(), rx - 14.0, ry + 30.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 92.0, &pct.to_string(), rx - 14.0, ry + 30.0, color::WHITE, Align::Center);
         let nw = g.fonts.width(F::Bold, 92.0, &pct.to_string());
-        g.text(F::Semi, 34.0, "%", rx - 14.0 + nw / 2.0 + 4.0, ry + 30.0, 0x99ffffff, Align::Left);
+        g.text(F::Semi, 34.0, "%", rx - 14.0 + nw / 2.0 + 4.0, ry + 30.0, color::TEXT2, Align::Left);
         if chg {
             g.glyph("bolt", rx, ry - 72.0, 34.0, col);
         }
@@ -2145,12 +2146,12 @@ impl Stock {
             _ => None,
         };
         let state = if chg { "Charging" } else { "On battery" };
-        g.text(F::Bold, 30.0, state, rx, ry + rr + 76.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 30.0, state, rx, ry + rr + 76.0, color::WHITE, Align::Center);
         g.text(F::Med, 20.0, est.as_deref().unwrap_or("Learning how you use it…"), rx, ry + rr + 108.0, 0xb3ffffff, Align::Center);
         // the day: a filled curve, plug-ins marked
         let (cx, cy, cw2, ch) = (440.0, 86.0, w - 440.0 - 36.0, 300.0);
         g.pill(cx, cy, cw2, ch, 30.0, 0x0fffffff);
-        g.text(F::Semi, 22.0, "Today's energy", cx + 26.0, cy + 42.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 22.0, "Today's energy", cx + 26.0, cy + 42.0, color::WHITE, Align::Left);
         g.text(F::Med, 16.0, "last 24 hours", cx + cw2 - 26.0, cy + 42.0, 0x80ffffff, Align::Right);
         let (gx0, gy0, gw, gh) = (cx + 26.0, cy + 70.0, cw2 - 52.0, ch - 120.0);
         let xy = |p: &(i64, i32, bool)| (gx0 + gw * ((p.0 - (now - 86400)) as f32 / 86400.0), gy0 + gh * (1.0 - p.1.clamp(0, 100) as f32 / 100.0));
@@ -2165,15 +2166,15 @@ impl Stock {
             for win in pts.windows(2) {
                 if win[1].2 && !win[0].2 {
                     let (x, _) = xy(&win[1]);
-                    g.glyph("bolt", x, gy0 + gh + 22.0, 18.0, 0xff30d158);
+                    g.glyph("bolt", x, gy0 + gh + 22.0, 18.0, color::GREEN);
                 }
             }
             let (lx, ly) = *line.last().unwrap();
-            g.circle(lx, ly, 7.0, 0xffffffff);
+            g.circle(lx, ly, 7.0, color::WHITE);
         } else {
             g.text(F::Med, 19.0, "Your day appears here as you use the Brick", gx0 + gw / 2.0, gy0 + gh / 2.0, 0x80ffffff, Align::Center);
         }
-        g.rect(gx0, gy0 + gh, gw, 1.0, 0x33ffffff);
+        g.rect(gx0, gy0 + gh, gw, 1.0, color::FILL);
         g.text(F::Med, 15.0, "yesterday", gx0, gy0 + gh + 46.0, 0x66ffffff, Align::Left);
         g.text(F::Med, 15.0, "now", gx0 + gw, gy0 + gh + 46.0, 0x66ffffff, Align::Right);
         // recent moments: plugged in / unplugged
@@ -2188,7 +2189,7 @@ impl Stock {
         }
         let ey = cy + ch + 20.0;
         for (i, e) in evs.iter().enumerate() {
-            g.circle(cx + 14.0, ey + 16.0 + i as f32 * 34.0, 5.0, if e.starts_with("Plugged") { 0xff30d158 } else { 0x99ffffff });
+            g.circle(cx + 14.0, ey + 16.0 + i as f32 * 34.0, 5.0, if e.starts_with("Plugged") { color::GREEN } else { color::TEXT2 });
             g.text(F::Med, 19.0, e, cx + 30.0, ey + 23.0 + i as f32 * 34.0, 0xccffffff, Align::Left);
         }
         // health, one strip
@@ -2204,7 +2205,7 @@ impl Stock {
         let cwid = cw2 / 4.0;
         for (i, (k, v)) in cells.iter().enumerate() {
             let x = cx + cwid * (i as f32 + 0.5);
-            g.text(F::Bold, 26.0, v, x, hy + 46.0, 0xffffffff, Align::Center);
+            g.text(F::Bold, 26.0, v, x, hy + 46.0, color::WHITE, Align::Center);
             g.text(F::Med, 15.0, k, x, hy + 72.0, 0x80ffffff, Align::Center);
             if i > 0 {
                 g.rect(cx + cwid * i as f32, hy + 22.0, 1.0, 48.0, 0x22ffffff);
@@ -2263,10 +2264,10 @@ fn file_kind(name: &str) -> (&'static str, u32) {
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
     match ext.as_str() {
         "flac" | "mp3" | "m4a" | "ogg" | "wav" | "opus" => ("♪", 0xffff2d55),
-        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => ("IMG", 0xff30d158),
-        "txt" | "md" | "cfg" | "log" | "ini" | "json" | "sh" | "conf" | "xml" => ("TXT", 0xff8e8e93),
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => ("IMG", color::GREEN),
+        "txt" | "md" | "cfg" | "log" | "ini" | "json" | "sh" | "conf" | "xml" => ("TXT", color::GRAY),
         "zip" | "7z" | "gz" | "tar" => ("ZIP", 0xffbf5af2),
-        "pdf" | "epub" | "cbz" => ("DOC", 0xffff9f0a),
+        "pdf" | "epub" | "cbz" => ("DOC", color::ORANGE),
         _ if name.contains(".") => ("ROM", 0xff5e5ce6),
         _ => ("FILE", 0xff636366),
     }
@@ -2362,13 +2363,13 @@ impl Stock {
     fn draw_files(&mut self, g: &mut Gfx) {
         let (w, h) = (APP_W, H as f32);
         app_bg(g);
-        const BLUE: u32 = 0xff0a84ff;
+        const BLUE: u32 = color::BLUE;
         let f = &self.files;
         if let Some((lines, sc)) = &f.view {
             let name = f.list.get(f.sel).map(|e| e.0.clone()).unwrap_or_default();
             g.text(F::Semi, 22.0, "‹ Back", 40.0, 120.0, BLUE, Align::Left);
             let nf = g.fit(F::Semi, 22.0, &name, w * 0.6);
-            g.text(F::Semi, 22.0, &nf, w / 2.0, 120.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 22.0, &nf, w / 2.0, 120.0, color::WHITE, Align::Center);
             for (i, l) in lines.iter().skip(*sc).take(17).enumerate() {
                 let lf = g.fit(F::Med, 20.0, l, w - 100.0);
                 g.text(F::Med, 20.0, &lf, 50.0, 168.0 + i as f32 * 31.0, 0xe6ffffff, Align::Left);
@@ -2383,7 +2384,7 @@ impl Stock {
             }
         };
         let tf = g.fit(F::Bold, 44.0, &title, w - 300.0);
-        g.text(F::Bold, 44.0, &tf, 40.0, 130.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 44.0, &tf, 40.0, 130.0, color::WHITE, Align::Left);
         let sub = match &f.msg {
             Some((m, t)) if t.elapsed() < Duration::from_secs(3) => m.clone(),
             _ if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) => "Press X again to delete".into(),
@@ -2393,15 +2394,15 @@ impl Stock {
         let (x0, y0, cw, rh) = (40.0, 160.0, w - 80.0, 76.0);
         if f.dir.is_none() {
             g.text(F::Semi, 17.0, "LOCATIONS", x0 + 8.0, y0 + 6.0, GREY_TXT, Align::Left);
-            g.pill(x0, y0 + 20.0, cw, rh * 2.0, 22.0, 0xff1c1c1e);
+            g.pill(x0, y0 + 20.0, cw, rh * 2.0, 22.0, color::BG);
             for (i, (name, path)) in LOCATIONS.iter().enumerate() {
                 let y = y0 + 20.0 + i as f32 * rh;
                 if i == f.sel {
-                    g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, 0xff3a3a3c);
+                    g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, color::PRESSED);
                 }
                 g.pill(x0 + 22.0, y + 16.0, 44.0, 44.0, 11.0, BLUE);
-                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 38.0, 26.0, 0xffffffff);
-                g.text(F::Semi, 25.0, name, x0 + 84.0, y + 46.0, 0xffffffff, Align::Left);
+                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 38.0, 26.0, color::WHITE);
+                g.text(F::Semi, 25.0, name, x0 + 84.0, y + 46.0, color::WHITE, Align::Left);
                 // free space, as a thin bar
                 let st = unsafe {
                     let c = std::ffi::CString::new(*path).unwrap();
@@ -2412,7 +2413,7 @@ impl Stock {
                     let txt = format!("{:.1} GB free of {:.0} GB", free / 1e9, tot / 1e9);
                     g.text(F::Med, 19.0, &txt, x0 + cw - 70.0, y + 36.0, GREY_TXT, Align::Right);
                     let (bx, bw) = (x0 + cw - 330.0, 260.0);
-                    g.pill(bx, y + 48.0, bw, 6.0, 3.0, 0xff3a3a3c);
+                    g.pill(bx, y + 48.0, bw, 6.0, 3.0, color::PRESSED);
                     g.pill(bx, y + 48.0, bw * ((tot - free) / tot) as f32, 6.0, 3.0, BLUE);
                 }
                 g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
@@ -2423,14 +2424,14 @@ impl Stock {
         let first = f.sel.saturating_sub(fit.saturating_sub(1));
         let shown = f.list.len().saturating_sub(first).min(fit);
         if shown > 0 {
-            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, 0xff1c1c1e);
+            g.pill(x0, y0, cw, shown as f32 * rh, 22.0, color::BG);
         } else {
             g.text(F::Med, 22.0, "Empty folder", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
         }
         for (i, (name, folder, size, mt)) in f.list.iter().enumerate().skip(first).take(fit) {
             let y = y0 + (i - first) as f32 * rh;
             if i == f.sel {
-                let col = if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { 0x66ff453a } else { 0xff3a3a3c };
+                let col = if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { 0x66ff453a } else { color::PRESSED };
                 g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, col);
             }
             if *folder {
@@ -2439,10 +2440,10 @@ impl Stock {
             } else {
                 let (lab, col) = file_kind(name);
                 g.pill(x0 + 26.0, y + 14.0, 36.0, 48.0, 7.0, col);
-                g.text(F::Bold, 12.0, lab, x0 + 44.0, y + 46.0, 0xffffffff, Align::Center);
+                g.text(F::Bold, 12.0, lab, x0 + 44.0, y + 46.0, color::WHITE, Align::Center);
             }
             let nf = g.fit(F::Semi, 23.0, name, cw - 360.0);
-            g.text(F::Semi, 23.0, &nf, x0 + 84.0, y + 34.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 23.0, &nf, x0 + 84.0, y + 34.0, color::WHITE, Align::Left);
             let meta = format!("{}{}", note_date(*mt), if *folder { String::new() } else { format!(" · {}", human(*size)) });
             g.text(F::Med, 17.0, &meta, x0 + 84.0, y + 60.0, GREY_TXT, Align::Left);
             if *folder {

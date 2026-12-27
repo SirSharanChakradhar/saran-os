@@ -5,6 +5,7 @@
 //! also kept (the last 50) for the Notifications app.
 //!
 //! Line format: {"app":"Music","glyph":"note","title":"Downloaded","body":"3 songs","t":1735000000}
+use crate::design::color;
 use crate::gfx::{Align, Gfx, F, W};
 use serde_json::{json, Value};
 use std::io::Write as _;
@@ -181,8 +182,8 @@ impl Dyn {
         let a = |c: u32, m: f32| ((((c >> 24) as f32 * m) as u32) << 24) | (c & 0x00ffffff);
         // true black, like the island on iPhone, with a faint rim to lift it off black wallpapers
         g.shadow(x, y, w, h, r, 1.0 * fade);
-        g.pill(x, y, w, h, r, a(0xff000000, fade));
-        g.ring_rrect(x, y, w, h, r, 1.0, a(0x33ffffff, fade));
+        g.pill(x, y, w, h, r, a(color::BLACK, fade));
+        g.ring_rrect(x, y, w, h, r, 1.0, a(color::FILL, fade));
         // the words come in once it is mostly open
         let tk = ((k - 0.6) / 0.4).clamp(0.0, 1.0) * fade;
         if tk <= 0.01 {
@@ -195,17 +196,17 @@ impl Dyn {
         g.pill(ix, iy, ic, ic, ic * 0.26, a(colour(&n.app), tk));
         let gl = if n.glyph.is_empty() { "info" } else { n.glyph.as_str() };
         if gl == "note" {
-            g.note(ix + ic / 2.0, iy + ic / 2.0, ic * 0.55, a(0xffffffff, tk));
+            g.note(ix + ic / 2.0, iy + ic / 2.0, ic * 0.55, a(color::WHITE, tk));
         } else {
-            g.glyph(gl, ix + ic / 2.0, iy + ic / 2.0, ic * 0.56, a(0xffffffff, tk));
+            g.glyph(gl, ix + ic / 2.0, iy + ic / 2.0, ic * 0.56, a(color::WHITE, tk));
         }
         let tx = ix + ic + 18.0;
         let tw = x + w - 24.0 - tx;
         let app = g.fit(F::Semi, 18.0, &n.app.to_uppercase(), tw - 60.0);
-        g.text(F::Semi, 18.0, &app, tx, y + 32.0, a(0x99ffffff, tk), Align::Left);
+        g.text(F::Semi, 18.0, &app, tx, y + 32.0, a(color::TEXT2, tk), Align::Left);
         g.text(F::Med, 18.0, "now", x + w - 26.0, y + 32.0, a(0x73ffffff, tk), Align::Right);
         let t = g.fit(F::Bold, 26.0, &n.title, tw);
-        g.text(F::Bold, 26.0, &t, tx, y + 64.0, a(0xffffffff, tk), Align::Left);
+        g.text(F::Bold, 26.0, &t, tx, y + 64.0, a(color::WHITE, tk), Align::Left);
         if !n.body.is_empty() {
             let b = g.fit(F::Med, 21.0, &n.body, tw);
             g.text(F::Med, 21.0, &b, tx, y + 92.0, a(0xccffffff, tk), Align::Left);
@@ -217,14 +218,14 @@ impl Dyn {
 pub fn colour(app: &str) -> u32 {
     match app {
         "Music" => 0xffff2d55,
-        "Battery" => 0xff30d158,
-        "Clock" | "Timer" => 0xffff9f0a,
-        "Store" => 0xff0a84ff,
-        "Bluetooth" | "Wi-Fi" => 0xff0a84ff,
+        "Battery" => color::GREEN,
+        "Clock" | "Timer" => color::ORANGE,
+        "Store" => color::BLUE,
+        "Bluetooth" | "Wi-Fi" => color::BLUE,
         "Saran" => 0xff5e5ce6,
         _ => {
             let h = app.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-            [0xff5e5ce6, 0xff64d2ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xffff453a][(h % 6) as usize]
+            [0xff5e5ce6, 0xff64d2ff, 0xffbf5af2, color::ORANGE, color::GREEN, color::RED][(h % 6) as usize]
         }
     }
 }

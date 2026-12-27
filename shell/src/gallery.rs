@@ -5,6 +5,7 @@
 //! through them; X deletes (pressed twice); Y makes it the wallpaper. Thumbnails are made on a
 //! thread, only for the rows on screen, so a big folder opens at once. The side rail folds
 //! into its Home button while you browse and comes back when you stop.
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tiny_skia::Pixmap;
 
-const BG: u32 = 0xff000000;
+const BG: u32 = color::BLACK;
 const COLS: usize = 5;
 const GAP: f32 = 6.0;
 const TABS: [&str; 4] = ["All Photos", "Screenshots", "Pictures", "Wallpapers"];
@@ -341,8 +342,8 @@ impl Gallery {
         if shown.is_empty() {
             let cx = W as f32 / 2.0;
             g.glyph("photo", cx, 430.0, 72.0, 0x80ffffff);
-            g.text(F::Semi, 30.0, "No photos yet", cx, 520.0, 0xffffffff, Align::Center);
-            g.text(F::Med, 22.0, "Screenshots (a light button) and the SD card's Pictures folder show here", cx, 560.0, 0x99ffffff, Align::Center);
+            g.text(F::Semi, 30.0, "No photos yet", cx, 520.0, color::WHITE, Align::Center);
+            g.text(F::Med, 22.0, "Screenshots (a light button) and the SD card's Pictures folder show here", cx, 560.0, color::TEXT2, Align::Center);
             self.cell_at = None;
         } else {
             let row = self.sel / COLS;
@@ -364,11 +365,11 @@ impl Gallery {
                 match self.thumbs.get(&p.path) {
                     Some(Some(img)) => g.image(img, x, y, cell, cell, 10.0, 1.0),
                     Some(None) => {
-                        g.pill(x, y, cell, cell, 10.0, 0xff1c1c1e);
-                        g.glyph("photo", x + cell / 2.0, y + cell / 2.0, 40.0, 0x4dffffff);
+                        g.pill(x, y, cell, cell, 10.0, color::BG);
+                        g.glyph("photo", x + cell / 2.0, y + cell / 2.0, 40.0, color::TEXT3);
                     }
                     None => {
-                        g.pill(x, y, cell, cell, 10.0, 0xff1c1c1e);
+                        g.pill(x, y, cell, cell, 10.0, color::BG);
                         if self.asked.insert(p.path.clone()) {
                             let _ = self.work.send((p.path.clone(), false));
                         }
@@ -382,8 +383,8 @@ impl Gallery {
         }
         // the header sits over the grid as it glides up under it
         g.rect(0.0, 0.0, W as f32, gy - 10.0, BG);
-        g.vgradient(0.0, gy - 10.0, W as f32, 14.0, 0xff000000, 0x00000000);
-        g.text(F::Bold, 68.0, "Gallery", x0, 140.0, 0xffffffff, Align::Left);
+        g.vgradient(0.0, gy - 10.0, W as f32, 14.0, color::BLACK, 0x00000000);
+        g.text(F::Bold, 68.0, "Gallery", x0, 140.0, color::WHITE, Align::Left);
         let tw = g.fonts.width(F::Bold, 68.0, "Gallery");
         let sub = match (&self.note, shown.get(self.sel)) {
             (Some((n, _)), _) => n.clone(),
@@ -395,8 +396,8 @@ impl Gallery {
         let mut tx = x0;
         for (i, t) in TABS.iter().enumerate() {
             let w = g.fonts.width(F::Semi, 22.0, t) + 32.0;
-            g.pill(tx, 170.0, w, 40.0, 20.0, if i == self.tab { 0xffffffff } else { 0x26ffffff });
-            g.text(F::Semi, 22.0, t, tx + w / 2.0, 198.0, if i == self.tab { 0xff000000 } else { 0xffffffff }, Align::Center);
+            g.pill(tx, 170.0, w, 40.0, 20.0, if i == self.tab { color::WHITE } else { color::FILL2 });
+            g.text(F::Semi, 22.0, t, tx + w / 2.0, 198.0, if i == self.tab { color::BLACK } else { color::WHITE }, Align::Center);
             tx += w + 10.0;
         }
         g.text(F::Med, 20.0, "L1 / R1", tx + 6.0, 197.0, 0x66ffffff, Align::Left);
@@ -435,7 +436,7 @@ impl Gallery {
                 }
             }
             None => {
-                g.glyph("photo", W as f32 / 2.0, H as f32 / 2.0, 80.0, 0x4dffffff);
+                g.glyph("photo", W as f32 / 2.0, H as f32 / 2.0, 80.0, color::TEXT3);
             }
         }
         let del = if self.confirm.is_some() { "Again" } else { "Delete" };
@@ -455,7 +456,7 @@ impl Gallery {
         g.vgradient(0.0, H as f32 - 170.0, W as f32, 170.0, 0x00000000, 0xcc000000);
         let name = p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let place = ["", "Screenshots", "Pictures", "Wallpapers"][p.tab];
-        g.text(F::Semi, 28.0, &when_text(p.when), 44.0, H as f32 - 76.0, 0xffffffff, Align::Left);
+        g.text(F::Semi, 28.0, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
         if self.confirm.is_some() {
             g.text(F::Semi, 22.0, "Press X again to delete this photo", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
         }
@@ -466,7 +467,7 @@ impl Gallery {
         if let Some((n, _)) = &self.note {
             let w = g.fonts.width(F::Semi, 24.0, n) + 48.0;
             g.pill(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
-            g.text(F::Semi, 24.0, n, W as f32 / 2.0, 122.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 24.0, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);
         }
         side_rail_fold(g, &rail, self.fold);
     }

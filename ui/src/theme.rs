@@ -1,6 +1,7 @@
 //! Reads the theme on the SD card (the .userdata theme format):
 //! accent colours from minuisettings.txt, wallpapers at `<folder>/.media/bg.png`
 //! (root: /mnt/SDCARD/bg.png) and icons at `<parent>/.media/<name>.png`.
+use crate::design::color;
 use crate::gfx;
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
@@ -21,7 +22,7 @@ pub struct Theme {
 fn rgba_to_argb(v: &str) -> Option<u32> {
     let h = v.trim().trim_start_matches("0x").trim_start_matches("0X");
     let n = u32::from_str_radix(h, 16).ok()?;
-    if h.len() == 8 { Some((n >> 8) | 0xff000000) } else { Some(n | 0xff000000) }
+    if h.len() == 8 { Some((n >> 8) | color::BLACK) } else { Some(n | color::BLACK) }
 }
 
 /// Accent colours to choose from in Settings: (key, name, ARGB). "theme" = the theme's own colour.
@@ -29,16 +30,16 @@ pub const ACCENTS: [(&str, &str, u32); 14] = [
     ("red", "SaranPod red", gfx::RED),
     ("blood", "Blood red", 0xff8a0303),
     ("pink", "Pink", 0xffff375f),
-    ("orange", "Orange", 0xffff9f0a),
-    ("yellow", "Yellow", 0xffffd60a),
-    ("green", "Green", 0xff30d158),
+    ("orange", "Orange", color::ORANGE),
+    ("yellow", "Yellow", color::YELLOW),
+    ("green", "Green", color::GREEN),
     ("mint", "Mint", 0xff63e6e2),
     ("teal", "Teal", 0xff40c8e0),
-    ("blue", "Blue", 0xff0a84ff),
+    ("blue", "Blue", color::BLUE),
     ("indigo", "Indigo", 0xff5e5ce6),
     ("purple", "Purple", 0xffbf5af2),
     ("brown", "Brown", 0xffac8e68),
-    ("graphite", "Graphite", 0xff8e8e93),
+    ("graphite", "Graphite", color::GRAY),
     ("theme", "From theme", 0),
 ];
 

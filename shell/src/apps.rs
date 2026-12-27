@@ -4,6 +4,7 @@
 //!
 //! Addresses and tokens live in private/accounts.cfg, the apps' options in settings/apps.cfg
 //! (hw::conf; never in the source).
+use saranpod_ui::design::color;
 use crate::adb;
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_SELECT, B_START, B_X, B_Y};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// "Good / connected" green; white in Noir, which stays black and white.
 fn green() -> u32 {
-    if gfx::noir() { 0xffffffff } else { 0xff30d158 }
+    if gfx::noir() { color::WHITE } else { color::GREEN }
 }
 
 
@@ -457,9 +458,9 @@ impl Apps {
 
     fn title(g: &mut Gfx, x: f32, y: f32, glyph: &str, name: &str, sub: &str, c: u32) {
         g.circle(x + 40.0, y + 52.0, 24.0, c);
-        g.glyph(glyph, x + 40.0, y + 52.0, 26.0, 0xffffffff);
-        g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, 0xffffffff, Align::Left);
-        g.text(F::Med, 19.0, sub, x + 78.0, y + 78.0, 0x99ffffff, Align::Left);
+        g.glyph(glyph, x + 40.0, y + 52.0, 26.0, color::WHITE);
+        g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, color::WHITE, Align::Left);
+        g.text(F::Med, 19.0, sub, x + 78.0, y + 78.0, color::TEXT2, Align::Left);
     }
 
     fn draw_speed(&self, g: &mut Gfx, x: f32, y: f32, w: f32, _h: f32, _accent: u32) {
@@ -476,7 +477,7 @@ impl Apps {
         let (cx, cy, r) = (x + 260.0, y + 330.0, 160.0);
         let start = std::f32::consts::PI * 0.75;
         let sweep = std::f32::consts::PI * 1.5;
-        g.arc(cx, cy, r, start, start + sweep, 16.0, 0x26ffffff);
+        g.arc(cx, cy, r, start, start + sweep, 16.0, color::FILL2);
         let shown = if s.running { s.live } else { s.down.or(s.up).unwrap_or(0.0) };
         // log-ish scale so 5 Mbps and 500 Mbps both read well
         let frac = ((shown.max(0.0) + 1.0).ln() / (1001.0f32).ln()).clamp(0.0, 1.0);
@@ -485,20 +486,20 @@ impl Apps {
             g.arc(cx, cy, r, start, start + sweep * frac, 16.0, col);
         }
         let num = if shown >= 100.0 { format!("{shown:.0}") } else { format!("{shown:.1}") };
-        g.glass_text(F::Bold, 84.0, &num, cx, cy + 22.0, 0xffffffff, Align::Center);
-        g.text(F::Semi, 22.0, "Mbps", cx, cy + 62.0, 0x99ffffff, Align::Center);
+        g.glass_text(F::Bold, 84.0, &num, cx, cy + 22.0, color::WHITE, Align::Center);
+        g.text(F::Semi, 22.0, "Mbps", cx, cy + 62.0, color::TEXT2, Align::Center);
         if s.running {
-            g.pill(cx - 90.0, cy + 110.0, 180.0, 8.0, 4.0, 0x26ffffff);
+            g.pill(cx - 90.0, cy + 110.0, 180.0, 8.0, 4.0, color::FILL2);
             g.pill(cx - 90.0, cy + 110.0, (180.0 * s.progress.clamp(0.0, 1.0)).max(8.0), 8.0, 4.0, 0xe6ffffff);
         }
         // results
         let rx = x + 500.0;
         let rw = w - 500.0 - 40.0;
         let rows: [(&str, &str, Option<f32>, &str, u32); 4] = [
-            ("Ping", "clock", s.ping, "ms", 0xffffd60a),
+            ("Ping", "clock", s.ping, "ms", color::YELLOW),
             ("Download", "down", s.down, "Mbps", green()),
             ("Upload", "up", s.up, "Mbps", 0xffbf5af2),
-            ("Home network", "wifi", s.lan, "Mbps", 0xff0a84ff),
+            ("Home network", "wifi", s.lan, "Mbps", color::BLUE),
         ];
         for (i, (label, _gl, v, unit, c)) in rows.iter().enumerate() {
             if i == 3 && v.is_none() && !(s.running && s.phase == "Home network") {
@@ -515,11 +516,11 @@ impl Apps {
                 None if s.running && s.phase.starts_with(*label) => "…".into(),
                 None => "—".into(),
             };
-            g.text(F::Bold, 28.0, &val, rx + rw - 24.0, ry + 52.0, 0xffffffff, Align::Right);
+            g.text(F::Bold, 28.0, &val, rx + rw - 24.0, ry + 52.0, color::WHITE, Align::Right);
         }
         if let Some(e) = &s.error {
             let e = g.fit(F::Med, 18.0, e, w - 80.0);
-            g.text(F::Med, 18.0, &e, x + w / 2.0, y + 600.0, 0xffff453a, Align::Center);
+            g.text(F::Med, 18.0, &e, x + w / 2.0, y + 600.0, color::RED, Align::Center);
         }
     }
 
@@ -532,9 +533,9 @@ impl Apps {
         } else {
             "Devices on your Wi-Fi".into()
         };
-        Self::title(g, x + 16.0, y + 8.0, "wifi", "LAN Devices", &sub, 0xff0a84ff);
+        Self::title(g, x + 16.0, y + 8.0, "wifi", "LAN Devices", &sub, color::BLUE);
         if let Some(e) = &l.error {
-            g.text(F::Med, 20.0, e, x + w / 2.0, y + h / 2.0, 0xffff453a, Align::Center);
+            g.text(F::Med, 20.0, e, x + w / 2.0, y + h / 2.0, color::RED, Align::Center);
             return;
         }
         let (cols, rh, gap) = (2usize, 76.0f32, 14.0f32);
@@ -552,16 +553,16 @@ impl Apps {
             if i == self.sel {
                 g.focus(cx, cy, cw, rh, 22.0);
             }
-            g.pill(cx, cy, cw, rh, 22.0, if i == self.sel { 0x33ffffff } else { 0x14ffffff });
+            g.pill(cx, cy, cw, rh, 22.0, if i == self.sel { color::FILL } else { 0x14ffffff });
             let (icon, ic) = if d.me {
                 ("gamepad", 0xffff375f)
             } else if d.router {
-                ("wifi", 0xff0a84ff)
+                ("wifi", color::BLUE)
             } else {
-                (device_glyph(&d.name), 0xff8e8e93)
+                (device_glyph(&d.name), color::GRAY)
             };
             g.circle(cx + 38.0, cy + rh / 2.0, 22.0, ic);
-            g.glyph(icon, cx + 38.0, cy + rh / 2.0, 22.0, 0xffffffff);
+            g.glyph(icon, cx + 38.0, cy + rh / 2.0, 22.0, color::WHITE);
             let name = if d.me {
                 "This Brick".to_string()
             } else if d.name.is_empty() {
@@ -570,11 +571,11 @@ impl Apps {
                 d.name.clone()
             };
             let name = g.fit(F::Semi, 22.0, &name, cw - 90.0);
-            g.text(F::Semi, 22.0, &name, cx + 74.0, cy + 34.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 22.0, &name, cx + 74.0, cy + 34.0, color::WHITE, Align::Left);
             g.text(F::Med, 17.0, &format!("{}   {}", d.ip, d.mac), cx + 74.0, cy + 60.0, 0x80ffffff, Align::Left);
         }
         if l.scanning && l.devices.is_empty() {
-            g.pill(x + w / 2.0 - 150.0, y + h / 2.0, 300.0, 8.0, 4.0, 0x26ffffff);
+            g.pill(x + w / 2.0 - 150.0, y + h / 2.0, 300.0, 8.0, 4.0, color::FILL2);
             g.pill(x + w / 2.0 - 150.0, y + h / 2.0, (300.0 * l.progress).max(8.0), 8.0, 4.0, 0xe6ffffff);
         }
     }
@@ -597,21 +598,21 @@ impl Apps {
         let (sx, sy) = (x + w - 300.0, y + 40.0);
         g.text(F::Semi, 18.0, "Answer here", sx, sy + 26.0, 0xccffffff, Align::Left);
         g.pill(sx + 140.0, sy + 6.0, 56.0, 32.0, 16.0, if on { 0xff34c759 } else { 0x40ffffff });
-        g.circle(if on { sx + 180.0 } else { sx + 156.0 }, sy + 22.0, 13.0, 0xffffffff);
+        g.circle(if on { sx + 180.0 } else { sx + 156.0 }, sy + 22.0, 13.0, color::WHITE);
         g.text(F::Med, 15.0, "Y", sx + 214.0, sy + 27.0, 0x80ffffff, Align::Left);
         // usage bars
         let (ux, uw) = (x + 32.0, w - 64.0);
         let mut uy = y + 120.0;
         for (label, v) in [("5-hour limit", c.five), ("Weekly limit", c.week)] {
-            g.text(F::Semi, 20.0, label, ux, uy + 20.0, 0xffffffff, Align::Left);
+            g.text(F::Semi, 20.0, label, ux, uy + 20.0, color::WHITE, Align::Left);
             let right = match v {
                 Some((p, at)) => format!("{p:.0}% · resets {}", clock_at(at)),
                 None => "—".into(),
             };
-            g.text(F::Med, 18.0, &right, ux + uw, uy + 20.0, 0x99ffffff, Align::Right);
+            g.text(F::Med, 18.0, &right, ux + uw, uy + 20.0, color::TEXT2, Align::Right);
             let frac = v.map(|(p, _)| p / 100.0).unwrap_or(0.0).clamp(0.0, 1.0);
-            let col = if frac > 0.85 { 0xffff453a } else if frac > 0.6 { 0xffff9f0a } else { ORANGE };
-            g.pill(ux, uy + 34.0, uw, 10.0, 5.0, 0x26ffffff);
+            let col = if frac > 0.85 { color::RED } else if frac > 0.6 { color::ORANGE } else { ORANGE };
+            g.pill(ux, uy + 34.0, uw, 10.0, 5.0, color::FILL2);
             if frac > 0.0 {
                 g.pill(ux, uy + 34.0, (uw * frac).max(10.0), 10.0, 5.0, col);
             }
@@ -621,7 +622,7 @@ impl Apps {
         let top = y + 270.0;
         if c.pending.is_empty() {
             let msg = if on { "No questions from Claude right now" } else { "Turn on Answer here (Y) to approve from the Brick" };
-            g.text(F::Semi, 21.0, msg, x + w / 2.0, top + 120.0, 0x99ffffff, Align::Center);
+            g.text(F::Semi, 21.0, msg, x + w / 2.0, top + 120.0, color::TEXT2, Align::Center);
             return;
         }
         let mut cy = top;
@@ -636,14 +637,14 @@ impl Apps {
             if sel {
                 g.focus(ux, cy, uw, ch, 22.0);
             }
-            g.pill(ux, cy, uw, ch, 22.0, if sel { 0x33ffffff } else { 0x14ffffff });
+            g.pill(ux, cy, uw, ch, 22.0, if sel { color::FILL } else { 0x14ffffff });
             let tw = g.fonts.width(F::Bold, 17.0, &p.tool) + 24.0;
             g.pill(ux + 20.0, cy + 14.0, tw, 30.0, 15.0, ORANGE);
-            g.text(F::Bold, 17.0, &p.tool, ux + 20.0 + tw / 2.0, cy + 35.0, 0xffffffff, Align::Center);
+            g.text(F::Bold, 17.0, &p.tool, ux + 20.0 + tw / 2.0, cy + 35.0, color::WHITE, Align::Center);
             g.text(F::Semi, 18.0, &format!("in {}", p.project), ux + 32.0 + tw, cy + 35.0, 0xccffffff, Align::Left);
             g.text(F::Med, 16.0, &rel_time(unix_now() - p.asked), ux + uw - 20.0, cy + 35.0, 0x80ffffff, Align::Right);
             for (k, l) in lines.iter().enumerate() {
-                g.text(F::Med, 19.0, l, ux + 22.0, cy + 76.0 + k as f32 * 25.0, 0xffffffff, Align::Left);
+                g.text(F::Med, 19.0, l, ux + 22.0, cy + 76.0 + k as f32 * 25.0, color::WHITE, Align::Left);
             }
             cy += ch + 12.0;
         }
@@ -653,10 +654,10 @@ impl Apps {
         let t = &self.tv;
         let name = if t.name.is_empty() { "TV Remote".to_string() } else { t.name.clone() };
         let sub = if t.status.is_empty() { "Connecting…".to_string() } else { t.status.clone() };
-        Self::title(g, x + 16.0, y + 8.0, "tv", &name, &sub, if t.connected { green() } else { 0xff8e8e93 });
+        Self::title(g, x + 16.0, y + 8.0, "tv", &name, &sub, if t.connected { green() } else { color::GRAY });
         let lit = |k: &str| self.flash.map(|(l, at)| l == k && at.elapsed() < Duration::from_millis(220)).unwrap_or(false);
-        let key_bg = |on: bool| if on { 0xe6ffffff } else { 0x26ffffff };
-        let key_fg = |on: bool| if on { 0xff1c1c1e } else { 0xffffffff };
+        let key_bg = |on: bool| if on { 0xe6ffffff } else { color::FILL2 };
+        let key_fg = |on: bool| if on { color::BG } else { color::WHITE };
         // D-pad ring with OK in the middle
         let (cx, cy, r) = (x + w * 0.27, y + 340.0, (w * 0.19).min(170.0)); // sized by the sheet
         g.circle(cx, cy, r, 0x1fffffff);
@@ -701,16 +702,16 @@ impl Apps {
         }
         // volume rocker
         let (vx, vy, vw) = (bx + 10.0, y + 520.0, x + w - 40.0 - (bx + 10.0));
-        g.pill(vx, vy, vw, 64.0, 32.0, 0x26ffffff);
+        g.pill(vx, vy, vw, 64.0, 32.0, color::FILL2);
         if lit("vol-") {
             g.pill(vx, vy, vw / 2.0, 64.0, 32.0, 0x59ffffff);
         }
         if lit("vol+") {
             g.pill(vx + vw / 2.0, vy, vw / 2.0, 64.0, 32.0, 0x59ffffff);
         }
-        g.text(F::Bold, 30.0, "−", vx + vw * 0.18, vy + 43.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 30.0, "−", vx + vw * 0.18, vy + 43.0, color::WHITE, Align::Center);
         g.text(F::Semi, 18.0, "Volume  L1 / R1", vx + vw / 2.0, vy + 39.0, 0xccffffff, Align::Center);
-        g.text(F::Bold, 30.0, "+", vx + vw * 0.82, vy + 43.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 30.0, "+", vx + vw * 0.82, vy + 43.0, color::WHITE, Align::Center);
     }
 
     fn draw_memos(&mut self, g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
@@ -722,10 +723,10 @@ impl Apps {
         } else {
             format!("{} recent notes", m.list.len())
         };
-        Self::title(g, x + 16.0, y + 8.0, "memo", "Memos", &sub, 0xffff9f0a);
+        Self::title(g, x + 16.0, y + 8.0, "memo", "Memos", &sub, color::ORANGE);
         if let Some(e) = m.error.as_ref().filter(|_| m.list.is_empty()) {
             let e = g.fit(F::Med, 20.0, e, w - 80.0);
-            g.text(F::Med, 20.0, &e, x + w / 2.0, y + h / 2.0, 0xffff453a, Align::Center);
+            g.text(F::Med, 20.0, &e, x + w / 2.0, y + h / 2.0, color::RED, Align::Center);
             return;
         }
         // cards: the selected one is shown in full, the others as 2 lines
@@ -745,18 +746,18 @@ impl Apps {
             if on {
                 g.focus(cx, cy, cw, ch, 22.0);
             }
-            g.pill(cx, cy, cw, ch, 22.0, if on { 0x33ffffff } else { 0x14ffffff });
+            g.pill(cx, cy, cw, ch, 22.0, if on { color::FILL } else { 0x14ffffff });
             let when = rel_time(now - memo.created);
-            g.text(F::Semi, 16.0, &when, cx + 24.0, cy + 28.0, 0xffff9f0a, Align::Left);
+            g.text(F::Semi, 16.0, &when, cx + 24.0, cy + 28.0, color::ORANGE, Align::Left);
             if memo.pinned {
-                g.text(F::Semi, 16.0, "Pinned", cx + cw - 24.0, cy + 28.0, 0x99ffffff, Align::Right);
+                g.text(F::Semi, 16.0, "Pinned", cx + cw - 24.0, cy + 28.0, color::TEXT2, Align::Right);
             }
             for (k, l) in lines.iter().enumerate() {
                 let ly = cy + 60.0 + k as f32 * 28.0;
                 if ly > cy + ch - 8.0 {
                     break;
                 }
-                g.text(F::Med, 21.0, l, cx + 24.0, ly, 0xffffffff, Align::Left);
+                g.text(F::Med, 21.0, l, cx + 24.0, ly, color::WHITE, Align::Left);
             }
             cy += ch + 12.0;
         }
@@ -773,14 +774,14 @@ impl Apps {
             "speed" => {
                 let s = &self.speed;
                 g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, green());
-                g.glyph("bolt", x + pad + 16.0, y + pad + 16.0, 17.0, 0xffffffff);
-                g.text(F::Semi, 20.0, "Speed", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+                g.glyph("bolt", x + pad + 16.0, y + pad + 16.0, 17.0, color::WHITE);
+                g.text(F::Semi, 20.0, "Speed", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
                 let v = if s.running { Some(s.live) } else { s.down };
                 match v {
                     Some(n) => {
                         let num = if n >= 100.0 { format!("{n:.0}") } else { format!("{n:.1}") };
-                        g.text(F::Bold, (h * 0.26).min(58.0), &num, x + pad, y + h * 0.62, 0xffffffff, Align::Left);
-                        g.text(F::Semi, 19.0, "Mbps down", x + pad, y + h * 0.62 + 30.0, 0x99ffffff, Align::Left);
+                        g.text(F::Bold, (h * 0.26).min(58.0), &num, x + pad, y + h * 0.62, color::WHITE, Align::Left);
+                        g.text(F::Semi, 19.0, "Mbps down", x + pad, y + h * 0.62 + 30.0, color::TEXT2, Align::Left);
                         let foot = match (s.up, s.ping) {
                             _ if s.running => s.phase.clone(),
                             (Some(u), Some(p)) => format!("↑ {u:.0} Mbps · {p:.0} ms"),
@@ -797,12 +798,12 @@ impl Apps {
             }
             "memos" => {
                 let m = &self.memos;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, 0xffff9f0a);
-                g.glyph("memo", x + pad + 16.0, y + pad + 16.0, 18.0, 0xffffffff);
-                g.text(F::Semi, 20.0, "Memos", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, color::ORANGE);
+                g.glyph("memo", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
+                g.text(F::Semi, 20.0, "Memos", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
                 match m.list.first() {
                     Some(memo) => {
-                        g.text(F::Semi, 16.0, &rel_time(unix_now() - memo.created), x + _w - pad, y + pad + 22.0, 0x99ffffff, Align::Right);
+                        g.text(F::Semi, 16.0, &rel_time(unix_now() - memo.created), x + _w - pad, y + pad + 22.0, color::TEXT2, Align::Right);
                         let lines = wd::wrap(g, F::Med, 21.0, &memo.content, _w - 2.0 * pad, ((h - 110.0) / 28.0).max(1.0) as usize);
                         for (k, l) in lines.iter().enumerate() {
                             g.text(F::Med, 21.0, l, x + pad, y + 88.0 + k as f32 * 28.0, 0xe6ffffff, Align::Left);
@@ -818,22 +819,22 @@ impl Apps {
             "claude" => {
                 let c = &self.claude();
                 g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, 0xffd97757);
-                g.glyph("sparkle", x + pad + 16.0, y + pad + 16.0, 18.0, 0xffffffff);
-                g.text(F::Semi, 20.0, "Claude", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+                g.glyph("sparkle", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
+                g.text(F::Semi, 20.0, "Claude", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
                 if !c.pending.is_empty() {
                     let t = format!("{} waiting", c.pending.len());
                     let tw = g.fonts.width(F::Bold, 16.0, &t) + 22.0;
-                    g.pill(x + _w - pad - tw, y + pad + 2.0, tw, 28.0, 14.0, 0xffff453a);
-                    g.text(F::Bold, 16.0, &t, x + _w - pad - tw / 2.0, y + pad + 22.0, 0xffffffff, Align::Center);
+                    g.pill(x + _w - pad - tw, y + pad + 2.0, tw, 28.0, 14.0, color::RED);
+                    g.text(F::Bold, 16.0, &t, x + _w - pad - tw / 2.0, y + pad + 22.0, color::WHITE, Align::Center);
                 }
                 let bw = _w - 2.0 * pad;
                 for (k, (label, v)) in [("5 hours", c.five), ("Week", c.week)].iter().enumerate() {
                     let by = y + 86.0 + k as f32 * 60.0;
                     g.text(F::Semi, 18.0, label, x + pad, by, 0xccffffff, Align::Left);
                     let t = v.map(|(p, _)| format!("{p:.0}%")).unwrap_or("—".into());
-                    g.text(F::Bold, 18.0, &t, x + pad + bw, by, 0xffffffff, Align::Right);
+                    g.text(F::Bold, 18.0, &t, x + pad + bw, by, color::WHITE, Align::Right);
                     let f = v.map(|(p, _)| p / 100.0).unwrap_or(0.0).clamp(0.0, 1.0);
-                    g.pill(x + pad, by + 12.0, bw, 8.0, 4.0, 0x26ffffff);
+                    g.pill(x + pad, by + 12.0, bw, 8.0, 4.0, color::FILL2);
                     if f > 0.0 {
                         g.pill(x + pad, by + 12.0, (bw * f).max(8.0), 8.0, 4.0, 0xffd97757);
                     }
@@ -844,8 +845,8 @@ impl Apps {
             "tv" => {
                 let t = &self.tv;
                 g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, if t.connected { green() } else { 0xff5e5ce6 });
-                g.glyph("remote", x + pad + 16.0, y + pad + 16.0, 18.0, 0xffffffff);
-                g.text(F::Semi, 20.0, "TV Remote", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+                g.glyph("remote", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
+                g.text(F::Semi, 20.0, "TV Remote", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
                 let name = if t.name.is_empty() { self.cfg.get("tv").map(|_| "Android TV".to_string()).unwrap_or("Not set up".into()) } else { t.name.clone() };
                 // wide: the little d-pad on the right, the name beside it; narrow (a tall
                 // half-width widget): the name across the top, the d-pad centred under it
@@ -858,14 +859,14 @@ impl Apps {
                 }
                 let name = g.fit(F::Bold, ns, &name, room);
                 let ny = if narrow { y + pad + 74.0 } else { y + h * 0.56 };
-                g.text(F::Bold, ns, &name, x + pad, ny, 0xffffffff, Align::Left);
+                g.text(F::Bold, ns, &name, x + pad, ny, color::WHITE, Align::Left);
                 let st = if t.connected { "Connected · A to open".to_string() } else if t.status.is_empty() { "A to open".into() } else { t.status.clone() };
                 let st = g.fit(F::Med, 18.0, &st, if narrow { _w - 2.0 * pad } else { _w - 2.0 * pad - 2.0 * dr - 16.0 });
-                g.text(F::Med, 18.0, &st, x + pad, y + h - 20.0, 0x99ffffff, Align::Left);
+                g.text(F::Med, 18.0, &st, x + pad, y + h - 20.0, color::TEXT2, Align::Left);
                 // little d-pad on the right
                 let (dx, dy) = if narrow { (x + _w / 2.0, (ny + 16.0 + y + h - 44.0) / 2.0) } else { (x + _w - pad - dr - 6.0, y + h / 2.0 + 10.0) };
                 g.circle(dx, dy, dr, 0x1fffffff);
-                g.circle(dx, dy, dr * 0.39, 0x33ffffff);
+                g.circle(dx, dy, dr * 0.39, color::FILL);
                 let o = dr * 0.68;
                 for d in ["up", "down", "left", "right"] {
                     let (ox, oy) = match d {
@@ -879,15 +880,15 @@ impl Apps {
             }
             "lan" => {
                 let l = &self.lan;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, 0xff0a84ff);
-                g.glyph("wifi", x + pad + 16.0, y + pad + 16.0, 16.0, 0xffffffff);
-                g.text(F::Semi, 20.0, "Network", x + pad + 42.0, y + pad + 23.0, 0xffffffff, Align::Left);
+                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, color::BLUE);
+                g.glyph("wifi", x + pad + 16.0, y + pad + 16.0, 16.0, color::WHITE);
+                g.text(F::Semi, 20.0, "Network", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
                 if l.devices.is_empty() {
                     g.text(F::Semi, 22.0, "See who's", x + pad, y + h * 0.58, 0xccffffff, Align::Left);
                     g.text(F::Semi, 22.0, "on your Wi-Fi", x + pad, y + h * 0.58 + 28.0, 0xccffffff, Align::Left);
                 } else {
-                    g.text(F::Bold, (h * 0.3).min(66.0), &l.devices.len().to_string(), x + pad, y + h * 0.64, 0xffffffff, Align::Left);
-                    g.text(F::Semi, 19.0, "devices", x + pad, y + h * 0.64 + 30.0, 0x99ffffff, Align::Left);
+                    g.text(F::Bold, (h * 0.3).min(66.0), &l.devices.len().to_string(), x + pad, y + h * 0.64, color::WHITE, Align::Left);
+                    g.text(F::Semi, 19.0, "devices", x + pad, y + h * 0.64 + 30.0, color::TEXT2, Align::Left);
                 }
                 let foot = if l.scanning { "Scanning…".to_string() } else { l.when.map(|t| format!("Scanned {}", ago(t))).unwrap_or("A to scan".into()) };
                 g.text(F::Med, 17.0, &foot, x + pad, y + h - 20.0, 0x80ffffff, Align::Left);

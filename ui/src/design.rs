@@ -5,9 +5,39 @@
 //! names) are functions every screen calls. Nothing outside this file should pick its own
 //! corner radius, glass or focus glow.
 //!
-//! Sections: shape (radius), glass, focus, grid sizes, tiles.
+//! Sections: colour, shape (radius), glass, focus, grid sizes, tiles.
 use crate::gfx::{self, Align, F, Gfx, W};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+// ---------------------------------------------------------------- colour
+
+/// Saran's colours (ARGB). Apple's dark system values plus Saran's own. Text has four
+/// levels: WHITE (primary), TEXT2 (secondary, 60 %), TEXT3 (30 %), TEXT4 (18 %).
+pub mod color {
+    pub const WHITE: u32 = 0xffffffff;
+    pub const TEXT2: u32 = 0x99ffffff;
+    pub const TEXT3: u32 = 0x4dffffff;
+    pub const TEXT4: u32 = 0x2effffff;
+    pub const BLACK: u32 = 0xff000000;
+    /// See-through white fills: a highlight (FILL) and a softer one (FILL2).
+    pub const FILL: u32 = 0x33ffffff;
+    pub const FILL2: u32 = 0x26ffffff;
+    /// Surfaces, darkest to lightest.
+    pub const BG: u32 = 0xff1c1c1e;
+    pub const RAISED: u32 = 0xff2c2c2e;
+    pub const PRESSED: u32 = 0xff3a3a3c;
+    pub const SEPARATOR: u32 = 0xff48484a;
+    /// System accents.
+    pub const BLUE: u32 = 0xff0a84ff;
+    pub const GREEN: u32 = 0xff30d158;
+    pub const RED: u32 = 0xffff453a;
+    pub const ORANGE: u32 = 0xffff9f0a;
+    pub const YELLOW: u32 = 0xffffd60a;
+    pub const GRAY: u32 = 0xff8e8e93;
+    /// Saran's own: its red (the default accent) and Panchang's saffron.
+    pub const SARAN_RED: u32 = 0xffc71432;
+    pub const SAFFRON: u32 = 0xffff9933;
+}
 
 // ---------------------------------------------------------------- shape
 
@@ -61,7 +91,7 @@ pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     g.shadow(x, y, w, h, r, 0.6);
     g.pill(x, y, w, h, r, if tint == NONE { 0x1fffffff } else { tint });
-    g.pill_gradient(x, y, w, h, r, 0x26ffffff, 0x26000000);
+    g.pill_gradient(x, y, w, h, r, color::FILL2, 0x26000000);
     g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
     g.pill_gradient(x + r * 0.7, y + 0.5, w - r * 1.4, 2.0, 1.0, 0xb3ffffff, 0x00ffffff);
 }
@@ -137,7 +167,7 @@ pub fn tile(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, tint: u32, k: f32) -> (
 /// The name under a tile whose resting top-left is (x, y) and width `w`.
 pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
     let t = g.fit(F::Semi, NAME, s, room);
-    g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, if on { 0xffffffff } else { 0xe6ffffff }, Align::Center);
+    g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, if on { color::WHITE } else { 0xe6ffffff }, Align::Center);
 }
 
 /// Where an app's picture goes on a tile drawn at (x, y, w): (x, y, size).

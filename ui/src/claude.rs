@@ -3,6 +3,7 @@
 //! (and wakes the screen). A = Allow, X = Deny, B = leave it to the laptop.
 //!
 //! Settings come from private/accounts.cfg (hw::conf): bridge=, bridge_key=.
+use crate::design::color;
 use crate::gfx::{Align, F, Gfx, H, W};
 use crate::widgets as wd;
 use std::collections::HashSet;
@@ -161,8 +162,8 @@ impl Watcher {
         g.pill(x, y, w, h, 40.0, 0x40000000);
         // header
         g.circle(x + 58.0, y + 60.0, 28.0, ORANGE);
-        g.glyph("sparkle", x + 58.0, y + 60.0, 30.0, 0xffffffff);
-        g.text(F::Bold, 28.0, "Claude is asking", x + 102.0, y + 56.0, 0xffffffff, Align::Left);
+        g.glyph("sparkle", x + 58.0, y + 60.0, 30.0, color::WHITE);
+        g.text(F::Bold, 28.0, "Claude is asking", x + 102.0, y + 56.0, color::WHITE, Align::Left);
         let more = self.status.pending.len().saturating_sub(1);
         let sub = format!("{} · {}{}", a.tool, if a.project.is_empty() { self.status.host.clone() } else { a.project.clone() }, if more > 0 { format!(" · {more} more") } else { String::new() });
         let sub = g.fit(F::Med, 19.0, &sub, w - 140.0);
@@ -176,24 +177,24 @@ impl Watcher {
         // time left
         let left = self.seconds_left(&a);
         let frac = left as f32 / WAIT_SECS as f32;
-        g.pill(bx, by + 168.0, bw, 6.0, 3.0, 0x26ffffff);
-        g.pill(bx, by + 168.0, (bw * frac).max(6.0), 6.0, 3.0, if left < 20 { 0xffff453a } else { ORANGE });
-        g.text(F::Med, 16.0, &format!("{left}s, then it asks on the laptop"), bx, by + 200.0, 0x99ffffff, Align::Left);
+        g.pill(bx, by + 168.0, bw, 6.0, 3.0, color::FILL2);
+        g.pill(bx, by + 168.0, (bw * frac).max(6.0), 6.0, 3.0, if left < 20 { color::RED } else { ORANGE });
+        g.text(F::Med, 16.0, &format!("{left}s, then it asks on the laptop"), bx, by + 200.0, color::TEXT2, Align::Left);
         // buttons
         let (b_y, b_h) = (y + h - 92.0, 66.0);
         let half = (w - 60.0 - 16.0) / 2.0;
         let deny_x = x + 30.0;
         let allow_x = deny_x + half + 16.0;
-        g.pill(deny_x, b_y, half, b_h, b_h / 2.0, 0x33ffffff);
-        g.pill(allow_x, b_y, half, b_h, b_h / 2.0, 0xff0a84ff);
+        g.pill(deny_x, b_y, half, b_h, b_h / 2.0, color::FILL);
+        g.pill(allow_x, b_y, half, b_h, b_h / 2.0, color::BLUE);
         let badge = |g: &mut Gfx, cx: f32, cy: f32, t: &str, bg: u32, fg: u32| {
             g.circle(cx, cy, 15.0, bg);
             g.text(F::Bold, 16.0, t, cx, cy + 6.0, fg, Align::Center);
         };
-        badge(g, deny_x + half / 2.0 - 52.0, b_y + b_h / 2.0, "X", 0xffffffff, 0xff1c1c1e);
-        g.text(F::Bold, 24.0, "Deny", deny_x + half / 2.0 + 14.0, b_y + b_h / 2.0 + 9.0, 0xffffffff, Align::Center);
-        badge(g, allow_x + half / 2.0 - 56.0, b_y + b_h / 2.0, "A", 0xffffffff, 0xff0a84ff);
-        g.text(F::Bold, 24.0, "Allow", allow_x + half / 2.0 + 12.0, b_y + b_h / 2.0 + 9.0, 0xffffffff, Align::Center);
+        badge(g, deny_x + half / 2.0 - 52.0, b_y + b_h / 2.0, "X", color::WHITE, color::BG);
+        g.text(F::Bold, 24.0, "Deny", deny_x + half / 2.0 + 14.0, b_y + b_h / 2.0 + 9.0, color::WHITE, Align::Center);
+        badge(g, allow_x + half / 2.0 - 56.0, b_y + b_h / 2.0, "A", color::WHITE, color::BLUE);
+        g.text(F::Bold, 24.0, "Allow", allow_x + half / 2.0 + 12.0, b_y + b_h / 2.0 + 9.0, color::WHITE, Align::Center);
         wd::hints(g, &[], &[("B", "Ask on the laptop")]);
     }
 }

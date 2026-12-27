@@ -1,5 +1,6 @@
 //! Logs: every log Saran and its apps write, listed newest first, and a full-screen
 //! viewer (Settings > Logs). Errors are red and warnings orange, so a problem stands out.
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::{Align, Gfx, F, H, W};
 use saranpod_ui::widgets as wd;
 use std::time::SystemTime;
@@ -178,9 +179,9 @@ impl Viewer {
         if !self.loaded {
             self.load(g);
         }
-        g.fill(0xff000000);
+        g.fill(color::BLACK);
         wd::status(g, sys, 48.0, W as f32 - 48.0);
-        g.text(F::Bold, 34.0, &self.log.name, X0, 104.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 34.0, &self.log.name, X0, 104.0, color::WHITE, Align::Left);
         let n = self.lines.len();
         let shown = format!("{} lines · {}", n, self.log.info());
         g.text(F::Med, 19.0, &shown, wd::RAIL_EDGE, 104.0, 0x80ffffff, Align::Right);
