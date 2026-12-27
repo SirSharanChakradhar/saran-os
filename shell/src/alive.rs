@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 // Sizes come from saranpod_ui::design, the one place every grid takes them from.
-use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, PITCH, TITLE, WIDGET as WS};
+use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, TITLE, WIDGET as WS};
 const SUB: f32 = NAME; // a widget's second line
 const WY: f32 = 84.0; // widgets' top
 const IY: f32 = 424.0; // first app row's top
@@ -343,7 +343,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         if !LIVE.contains(&launch.as_str()) {
             crate::draw_tile_art(g, app, launch, x, y, w);
         }
-        design::name(g, &crate::dock_name(launch), cx0, cy0, IS, PITCH - 8.0, on);
+        design::name(g, &crate::dock_name(launch), cx0, cy0, IS, design::NAME_ROOM, on);
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {

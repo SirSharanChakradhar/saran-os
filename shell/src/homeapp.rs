@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 const BG: u32 = 0xff0b0b0d;
-const COLS: usize = 3;
+const COLS: usize = 2; // two cards across, wide enough for names (like the Home app)
 
 #[derive(Clone, Default)]
 pub struct Ent {
@@ -263,7 +263,8 @@ fn look(e: &Ent) -> (&'static str, String) {
         "media_player" => capital(&e.state),
         "scene" | "script" => "Run".into(),
         "climate" => capital(&e.state),
-        "weather" => if e.extra.is_empty() { capital(&e.state) } else { format!("{} · {}", capital(&e.state), e.extra) },
+        // the temperature first: it is what gets cut when the words are long
+        "weather" => if e.extra.is_empty() { weather_words(&e.state) } else { format!("{} · {}", e.extra, weather_words(&e.state)) },
         "person" => match e.state.as_str() {
             "home" => "Home".into(),
             "not_home" => "Away".into(),
@@ -280,6 +281,23 @@ fn look(e: &Ent) -> (&'static str, String) {
         }
     };
     (glyph, words)
+}
+
+/// Home Assistant's weather codes in plain words.
+fn weather_words(s: &str) -> String {
+    match s {
+        "partlycloudy" => "Partly cloudy".into(),
+        "clear-night" => "Clear".into(),
+        "lightning" => "Storms".into(),
+        "lightning-rainy" => "Storms and rain".into(),
+        "snowy-rainy" => "Sleet".into(),
+        "windy-variant" => "Windy".into(),
+        "pouring" => "Heavy rain".into(),
+        "rainy" => "Rain".into(),
+        "snowy" => "Snow".into(),
+        "exceptional" => "Unusual weather".into(),
+        z => capital(z),
+    }
 }
 
 fn capital(s: &str) -> String {

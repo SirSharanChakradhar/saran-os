@@ -43,6 +43,14 @@ fn spring(t: f32) -> f32 {
 }
 
 impl Island {
+    /// Take the current volume and brightness as known, without showing them: for a
+    /// change the user didn't make with the level keys (the Flashlight lighting the screen).
+    pub fn quiet(&mut self) {
+        let s = saranpod_hw::load();
+        self.last = Some((s.volume(), s.brightness, s.mute));
+        self.polled = Instant::now();
+    }
+
     /// Look at the saved volume and brightness; open the island when one changed.
     /// Returns true while it needs drawing.
     pub fn poll(&mut self) -> bool {

@@ -1025,6 +1025,7 @@ struct App {
     home_partial: bool,        // this frame only the music card changed
     opening: Option<(&'static str, String, String)>, // (icon kind, icon name, label): the app being opened
     spot: Option<spotlight::Spot>, // Spotlight open (X on Home)
+    cc_return: Option<(usize, &'static str)>, // a screen opened from Control Centre (tile, screen): B goes back
 }
 
 impl App {
@@ -2426,7 +2427,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 let on = i == ai;
                 let (x, y, w, _) = design::tile(g, x0, y0, ICON, ICON, design::NONE, on as u8 as f32);
                 draw_tile_art(g, app, cmd, x, y, w);
-                design::name(g, an, x0, y0, ICON, PITCH - 8.0, on);
+                design::name(g, an, x0, y0, ICON, design::NAME_ROOM, on);
             }
             // Y pins the highlighted app to the dock; X opens its menu (consoles have neither)
             match list.get(ai).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:")) {
@@ -2932,7 +2933,7 @@ const CC_GAP: f32 = 24.0;
 fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
     // centred in the room left of the side rail
     let x0 = (wd::RAIL_EDGE + 26.0 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
-    let y0 = 150.0;
+    let y0 = 96.0;
     let col = |c: f32| x0 + c * (CC_U + CC_GAP);
     let big = 2.0 * CC_U + CC_GAP;
     let y1 = y0 + big + CC_GAP;
@@ -3070,18 +3071,15 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
     let x0 = items[0].1;
     let x1 = items[3].1 + items[3].3;
 
-    // header: Wi-Fi name on the left; audio + battery on the right (iOS 27)
+    // header: only the battery, top right (the Wi-Fi name is in its tile)
     let wifi = app.sys.wifi();
     let st = app.stats.clone();
-    g.wifi(x0 + 16.0, 100.0, wifi, color::WHITE);
     let ssid = if wifi && !st.ssid.is_empty() { st.ssid.clone() } else { "Not connected".into() };
-    g.text(F::Semi, size::CAPTION, &ssid, x0 + 46.0, 110.0, color::WHITE, Align::Left);
     let (pct, chg) = app.sys.battery();
-    g.battery(x1 - 56.0, 100.0, pct, chg, color::WHITE);
+    g.battery(x1 - 56.0, 52.0, pct, chg, color::WHITE);
     let (rk, rn) = app.sys.audio_out();
-    if rk == "headphones" || rk == "bluetooth" {
-        g.glyph(app.sys.audio_icon(), x1 - 92.0, 100.0, 26.0, color::WHITE);
-    }
+    // the Brick's own speaker is just "Speaker" here (the name fits; it's clearly this Brick)
+    let rn = if rk == "speaker" { "Speaker".to_string() } else { rn };
 
     for (i, &(id, x, y, w, h)) in items.iter().enumerate() {
         let on = i == sel;
@@ -3111,19 +3109,20 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
             }
             "conn" => {
                 g.glass(x, y, w, h, r);
-                let c1 = (x + w * 0.29, y + h * 0.33);
-                let c2 = (x + w * 0.71, y + h * 0.33);
-                // the switch shows the radio; the line under it, the network
+                // two rows, like the pills below: a round switch, its name, and its state
                 let radio = saranpod_hw::load().wifi;
-                let fg = switch(g, c1.0, c1.1, 50.0, radio, 0x40ffffff);
-                g.glyph("wifi", c1.0, c1.1 - 4.0, 46.0, fg);
-                let fg = switch(g, c2.0, c2.1, 50.0, st.bt_on, 0x40ffffff);
-                g.glyph("bluetooth", c2.0, c2.1, 44.0, fg);
-                let sw = g.fit(F::Semi, size::CAPTION, if wifi { &ssid } else if radio { "On" } else { "Off" }, w * 0.44);
-                g.text(F::Semi, size::CAPTION, "Wi-Fi", c1.0, y + h * 0.7, color::WHITE, Align::Center);
-                g.text(F::Med, size::CAPTION, &sw, c1.0, y + h * 0.7 + 26.0, 0xb3ffffff, Align::Center);
-                g.text(F::Semi, size::CAPTION, "Bluetooth", c2.0, y + h * 0.7, color::WHITE, Align::Center);
-                g.text(F::Med, size::CAPTION, if st.bt_on { "On" } else { "Off" }, c2.0, y + h * 0.7 + 26.0, 0xb3ffffff, Align::Center);
+                let net = if wifi { ssid.as_str() } else if radio { "On" } else { "Off" };
+                let rows = [("wifi", "Wi-Fi", net, radio), ("bluetooth", "Bluetooth", if st.bt_on { "On" } else { "Off" }, st.bt_on)];
+                for (k, (glyph, name, sub, lit)) in rows.into_iter().enumerate() {
+                    let cy = y + h * (0.27 + 0.46 * k as f32);
+                    let cx = x + 58.0;
+                    let fg = switch(g, cx, cy, 36.0, lit, 0x40ffffff);
+                    g.glyph(glyph, cx, cy - if glyph == "wifi" { 3.0 } else { 0.0 }, 34.0, fg);
+                    let room = w - 112.0 - 14.0;
+                    g.text(F::Semi, size::CAPTION, name, x + 112.0, cy - 4.0, color::WHITE, Align::Left);
+                    let sub = g.fit(F::Med, size::CAPTION, sub, room);
+                    g.text(F::Med, size::CAPTION, &sub, x + 112.0, cy + 26.0, color::TEXT2, Align::Left);
+                }
             }
             "media" => {
                 g.glass(x, y, w, h, r);
@@ -3131,7 +3130,10 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 let (ax, ay, asz) = (x + 24.0, y + 24.0, 96.0);
                 match app.art.clone().filter(|_| ms.song.is_some()) {
                     Some(img) => g.image(&img, ax, ay, asz, asz, 16.0, 1.0),
-                    None => g.pill(ax, ay, asz, asz, 16.0, color::FILL),
+                    None => {
+                        g.pill(ax, ay, asz, asz, 16.0, color::FILL);
+                        g.glyph("now", ax + asz / 2.0, ay + asz / 2.0, 44.0, color::TEXT2);
+                    }
                 }
                 g.circle(x + w - 52.0, y + 52.0, 28.0, color::FILL);
                 g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { color::WHITE } else { blue });
@@ -3169,25 +3171,30 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                     }
                 };
                 g.glass(x, y, w, h, r);
-                let fg = switch(g, x + h / 2.0, y + h / 2.0, 30.0, on, 0x40ffffff);
-                g.glyph(glyph, x + h / 2.0, y + h / 2.0, 34.0, fg);
-                g.text(F::Semi, size::CAPTION, name, x + h - 2.0, y + h / 2.0 - 4.0, color::WHITE, Align::Left);
-                let sub = g.fit(F::Med, size::CAPTION, &sub, w - h - 16.0);
-                g.text(F::Med, size::CAPTION, &sub, x + h - 2.0, y + h / 2.0 + 27.0, 0xb3ffffff, Align::Left);
+                let cy = y + h / 2.0;
+                let fg = switch(g, x + 44.0, cy, 30.0, on, 0x40ffffff);
+                g.glyph(glyph, x + 44.0, cy, 30.0, fg);
+                g.text(F::Semi, size::CAPTION, name, x + 88.0, cy - 4.0, color::WHITE, Align::Left);
+                let sub = g.fit(F::Med, size::CAPTION, &sub, w - 88.0 - 24.0);
+                g.text(F::Med, size::CAPTION, &sub, x + 88.0, cy + 26.0, color::TEXT2, Align::Left);
             }
             "audio" => {
                 g.glass(x, y, w, h, r);
-                g.circle(x + h / 2.0, y + h / 2.0, 42.0, 0xf2ffffff);
-                g.glyph(app.sys.audio_icon(), x + h / 2.0, y + h / 2.0, 40.0, if rk == "speaker" || noir { color::BG } else { 0xffff375f });
-                let n = g.fit(F::Semi, size::CAPTION, &rn, w - h - 20.0);
-                g.text(F::Semi, size::CAPTION, &n, x + h + 6.0, y + h / 2.0 - 4.0, color::WHITE, Align::Left);
-                let o = g.fit(F::Med, size::CAPTION, "Output", w - h - 20.0);
-                g.text(F::Med, size::CAPTION, &o, x + h + 6.0, y + h / 2.0 + 27.0, 0xb3ffffff, Align::Left);
+                // the same shape as the Wi-Fi rows: circle at 58, words at 112
+                let cy = y + h / 2.0;
+                g.circle(x + 58.0, cy, 36.0, 0xf2ffffff);
+                g.glyph(app.sys.audio_icon(), x + 58.0, cy, 34.0, if rk == "speaker" || noir { color::BG } else { 0xffff375f });
+                let n = g.fit(F::Semi, size::CAPTION, &rn, w - 112.0 - 20.0);
+                g.text(F::Semi, size::CAPTION, &n, x + 112.0, cy - 4.0, color::WHITE, Align::Left);
+                g.text(F::Med, size::CAPTION, "Output", x + 112.0, cy + 26.0, color::TEXT2, Align::Left);
             }
             _ => {
                 let confirm = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false) && on;
-                if confirm || !noir {
-                    g.circle(x + w / 2.0, y + h / 2.0, w / 2.0, if confirm { color::RED } else { 0x40ffffff });
+                if confirm {
+                    g.circle(x + w / 2.0, y + h / 2.0, w / 2.0, color::RED);
+                } else if !noir {
+                    // the same glass as every other control here
+                    g.glass(x, y, w, h, w / 2.0);
                 } else {
                     switch(g, x + w / 2.0, y + h / 2.0, w / 2.0, false, 0);
                 }
@@ -3209,7 +3216,8 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         }
     }
     let id = items[sel].0;
-    let left: &[(&str, &str)] = if matches!(id, "bright" | "vol") { &[("↕", "Adjust"), ("↔", "Move")] } else { &[("D-PAD", "Move")] };
+    // "D-pad: move" is obvious and sat on the last row; only the sliders explain themselves
+    let left: &[(&str, &str)] = if matches!(id, "bright" | "vol") { &[("↕", "Adjust")] } else { &[] };
     let a = match id {
         "bright" | "vol" => None,
         "restart" | "power" => Some("Press twice"),
@@ -3362,6 +3370,7 @@ fn main() {
         home_partial: false,
         opening: None,
         spot: None,
+        cc_return: None,
     };
     for l in resume.lines() {
         match l.split_once('=') {
@@ -3415,6 +3424,7 @@ fn main() {
     let mut island = saranpod_ui::island::Island::default();
     let mut dynamic = saranpod_ui::notify::Dyn::default();
     let mut island_was = false;
+    let mut torch_was = false; // the Flashlight was open last frame
     // the battery watcher: (last checked, charging, the lowest warning given)
     let mut batt_watch: (Instant, Option<bool>, u32) = (Instant::now(), None, 100);
     let mut last_poll = Instant::now() - Duration::from_secs(10);
@@ -3528,8 +3538,17 @@ fn main() {
                     if app.apps.open.is_some() {
                         // test presses can't allow/deny in the Claude app either
                         let answering = app.apps.open == Some("claude") && (button_idx == B_A || button_idx == B_X);
+                        let was = app.apps.open;
                         if !(which == TEST_PAD && answering) {
                             app.apps.button(button_idx);
+                        }
+                        // opened from Control Centre: B goes back there (MENU still goes Home)
+                        if app.apps.open.is_none() {
+                            if let Some((sel, id)) = app.cc_return.take() {
+                                if button_idx == B_B && was == Some(id) {
+                                    app.cc = Some(sel);
+                                }
+                            }
                         }
                         // Gallery: Y made a photo the wallpaper
                         if let Some(p) = app.apps.stock.gallery.want_wallpaper.take() {
@@ -3596,6 +3615,7 @@ fn main() {
                                 "sleep" => app.sleep_req = true,
                                 "torch" | "notifs" => {
                                     app.cc = None;
+                                    app.cc_return = Some((sel, id));
                                     app.apps.open(id);
                                 }
                                 "home" => {
@@ -4194,6 +4214,11 @@ fn main() {
         if !screen_on {
             continue;
         }
+        // the Flashlight lights the screen and puts it back: not a level change to show
+        if app.apps.open == Some("torch") || torch_was {
+            island.quiet();
+        }
+        torch_was = app.apps.open == Some("torch");
         let island_live = island.poll();
         // the system tells you: charger in or out, battery low (20 %, then 10 %)
         if batt_watch.0.elapsed() > Duration::from_secs(5) {
