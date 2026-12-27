@@ -147,9 +147,15 @@ fn local_hm(iso: &str) -> String {
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
     let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
     let mut off = tp[0] * 3600 + tp[1] * 60;
-    if let Some(z) = t.get(8..).filter(|z| z.len() >= 6) {
-        let sign = if z.starts_with('-') { -1 } else { 1 };
-        off -= sign * (n(&z[1..3]) * 3600 + n(&z[4..6]) * 60);
+    // the zone comes after the seconds and any fraction ("08:44:12.123456+00:00", "...Z"):
+    // find its sign, not the first characters after the seconds
+    let rest = t.get(8..).unwrap_or("");
+    if let Some(i) = rest.find(['+', '-']) {
+        let z = &rest[i..];
+        if z.len() >= 6 {
+            let sign = if z.starts_with('-') { -1 } else { 1 };
+            off -= sign * (n(&z[1..3]) * 3600 + n(&z[4..6]) * 60);
+        }
     }
     let unix = days * 86400 + off;
     let tt = unix as libc::time_t;
@@ -565,5 +571,20 @@ impl HomeApp {
             g.text(F::Med, size::CAPTION, "Nothing here yet", (gx + right) / 2.0, top + 60.0, 0x80ffffff, Align::Center);
         }
         side_rail(g, &rail, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_hm;
+    #[test]
+    fn sun_times_with_fractions_and_zones() {
+        // SAFETY: set once before any time call in this test
+        unsafe { std::env::set_var("TZ", "AEST-10") };
+        // 08:44 UTC is 6:44 pm in Brisbane, however Home Assistant writes it
+        assert_eq!(local_hm("2026-12-27T08:44:12.123456+00:00"), "6:44 pm");
+        assert_eq!(local_hm("2026-12-27T08:44:12+00:00"), "6:44 pm");
+        assert_eq!(local_hm("2026-12-27T18:44:12.5+10:00"), "6:44 pm");
+        assert_eq!(local_hm("2026-12-27T08:44:12Z"), "6:44 pm");
     }
 }
