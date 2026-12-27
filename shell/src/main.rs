@@ -3812,7 +3812,7 @@ fn main() {
                                             }
                                         }
                                     }
-                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open("panchang"),
+                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open(if app.pin_sel == 1 { "calapp" } else { "panchang" }),
                                     Zone::Grid if app.cfg.layout == 1 => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
                                         match launch.strip_prefix("app:") {

@@ -11,18 +11,22 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-// One step smaller than the iPhone mini, as the mini is one step smaller than the Pro
-// (each size × mini/Pro again): widget 412 → 391 → 371, grid 882 → 829 → 779, icon 157 → 151 → 145.
-const M: f32 = 122.0; // side margin: (1024 − 779) / 2
-const WY: f32 = 88.0; // widgets' top
-const WS: f32 = 371.0; // small widget
-const WGAP: f32 = 37.0; // 779 − 2 × 371
-const WR: f32 = 52.0; // widget corner
-const IY: f32 = 525.0; // app row's top
-const IS: f32 = 145.0; // app icon
-const IR: f32 = 33.0; // icon corner
-const PITCH: f32 = 211.0; // (779 − 145) / 3
-const NAME: f32 = 29.0; // names under widgets and apps
+// Three small widgets across and six apps a row, in iPhone proportions: a small widget
+// covers two icon columns, and an icon is 0.387 of a small widget (60 pt / 155 pt).
+const M: f32 = 64.0; // side margin
+const WY: f32 = 84.0; // widgets' top
+const WS: f32 = 280.0; // small widget: (1024 − 2 × 64 − 2 × 28) / 3
+const WGAP: f32 = 28.0;
+const WR: f32 = 40.0; // widget corner
+const IY: f32 = 424.0; // first app row's top
+const ROWH: f32 = 168.0; // one app row to the next
+const COLS: usize = 6;
+const IS: f32 = 108.0; // app icon: 280 × 0.387
+const IR: f32 = 24.0; // icon corner
+const PITCH: f32 = 157.6; // (896 − 108) / 5
+const NAME: f32 = 26.0; // names under widgets and apps (Saran's smallest text)
+const TITLE: f32 = 30.0; // a widget's main line
+const SUB: f32 = 26.0; // its second line
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT: f32 = 1.06; // a focused item grows this much
 const LIFT_MS: f32 = 140.0;
@@ -64,9 +68,9 @@ pub fn busy(app: &App) -> bool {
 
 /// The four apps in the row: Home's pinned apps first, then Saran's own.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
-    let mut v: Vec<String> = cfg.pins.iter().take(4).cloned().collect();
-    for d in ["app:gallery", "app:homeapp", "app:notes", "app:panchang", "app:weather", "app:calc"] {
-        if v.len() >= 4 {
+    let mut v: Vec<String> = cfg.pins.iter().take(2 * COLS).cloned().collect();
+    for d in ["app:gallery", "app:homeapp", "app:notes", "app:weather", "app:calc", "app:clockapp", "app:torch", "app:files", "app:storeapp", "app:batteryapp", "app:fitapp", "app:notifs"] {
+        if v.len() >= 2 * COLS {
             break;
         }
         if !v.iter().any(|p| p == d) {
@@ -78,11 +82,17 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
 
 /// Where everything sits, for moving focus: the music widget, the Panchang widget, the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (M + WS + WGAP, WY, WS, WS))];
+    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (M + WS + WGAP, WY, WS, WS)), (Zone::Pin, 1, (M + 2.0 * (WS + WGAP), WY, WS, WS))];
     for k in 0..apps(&app.cfg).len() {
-        t.push((Zone::Grid, k, (M + k as f32 * PITCH, IY, IS, IS)));
+        let (x, y) = cell(k);
+        t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
+}
+
+/// Top-left of app k in the grid.
+fn cell(k: usize) -> (f32, f32) {
+    (M + (k % COLS) as f32 * PITCH, IY + (k / COLS) as f32 * ROWH)
 }
 
 fn focused(app: &App, z: Zone, i: usize) -> bool {
@@ -304,9 +314,11 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 fn foreground(g: &mut Gfx, app: &mut App) {
     music_widget(g, app);
     panchang_widget(g, app);
+    calendar_widget(g, app);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
-        let (x, y, w, h) = lift_k((2, k), M + k as f32 * PITCH, IY, IS, IS);
+        let (cx0, cy0) = cell(k);
+        let (x, y, w, h) = lift_k((2, k), cx0, cy0, IS, IS);
         g.shadow(x, y, w, h, IR, if on { 0.9 } else { 0.5 });
         g.pill_gradient(x, y, w, h, IR, 0xff3c3a46, 0xff1b1a21);
         if on {
@@ -317,8 +329,8 @@ fn foreground(g: &mut Gfx, app: &mut App) {
             Some(key) => crate::draw_app_icon(g, app, "stock", key, x + (w - s) / 2.0, y + (h - s) / 2.0, s),
             None => crate::draw_app_icon(g, app, "app", &crate::pak_name(launch), x + (w - s) / 2.0, y + (h - s) / 2.0, s),
         }
-        let name = g.fit(F::Semi, NAME, &crate::dock_name(launch), PITCH - 12.0);
-        g.text(F::Semi, NAME, &name, M + k as f32 * PITCH + IS / 2.0, IY + IS + 36.0, 0xffffffff, Align::Center);
+        let name = g.fit(F::Semi, NAME, &crate::dock_name(launch), PITCH - 8.0);
+        g.text(F::Semi, NAME, &name, cx0 + IS / 2.0, cy0 + IS + 31.0, 0xffffffff, Align::Center);
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
@@ -356,11 +368,12 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
         None => ("Not Playing".to_string(), "Press A for Music".to_string()),
     };
     let tw = w - 2.0 * pad;
-    let title = g.fit(F::Bold, 40.0 * k, &title, tw);
-    let artist = g.fit(F::Med, 32.0 * k, &artist, tw);
-    g.text(F::Bold, 40.0 * k, &title, x + pad, y + h - pad - 50.0 * k, 0xffffffff, Align::Left);
-    g.text(F::Med, 32.0 * k, &artist, x + pad, y + h - pad - 8.0 * k, 0xb3ffffff, Align::Left);
-    g.text(F::Semi, NAME, "Music", M + WS / 2.0, WY + WS + 38.0, 0xffffffff, Align::Center);
+    let k2 = w / WS; // text grows with the lift only
+    let title = g.fit(F::Bold, TITLE * k2, &title, tw);
+    let artist = g.fit(F::Med, SUB * k2, &artist, tw);
+    g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
+    g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
+    g.text(F::Semi, NAME, "Music", M + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
 }
 
 /// Three little level bars, top right of the music widget: they move while the song plays
@@ -404,33 +417,60 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let at = |t: i64| {
         let l = t + off;
         let (hh, mm) = ((l / 3600).rem_euclid(24), (l / 60).rem_euclid(60));
-        format!("{}:{:02}{}", if hh % 12 == 0 { 12 } else { hh % 12 }, mm, if hh < 12 { " am" } else { " pm" })
+        let h12 = if hh % 12 == 0 { 12 } else { hh % 12 };
+        let ap = if hh < 12 { " am" } else { " pm" };
+        if mm == 0 { format!("{h12}{ap}") } else { format!("{h12}:{mm:02}{ap}") }
     };
     let pk = if d.paksha.starts_with("Krishna") { "Krishna" } else { "Shukla" };
-    let tithi = if d.tithi.0 == "Purnima" || d.tithi.0 == "Amavasya" { d.tithi.0.clone() } else { format!("{pk} {}", d.tithi.0) };
+    let tithi = d.tithi.0.clone();
+    // the fortnight as a small saffron word beside the moon (full and new moon need none)
+    if tithi != "Purnima" && tithi != "Amavasya" {
+        let k2 = w / WS;
+        g.text(F::Bold, 22.0 * k2, &pk.to_uppercase(), x + w - pad, y + pad + 22.0 * k2, 0xffff9933, Align::Right);
+    }
     let tw = w - 2.0 * pad;
     // a long name gets smaller before it is cut
-    let mut ts = 40.0 * k;
-    while ts > 32.0 * k && g.fonts.width(F::Bold, ts, &tithi) > tw {
+    let k2 = w / WS;
+    let mut ts = TITLE * k2;
+    while ts > SUB * k2 && g.fonts.width(F::Bold, ts, &tithi) > tw {
         ts -= 1.0;
     }
     let tithi = g.fit(F::Bold, ts, &tithi, tw);
-    g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 50.0 * k, 0xffffffff, Align::Left);
+    g.text(F::Bold, ts, &tithi, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
     // Rahu Kalam while it is still ahead today, else the nakshatra
     let line = match d.kalam.iter().find(|q| q.0 == "Rahu Kalam" && q.2 > now) {
         Some(r) => {
             let (a, b) = (at(r.1), at(r.2));
             // "5:00 – 6:44 pm" when both are in the same half of the day
             match (a.rsplit_once(' '), b.rsplit_once(' ')) {
-                (Some((a0, ha)), Some((_, hb))) if ha == hb => format!("Rahu {a0} – {b}"),
+                (Some((a0, ha)), Some((_, hb))) if ha == hb => format!("Rahu {a0}–{b}"),
                 _ => format!("Rahu {a} – {b}"),
             }
         }
         None => d.nakshatra.0.clone(),
     };
-    let line = g.fit(F::Semi, 30.0 * k, &line, tw);
-    g.text(F::Semi, 30.0 * k, &line, x + pad, y + h - pad - 8.0 * k, 0xffffb35c, Align::Left);
-    g.text(F::Semi, NAME, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 38.0, 0xffffffff, Align::Center);
+    let line = g.fit(F::Semi, SUB * k2, &line, tw);
+    g.text(F::Semi, SUB * k2, &line, x + pad, y + h - pad - 4.0 * k2, 0xffffb35c, Align::Left);
+    g.text(F::Semi, NAME, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
+}
+
+fn calendar_widget(g: &mut Gfx, app: &mut App) {
+    let on = focused(app, Zone::Pin, 1);
+    let (x, y, w, h) = lift_k((1, 1), M + 2.0 * (WS + WGAP), WY, WS, WS);
+    let k2 = w / WS;
+    let pad = 28.0 * k2;
+    g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
+    g.pill_gradient(x, y, w, h, WR, 0xff2c2c30, 0xff161618);
+    if on {
+        g.focus_card(x, y, w, h, WR);
+    }
+    let (wd, d, mo) = saranpod_ui::date();
+    const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, 0xffff453a, Align::Left);
+    g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, 0xffffffff, Align::Left);
+    g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, 0x99ffffff, Align::Left);
+    g.text(F::Semi, NAME, "Calendar", M + 2.0 * (WS + WGAP) + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
 }
 
 /// The moon as it looks tonight: lit fraction and side (flipped south of the equator).
