@@ -621,6 +621,9 @@ fn pak_category(launch: &str) -> Option<usize> {
     }
 }
 
+/// Saran's own screens that open from Control Centre, not as apps.
+pub const CC_ONLY: [&str; 2] = ["torch", "notifs"];
+
 fn library() -> Vec<(String, Vec<AppEntry>)> {
     let hidden = hidden_apps();
     let all: Vec<AppEntry> = apps().into_iter().filter(|a| !hidden.contains(&a.1)).collect();
@@ -640,7 +643,8 @@ fn library() -> Vec<(String, Vec<AppEntry>)> {
     }
     out.push(("Other".into(), other));
     // Saran's own apps first
-    out.insert(0, ("Saran".into(), stock::STOCK.iter().map(|s| (s.1.to_string(), format!("app:{}", s.0))).collect()));
+    // (Flashlight and Notifications live in Control Centre, not as apps)
+    out.insert(0, ("Saran".into(), stock::STOCK.iter().filter(|s| !CC_ONLY.contains(&s.0)).map(|s| (s.1.to_string(), format!("app:{}", s.0))).collect()));
     out.retain(|c| !c.1.is_empty());
     out
 }
@@ -741,6 +745,7 @@ fn dock_apps() -> Vec<usize> {
 /// A dock entry's name: a Saran app ("app:<key>") by its stock name, a pak by its own.
 fn dock_name(p: &str) -> String {
     match p.strip_prefix("app:") {
+        Some("settings") => "Settings".to_string(),
         Some(k) => stock::STOCK.iter().find(|s| s.0 == k).map(|s| s.1.to_string()).unwrap_or_else(|| k.to_string()),
         None => display_name_of(&pak_name(p)),
     }
@@ -1421,6 +1426,14 @@ fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: 
 }
 
 fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
+    // live icons (design system): Clock shows the time, Settings is a gear
+    if kind == "stock" && name == "clockapp" {
+        let (h, m, sec, _) = time_at(None);
+        return saranpod_ui::design::clock_icon(g, x, y, s, h as u32, m as u32, sec as u32);
+    }
+    if kind == "stock" && name == "settings" {
+        return saranpod_ui::design::settings_icon(g, x, y, s, 0.0);
+    }
     if kind == "stock" && name == "calapp" {
         // Calendar shows today, like iOS: the weekday in red over the day's number
         let (wd, d, _) = saranpod_ui::date();
@@ -2934,6 +2947,8 @@ fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
         ("sleep", col(4.0), y1, CC_U, CC_U),
         ("settings", col(5.0), y1, CC_U, CC_U),
         ("home", col(0.0), y1 + CC_U + 50.0, big, 88.0),
+        ("torch", col(2.0), y1 + CC_U + 50.0, big, 88.0),
+        ("notifs", col(4.0), y1 + CC_U + 50.0, big, 88.0),
     ]
 }
 
@@ -3138,15 +3153,25 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                 }
                 g.skip(c + 70.0, cy, 26.0, 0xb3ffffff, true);
             }
-            "home" => {
-                // Home mode: the Brick speaks the time and reminders at home
-                let on = homemode_on();
+            "home" | "torch" | "notifs" => {
+                // a pill: round switch with its glyph, a name and a line under it
+                let (on, glyph, name, sub) = match id {
+                    // Home mode: the Brick speaks the time and reminders at home
+                    "home" => {
+                        let on = homemode_on();
+                        (on, "house", "Home mode", (if !on { "Off" } else if rk == "bluetooth" { "On · speaking" } else { "On · needs a speaker" }).to_string())
+                    }
+                    "torch" => (false, "sparkle", "Flashlight", "Off".to_string()),
+                    _ => {
+                        let n = saranpod_ui::notify::history().len();
+                        (n > 0, "info", "Notifications", if n == 0 { "None".to_string() } else { format!("{n} recent") })
+                    }
+                };
                 g.glass(x, y, w, h, r);
                 let fg = switch(g, x + h / 2.0, y + h / 2.0, 30.0, on, 0x40ffffff);
-                g.glyph("house", x + h / 2.0, y + h / 2.0, 34.0, fg);
-                g.text(F::Semi, size::CAPTION, "Home mode", x + h - 2.0, y + h / 2.0 - 4.0, color::WHITE, Align::Left);
-                let sub = if !on { "Off" } else if rk == "bluetooth" { "On · speaking" } else { "On · needs a speaker" };
-                let sub = g.fit(F::Med, size::CAPTION, sub, w - h - 16.0);
+                g.glyph(glyph, x + h / 2.0, y + h / 2.0, 34.0, fg);
+                g.text(F::Semi, size::CAPTION, name, x + h - 2.0, y + h / 2.0 - 4.0, color::WHITE, Align::Left);
+                let sub = g.fit(F::Med, size::CAPTION, &sub, w - h - 16.0);
                 g.text(F::Med, size::CAPTION, &sub, x + h - 2.0, y + h / 2.0 + 27.0, 0xb3ffffff, Align::Left);
             }
             "audio" => {
@@ -3568,6 +3593,10 @@ fn main() {
                                     app.act(Act::Settings);
                                 }
                                 "sleep" => app.sleep_req = true,
+                                "torch" | "notifs" => {
+                                    app.cc = None;
+                                    app.apps.open(id);
+                                }
                                 "home" => {
                                     let on = !homemode_on();
                                     set_homemode(on);
@@ -3802,6 +3831,7 @@ fn main() {
                                     Zone::Grid if app.cfg.layout == 1 => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
                                         match launch.strip_prefix("app:") {
+                                            Some("settings") => app.set = Some(settings::SetUi::default()),
                                             Some(k) => app.apps.open(k),
                                             None => app.launch_pak(&launch),
                                         }

@@ -29,7 +29,13 @@ struct Anim {
     fade: Option<(Pixmap, Instant)>,
     start: Instant,
     last: Instant,
+    /// 0 = the wallpaper (nothing playing), 1 = the song's colours; eased between
+    mix: f32,
+    mix_at: Instant,
 }
+
+/// Icons drawn fresh every frame over the saved layer: they move.
+const LIVE: [&str; 2] = ["app:clockapp", "app:settings"];
 static ANIM: Mutex<Option<Anim>> = Mutex::new(None);
 
 fn zkey(z: Zone) -> u8 {
@@ -48,22 +54,31 @@ pub fn busy(app: &App) -> bool {
     }
     let a = ANIM.lock().unwrap();
     let Some(a) = a.as_ref() else { return false };
+    let target = if app.music.playing { 1.0 } else { 0.0 };
+    let shown = apps(&app.cfg);
+    let gear_on = app.zone == Zone::Grid && shown.get(app.grid_sel).is_some_and(|p| p == "app:settings");
     a.since.elapsed().as_millis() < LIFT_MS as u128 + 120 // past the end, so the settled frame is drawn
         || a.fade.is_some()
-        || (app.music.playing && a.last.elapsed() >= FRAME)
+        || a.mix != target
+        || ((app.music.playing || gear_on) && a.last.elapsed() >= FRAME)
+        || (shown.iter().any(|p| p == "app:clockapp") && a.last.elapsed() >= Duration::from_secs(1)) // the clock's second hand
 }
 
 /// The twelve apps: Home's pinned apps first, then Saran's own.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     let mut v: Vec<String> = cfg.pins.iter().take(2 * COLS).cloned().collect();
-    for d in ["app:gallery", "app:homeapp", "app:notes", "app:weather", "app:calc", "app:clockapp", "app:torch", "app:files", "app:storeapp", "app:batteryapp", "app:fitapp", "app:notifs"] {
-        if v.len() >= 2 * COLS {
+    // Settings always takes the last place (as on iPhone, it is always on Home)
+    v.retain(|p| p != "app:settings" && !p.strip_prefix("app:").is_some_and(|k| crate::CC_ONLY.contains(&k)));
+    v.truncate(2 * COLS - 1);
+    for d in ["app:gallery", "app:homeapp", "app:notes", "app:weather", "app:calc", "app:clockapp", "app:files", "app:storeapp", "app:batteryapp", "app:fitapp", "app:panchang", "app:calapp"] {
+        if v.len() >= 2 * COLS - 1 {
             break;
         }
         if !v.iter().any(|p| p == d) {
             v.push(d.to_string());
         }
     }
+    v.push("app:settings".to_string());
     v
 }
 
@@ -164,12 +179,18 @@ fn make_clouds(cols: [u32; 3]) -> Pixmap {
     full
 }
 
-fn backdrop(g: &mut Gfx, app: &App) {
+fn backdrop(g: &mut Gfx, app: &mut App) {
     let key = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}", s.title, s.artist, app.art.is_some())).unwrap_or_default();
     let mut c = CLOUDS.lock().unwrap();
     let mut anim = ANIM.lock().unwrap();
-    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now() });
+    let target = if app.music.playing { 1.0 } else { 0.0 };
+    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now(), mix: target, mix_at: Instant::now() });
     a.last = Instant::now();
+    // ease between the wallpaper and the song's colours
+    let step = a.mix_at.elapsed().as_millis() as f32 / FADE_MS;
+    a.mix_at = Instant::now();
+    a.mix = if a.mix < target { (a.mix + step).min(target) } else { (a.mix - step).max(target) };
+    let mix = a.mix;
     if c.as_ref().map(|x| &x.0) != Some(&key) {
         let art = app.art.as_ref().filter(|_| app.music.song.is_some());
         let old = c.take().map(|x| x.1);
@@ -177,12 +198,23 @@ fn backdrop(g: &mut Gfx, app: &App) {
         // the first picture comes straight in; a new song fades over the old one
         a.fade = old.map(|p| (p, Instant::now()));
     }
+    if mix < 1.0 {
+        let wp = crate::wallpaper(app, None);
+        wd::backdrop(g, wp.as_deref(), app.theme.accent, 0x66000000);
+    }
+    if mix <= 0.0 {
+        return;
+    }
     let Some((_, px)) = c.as_ref() else { return };
     // the clouds wander slowly while the song plays (a slow figure of eight)
     let still = !app.music.playing;
     let t = a.start.elapsed().as_secs_f32();
     let (ox, oy) = if still { (DRIFT.0, DRIFT.1) } else { (DRIFT.0 * (1.0 + (t * 0.11).sin()), DRIFT.1 * (1.0 + (t * 0.07 + 1.3).sin())) };
-    copy_at(g, px, ox as usize, oy as usize);
+    if mix >= 1.0 {
+        copy_at(g, px, ox as usize, oy as usize);
+    } else {
+        blend_at(g, px, ox as usize, oy as usize, mix);
+    }
     if let Some((old, at)) = a.fade.as_ref() {
         let e = at.elapsed().as_millis() as f32 / FADE_MS;
         if e >= 1.0 {
@@ -284,6 +316,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     }
     drop(fg);
     music_bars(g, app);
+    live_icons(g, app);
     wd::status_bar(g, &app.sys, M, W as f32 - M, true);
 }
 
@@ -296,7 +329,9 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         let (cx0, cy0) = design::cell(k, IY);
         let tint = tile_tint(app);
         let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
-        crate::draw_tile_art(g, app, launch, x, y, w);
+        if !LIVE.contains(&launch.as_str()) {
+            crate::draw_tile_art(g, app, launch, x, y, w);
+        }
         design::name(g, &crate::dock_name(launch), cx0, cy0, IS, PITCH - 8.0, on);
     }
     // page 1 of 2: the App Library is page 2
@@ -337,6 +372,27 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
     design::name(g, "Music", M, WY, WS, WS, on);
+}
+
+/// Clock's and Settings' icons, drawn every frame: the clock keeps time, the gear turns
+/// while it is focused.
+fn live_icons(g: &mut Gfx, app: &mut App) {
+    let t = ANIM.lock().unwrap().as_ref().map(|a| a.start.elapsed().as_secs_f32()).unwrap_or(0.0);
+    for (k, launch) in apps(&app.cfg).iter().enumerate() {
+        if !LIVE.contains(&launch.as_str()) {
+            continue;
+        }
+        let (cx0, cy0) = design::cell(k, IY);
+        let (x, y, w, _) = design::lifted(cx0, cy0, IS, IS, lift((2, k)));
+        let (ax, ay, s) = design::art(x, y, w);
+        if launch == "app:clockapp" {
+            let (h, m, sec, _) = crate::time_at(None);
+            design::clock_icon(g, ax, ay, s, h as u32, m as u32, sec as u32);
+        } else {
+            let spin = if focused(app, Zone::Grid, k) { t * 0.9 } else { 0.0 };
+            design::settings_icon(g, ax, ay, s, spin);
+        }
+    }
 }
 
 /// Three little level bars, top right of the music widget: they move while the song plays

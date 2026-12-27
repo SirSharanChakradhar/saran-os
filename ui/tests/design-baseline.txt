@@ -21,7 +21,7 @@ music/src/main.rs 29 0
 music/src/player.rs 0 0
 music/src/service.rs 0 0
 shell/src/adb.rs 0 0
-shell/src/alive.rs 16 2
+shell/src/alive.rs 17 2
 shell/src/apps.rs 45 1
 shell/src/cuscon.rs 0 0
 shell/src/firstrun.rs 0 0

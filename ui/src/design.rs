@@ -113,13 +113,12 @@ pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 }
 
 /// Glass that needs nothing behind it: see-through colour, lighter at the top fading to a
-/// darker base, a thin bright rim and a lit top edge, over a soft shadow.
+/// darker base and a thin bright rim, over a soft shadow.
 fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     g.shadow(x, y, w, h, r, 0.6);
     g.pill(x, y, w, h, r, if tint == NONE { 0x1fffffff } else { tint });
     g.pill_gradient(x, y, w, h, r, color::FILL2, 0x26000000);
     g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
-    g.pill_gradient(x + r * 0.7, y + 0.5, w - r * 1.4, 2.0, 1.0, 0xb3ffffff, 0x00ffffff);
 }
 
 // ---------------------------------------------------------------- focus
@@ -219,4 +218,50 @@ pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
     g.pill(x, y, w, h, h / 2.0, 0xe6ffffff);
     g.text(f, size::BADGE, key, x + w / 2.0, y + h / 2.0 + size::BADGE * 0.36, 0xff111114, Align::Center);
     w
+}
+
+// ---------------------------------------------------------------- live icons
+
+/// Clock's icon, like the real thing: a white face on black with the time it is now
+/// (hours, minutes, an orange second hand). `h`, `m`, `sec` are the local time.
+pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32, sec: u32) {
+    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, color::BLACK);
+    let (cx, cy, r) = (x + s / 2.0, y + s / 2.0, s * 0.40);
+    g.circle(cx, cy, r, color::WHITE);
+    for i in 0..12 {
+        let a = i as f32 / 12.0 * std::f32::consts::TAU;
+        let (sn, cs) = a.sin_cos();
+        let (r0, r1) = if i % 3 == 0 { (r * 0.76, r * 0.92) } else { (r * 0.82, r * 0.92) };
+        g.line(&[(cx + sn * r0, cy - cs * r0), (cx + sn * r1, cy - cs * r1)], (s * 0.022).max(1.0), 0xff1c1c1e);
+    }
+    let hand = |g: &mut Gfx, turn: f32, len: f32, wid: f32, c: u32, back: f32| {
+        let (sn, cs) = (turn * std::f32::consts::TAU).sin_cos();
+        g.line(&[(cx - sn * back, cy + cs * back), (cx + sn * len, cy - cs * len)], wid, c);
+    };
+    let (hf, mf, sf) = (((h % 12) as f32 + m as f32 / 60.0) / 12.0, (m as f32 + sec as f32 / 60.0) / 60.0, sec as f32 / 60.0);
+    hand(g, hf, r * 0.50, (s * 0.055).max(2.0), color::BLACK, 0.0);
+    hand(g, mf, r * 0.78, (s * 0.04).max(2.0), color::BLACK, 0.0);
+    hand(g, sf, r * 0.86, (s * 0.016).max(1.0), color::ORANGE, r * 0.18);
+    g.circle(cx, cy, s * 0.03, color::ORANGE);
+}
+
+/// Settings' icon: a grey gear, turned by `angle` (radians; it turns while focused).
+pub fn settings_icon(g: &mut Gfx, x: f32, y: f32, s: f32, angle: f32) {
+    let r = s * 0.225;
+    g.pill_gradient(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, 0xffa5a5ab, 0xff6c6c72);
+    let (cx, cy) = (x + s / 2.0, y + s / 2.0);
+    let (outer, inner, teeth) = (s * 0.36, s * 0.29, 12);
+    let mut pts = Vec::with_capacity(teeth * 4);
+    for i in 0..teeth {
+        let a0 = angle + i as f32 / teeth as f32 * std::f32::consts::TAU;
+        let step = std::f32::consts::TAU / teeth as f32;
+        for (f, rr) in [(0.0, inner), (0.18, outer), (0.50, outer), (0.68, inner)] {
+            let a = a0 + step * f;
+            pts.push((cx + a.cos() * rr, cy + a.sin() * rr));
+        }
+    }
+    g.polygon(&pts, 0xff3a3a3e);
+    g.circle(cx, cy, s * 0.21, 0xff8e8e93);
+    g.circle(cx, cy, s * 0.13, 0xff3a3a3e);
+    g.circle(cx, cy, s * 0.07, 0xffa5a5ab);
 }
