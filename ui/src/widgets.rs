@@ -376,21 +376,10 @@ pub struct RailItem<'a> {
     pub tint: bool,
 }
 
-pub const RAIL_W: f32 = 112.0;
+pub const RAIL_W: f32 = design::DOCK_W;
 pub const RAIL_X: f32 = W as f32 - 18.0 - RAIL_W;
 /// Content stops here, left of the rail.
 pub const RAIL_EDGE: f32 = RAIL_X - 26.0;
-
-fn play_tri(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
-    let mut pb = tiny_skia::PathBuilder::new();
-    pb.move_to(cx - s * 0.35, cy - s * 0.5);
-    pb.line_to(cx + s * 0.55, cy);
-    pb.line_to(cx - s * 0.35, cy + s * 0.5);
-    pb.close();
-    if let Some(path) = pb.finish() {
-        g.px.fill_path(&path, &crate::gfx::paint(c), tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
-    }
-}
 
 /// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
@@ -448,7 +437,7 @@ fn rail_fold_now() -> f32 {
     let mut st = RAIL_FOLD.lock().unwrap();
     let dt = if st.1 == 0 { 0.0 } else { (now.saturating_sub(st.1) as f32 / 1000.0).min(0.1) };
     st.1 = now;
-    let step = dt / 0.3;
+    let step = dt / design::DOCK_FOLD_S;
     st.0 = if st.0 < to { (st.0 + step).min(to) } else { (st.0 - step).max(to) };
     st.0
 }
@@ -460,7 +449,7 @@ pub fn side_rail_fixed(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
 
 /// The Home button's centre and size: always the bottom corner, under the rail.
 fn home_spot() -> (f32, f32, f32) {
-    let d = RAIL_W - 8.0;
+    let d = RAIL_W;
     (RAIL_X + RAIL_W / 2.0, H as f32 - 24.0 - d / 2.0, d)
 }
 
@@ -472,8 +461,7 @@ fn rail_top(cap: f32) -> f32 {
 
 fn home_button(g: &mut Gfx) {
     let (cx, cy, d) = home_spot();
-    g.glass(cx - d / 2.0, cy - d / 2.0, d, d, d / 2.0);
-    g.glyph("house", cx, cy, 40.0, color::WHITE);
+    design::dock_home(g, cx, cy, d);
 }
 
 /// The side rail folding away into its Home button: `fold` 0 is open, 1 is folded (only Home
@@ -485,7 +473,7 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
     }
     let e = f * f * (3.0 - 2.0 * f); // ease in-out
     let lerp = |a: f32, b: f32| a + (b - a) * e;
-    let (step, item) = (92.0f32, 80.0f32);
+    let step = design::DOCK_STEP;
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = items.len() as f32 * step + 16.0;
     let top = rail_top(cap);
@@ -494,22 +482,12 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
     // the capsule shrinks down into Home
     let ch = lerp(cap, hs);
     let cy0 = lerp(top, hy - hs / 2.0);
-    let fade = |c: u32, k: f32| ((((c >> 24) as f32) * k) as u32) << 24 | (c & 0xffffff);
     let vis = (1.0 - e * 1.4).max(0.0);
     if vis > 0.0 {
         g.glass(RAIL_X + (RAIL_W - lerp(RAIL_W, hs)) / 2.0, cy0, lerp(RAIL_W, hs), ch, lerp(RAIL_W, hs) / 2.0);
         let mut y = top + 8.0 + step / 2.0;
         for t in items {
-            let yy = lerp(y, hy);
-            let rr = item / 2.0 * (1.0 - e * 0.8);
-            let bg = if t.tint { color::BLUE } else { 0x1affffff };
-            g.circle(cx, yy, rr, fade(bg, vis));
-            let c = fade(color::WHITE, vis);
-            match t.glyph {
-                "play" => play_tri(g, cx + 2.0, yy, 28.0 * (1.0 - e * 0.8), c),
-                "back" => g.arrow(cx - 3.0, yy, 30.0 * (1.0 - e * 0.8), c, "left"),
-                gl => g.glyph(gl, cx, yy, 38.0 * (1.0 - e * 0.8), c),
-            }
+            design::dock_button(g, cx, lerp(y, hy), 1.0 - e * 0.8, t.glyph, t.key, t.tint, false, vis);
             y += step;
         }
     }
@@ -530,7 +508,7 @@ pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: O
 }
 
 fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
-    let (step, item) = (92.0f32, 80.0f32);
+    let step = design::DOCK_STEP;
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
     let top = rail_top(cap);
@@ -544,40 +522,12 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
     }
     for (i, t) in items.iter().enumerate() {
         let on = focus == Some(i);
-        let rr = if on { item / 2.0 + 4.0 } else { item / 2.0 };
+        design::dock_button(g, cx, y, 1.0, t.glyph, t.key, t.tint, on, 1.0);
         if on {
-            for k in 0..6 {
-                g.circle(cx, y + 5.0 + k as f32, rr + 2.0 + k as f32, 0x12000000);
-            }
-            g.circle(cx, y, rr, color::WHITE);
-        } else if t.tint {
-            g.circle(cx, y, rr, color::BLUE);
-        } else {
-            g.circle(cx, y, rr, 0x1affffff);
-        }
-        let c = if on { color::BLACK } else { color::WHITE };
-        match t.glyph {
-            "play" => play_tri(g, cx + 2.0, y, 28.0, c),
-            "back" => g.arrow(cx - 3.0, y, 30.0, c, "left"),
-            "pause" => g.pause(cx, y, 30.0, c),
-            gl if gl.starts_with("txt:") => {
-                let t = &gl[4..];
-                let n = t.chars().count();
-                let size = if n <= 1 { 40.0 } else if n <= 3 { 24.0 } else { 18.0 };
-                g.text(F::Bold, size, t, cx, y + size * 0.36, c, Align::Center);
-            }
-            gl => g.glyph(gl, cx, y, 38.0, c),
-        }
-        if !t.key.is_empty() {
-            design::key_badge(g, cx + 27.0, y + 27.0, 15.0, t.key);
-        }
-        if on {
+            // its name beside it, on glass like the dock
             let w = g.fonts.width(F::Semi, size::BODY, t.name) + 44.0;
             let tx = RAIL_X - 16.0 - w;
-            for k in 0..5 {
-                g.pill(tx - k as f32, y - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
-            }
-            g.pill(tx, y - 26.0, w, 52.0, 26.0, 0xf2232326);
+            design::glass(g, tx, y - 26.0, w, 52.0, 26.0, 0xb31c1c1e);
             g.text(F::Semi, size::BODY, t.name, tx + w / 2.0, y + 10.0, color::WHITE, Align::Center);
         }
         y += step;
@@ -634,36 +584,16 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
     let cap_x0 = cap_x1 - capw;
     let lerp = |a: f32, b: f32| a + (b - a) * e;
     let vis = (1.0 - e * 1.4).max(0.0);
-    let fade = |c: u32| ((((c >> 24) as f32) * vis) as u32) << 24 | (c & 0xffffff);
     if vis > 0.0 && !items.is_empty() {
         let x0 = lerp(cap_x0, hx - home / 2.0);
         g.glass(x0, cy - (item + 14.0) / 2.0, lerp(capw, home), item + 14.0, (item + 14.0) / 2.0);
         let mut x = cap_x0 + 6.0 + step / 2.0;
         for t in items {
-            let xx = lerp(x, hx);
-            let s = 1.0 - e * 0.8;
-            g.circle(xx, cy, item / 2.0 * s, fade(if t.tint { color::BLUE } else { 0x1affffff }));
-            let c = fade(color::WHITE);
-            match t.glyph {
-                "play" => play_tri(g, xx + 2.0, cy, 24.0 * s, c),
-                "back" => g.arrow(xx - 3.0, cy, 26.0 * s, c, "left"),
-                "pause" => g.pause(xx, cy, 26.0 * s, c),
-                gl if gl.starts_with("txt:") => {
-                    let t = &gl[4..];
-                    let n = t.chars().count();
-                    let size = (if n <= 1 { 34.0 } else if n <= 3 { 21.0 } else { 16.0 }) * s;
-                    g.text(F::Bold, size, t, xx, cy + size * 0.36, c, Align::Center);
-                }
-                gl => g.glyph(gl, xx, cy, 32.0 * s, c),
-            }
-            if !t.key.is_empty() && e < 0.05 {
-                design::key_badge(g, xx + 23.0, cy + 23.0, 13.0, t.key);
-            }
+            design::dock_button(g, lerp(x, hx), cy, (1.0 - e * 0.8) * item / design::DOCK_ITEM, t.glyph, t.key, t.tint, false, vis);
             x += step;
         }
     }
-    g.glass(hx - home / 2.0, cy - home / 2.0, home, home, home / 2.0);
-    g.glyph("house", hx, cy, 36.0, color::WHITE);
+    design::dock_home(g, hx, cy, home);
 }
 
 fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], horizontal: bool) {

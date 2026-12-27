@@ -140,6 +140,39 @@ pub fn boost() {
 }
 
 /// Call now and then: lets the processor slow down again once things have been still.
+/// Every Saran loop waits here, not in SDL: SDL 2.30 can't sleep while a game controller
+/// is open (its wait checks every millisecond, ~10% CPU doing nothing).
+/// Sleep until a button device has something to read, or `ms` pass. The devices are the
+/// ones SDL opened (/dev/input/event*), looked up again every few seconds (Bluetooth
+/// remotes come and go).
+pub fn input_wait(ms: i32) {
+    static FDS: std::sync::Mutex<(Option<std::time::Instant>, Vec<i32>)> = std::sync::Mutex::new((None, Vec::new()));
+    let mut f = FDS.lock().unwrap();
+    if f.0.map(|t| t.elapsed() > std::time::Duration::from_secs(3)).unwrap_or(true) {
+        f.1 = std::fs::read_dir("/proc/self/fd")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| std::fs::read_link(e.path()).map(|l| l.to_string_lossy().starts_with("/dev/input/")).unwrap_or(false))
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect();
+        f.0 = Some(std::time::Instant::now());
+    }
+    if f.1.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(ms.min(16) as u64));
+        return;
+    }
+    let mut p: Vec<libc::pollfd> = f.1.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    drop(f);
+    // SAFETY: p is a valid array of pollfd for its length
+    let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, ms) };
+    // a closed device (unplugged): look the list up again next time
+    if n > 0 && p.iter().any(|x| x.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0) {
+        FDS.lock().unwrap().0 = None;
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+}
+
 pub fn boost_tick() {
     let mut b = BOOST.lock().unwrap();
     if b.as_ref().is_some_and(|on| on.0.elapsed() > std::time::Duration::from_millis(1500)) {

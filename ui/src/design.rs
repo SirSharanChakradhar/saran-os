@@ -267,3 +267,61 @@ pub fn settings_icon(g: &mut Gfx, x: f32, y: f32, s: f32, angle: f32) {
     g.circle(cx, cy, s * 0.13, 0xff3a3a3e);
     g.circle(cx, cy, s * 0.07, 0xffa5a5ab);
 }
+
+// ---------------------------------------------------------------- docks
+
+/// The side dock's width; its buttons and Home share it.
+pub const DOCK_W: f32 = 112.0;
+/// One dock button's circle, and the distance between buttons.
+pub const DOCK_ITEM: f32 = 80.0;
+pub const DOCK_STEP: f32 = 92.0;
+/// How long a dock takes to fold away or come back (guide: motion 100–150 ms).
+pub const DOCK_FOLD_S: f32 = 0.15;
+
+/// `c` with its alpha multiplied by `k` (0..1).
+pub fn fade(c: u32, k: f32) -> u32 {
+    ((((c >> 24) as f32) * k.clamp(0.0, 1.0)) as u32) << 24 | (c & 0xffffff)
+}
+
+/// One dock button, the only drawing of one: every dock (side, bottom, folding) calls it.
+/// Its glyph sits on the dock's glass (no circle of its own); A, the main action, is a
+/// blue circle. The Brick key that does it is written small under the glyph, like the
+/// letter on a key. Focus (moving on the dock): the button grows and gets a rim.
+/// `s` scales it (folding docks shrink), `k` fades it.
+pub fn dock_button(g: &mut Gfx, cx: f32, cy: f32, s: f32, glyph: &str, key: &str, tint: bool, focused: bool, k: f32) {
+    let s = if focused { s * LIFT } else { s };
+    let r = DOCK_ITEM / 2.0 * s;
+    if tint {
+        g.circle(cx, cy, r, fade(color::BLUE, k));
+    } else if focused {
+        g.circle(cx, cy, r, fade(color::FILL, k));
+    }
+    if focused {
+        g.ring(cx, cy, r + 3.0, 3.0, fade(color::WHITE, k));
+    }
+    let c = fade(color::WHITE, k);
+    // with a letter under it, the glyph moves up to make room
+    let gy = if key.is_empty() { cy } else { cy - 8.0 * s };
+    match glyph {
+        "play" => g.play(cx + 2.0 * s, gy, 28.0 * s, c),
+        "back" => g.arrow(cx - 3.0 * s, gy, 28.0 * s, c, "left"),
+        "pause" => g.pause(cx, gy, 26.0 * s, c),
+        gl if gl.starts_with("txt:") => {
+            let t = &gl[4..];
+            let n = t.chars().count();
+            let size = (if n <= 1 { 34.0 } else if n <= 3 { 22.0 } else { 17.0 }) * s;
+            g.text(F::Bold, size, t, cx, gy + size * 0.36, c, Align::Center);
+        }
+        gl => g.glyph(gl, cx, gy, 34.0 * s, c),
+    }
+    if !key.is_empty() && s > 0.5 {
+        let kc = if tint { 0xd9ffffff } else { color::TEXT2 };
+        g.text(F::Bold, size::BADGE * s, key, cx, cy + 27.0 * s, fade(kc, k), Align::Center);
+    }
+}
+
+/// The dock's Home button (MENU): a glass circle as wide as the dock, at (cx, cy).
+pub fn dock_home(g: &mut Gfx, cx: f32, cy: f32, d: f32) {
+    glass(g, cx - d / 2.0, cy - d / 2.0, d, d, d / 2.0, NONE);
+    g.glyph("house", cx, cy, d * 0.36, color::WHITE);
+}

@@ -2415,7 +2415,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             let (name, list) = &cats[ci];
             wd::header(g, name, "‹ App Library", true, accent, None, Some(list.len()));
             // the folder's apps: the same glass tiles and six-across grid as Home
-            use saranpod_ui::design::{self, ICON, PITCH};
+            use saranpod_ui::design::{self, ICON};
             const TOP: f32 = 196.0; // under the folder's heading
             let first_row = (ai / GRID_COLS).saturating_sub(2);
             for (i, (an, cmd)) in list.iter().enumerate() {
@@ -3244,37 +3244,6 @@ fn new_spot(app: &App) -> spotlight::Spot {
     spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()).with_notes(notes)
 }
 
-/// Sleep until a button device has something to read, or `ms` pass. The devices are the
-/// ones SDL opened (/dev/input/event*), looked up again every few seconds (Bluetooth
-/// remotes come and go).
-fn input_wait(ms: i32) {
-    static FDS: std::sync::Mutex<(Option<Instant>, Vec<i32>)> = std::sync::Mutex::new((None, Vec::new()));
-    let mut f = FDS.lock().unwrap();
-    if f.0.map(|t| t.elapsed() > Duration::from_secs(3)).unwrap_or(true) {
-        f.1 = std::fs::read_dir("/proc/self/fd")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| std::fs::read_link(e.path()).map(|l| l.to_string_lossy().starts_with("/dev/input/")).unwrap_or(false))
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect();
-        f.0 = Some(Instant::now());
-    }
-    if f.1.is_empty() {
-        std::thread::sleep(Duration::from_millis(ms.min(16) as u64));
-        return;
-    }
-    let mut p: Vec<libc::pollfd> = f.1.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-    drop(f);
-    // SAFETY: p is a valid array of pollfd for its length
-    let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, ms) };
-    // a closed device (unplugged): look the list up again next time
-    if n > 0 && p.iter().any(|x| x.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0) {
-        FDS.lock().unwrap().0 = None;
-        std::thread::sleep(Duration::from_millis(16));
-    }
-}
-
 fn test_input() -> Vec<Event> {
     use sdl2::joystick::HatState;
     let Ok(t) = std::fs::read_to_string("/tmp/saranpod_cmd") else { return vec![] };
@@ -3478,7 +3447,7 @@ fn main() {
         // SDL 2.30 can't sleep while a game controller is open: its wait checks every
         // millisecond (~10% CPU doing nothing). So sleep on the input devices ourselves,
         // then let SDL read what came.
-        input_wait(wait);
+        saranpod_ui::sys::input_wait(wait);
         let evs: Vec<Event> = events.poll_iter().collect();
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();

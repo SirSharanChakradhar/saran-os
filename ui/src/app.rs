@@ -171,9 +171,7 @@ impl Ui {
                 None if wd::rail_busy() => wait.min(Duration::from_millis(30)), // the rail is folding
                 None => wait,
             };
-            if let Some(e) = self.pump.wait_event_timeout(w.as_millis().max(1) as u32) {
-                evs.push(e);
-            }
+            crate::sys::input_wait(w.as_millis().max(1) as i32);
         }
         evs.extend(self.pump.poll_iter());
         for e in evs {

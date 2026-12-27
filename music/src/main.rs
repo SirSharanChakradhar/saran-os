@@ -931,12 +931,13 @@ fn main() {
     // Claude Code questions pop up here too
     let mut claude = saranpod_ui::claude::Watcher::start();
     let mut pass_start = std::time::Instant::now(); // when the last pass began handling
+    let mut fast = true; // something was moving last time round
     'run: loop {
         let busy = pass_start.elapsed(); // that pass's handling and drawing, no waiting
         let mut moves: Vec<i32> = vec![];
-        let first = events.wait_event_timeout(if screen_on { 16 } else { 250 });
-        let mut evs: Vec<Event> = first.into_iter().collect();
-        evs.extend(events.poll_iter());
+        // 60 a second only while something moves; a press wakes it at once
+        saranpod_ui::sys::input_wait(if !screen_on { 400 } else if fast || held.is_some() { 16 } else { 100 });
+        let evs: Vec<Event> = events.poll_iter().collect();
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         evs.extend(test_presses());
         pass_start = std::time::Instant::now();
@@ -1216,6 +1217,7 @@ fn main() {
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
         let full = dirty || animating || toast_live || marquee || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
+        fast = dirty || animating || toast_live || Gfx::marquee_live() || saranpod_ui::widgets::rail_busy() || saranpod_ui::motion::due();
         // a moving album cover, and nothing else to draw: only the cover changes
         if !full && saranpod_ui::motion::due() {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
