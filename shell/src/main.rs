@@ -2361,14 +2361,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     let total: usize = cats.iter().map(|c| c.1.len()).sum();
     match open {
         None => {
-            // iOS: a glass "search" bar that says App Library
             let _ = total;
-            page_dots(g, 2);
-            let (bx, bw) = (150.0f32, LW - 300.0);
-            saranpod_ui::tiles::glass(g, bx, 74.0, bw, 62.0, 31.0, saranpod_ui::tiles::CLEAR);
-            let tw = g.fonts.width(F::Semi, 28.0, "App Library");
-            g.glyph("search", LW / 2.0 - tw / 2.0 - 26.0, 105.0, 30.0, 0xffffffff);
-            g.text(F::Semi, 28.0, "App Library", LW / 2.0 - tw / 2.0 + 4.0, 115.0, 0xffffffff, Align::Left);
             // folders are small-widget size, three across (saranpod_ui::tiles); the row
             // under the chosen one peeks in from the bottom
             use saranpod_ui::tiles::{self, PAD, WIDGET};
@@ -2379,7 +2372,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 if r < first_row || r > first_row + 1 {
                     continue;
                 }
-                let (x0, y0) = (tiles::widget_x(c), 160.0 + (r - first_row) as f32 * rowh);
+                let (x0, y0) = (tiles::widget_x(c), 96.0 + (r - first_row) as f32 * rowh);
                 let on = i == sel;
                 let (x, y, w, _) = tiles::tile(g, x0, y0, WIDGET, WIDGET, tiles::CLEAR, on as u8 as f32);
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
