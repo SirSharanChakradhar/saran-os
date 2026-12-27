@@ -7,6 +7,7 @@ mod flow;
 mod player;
 mod service;
 
+use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use api::{Entry, Kind, Server, Song};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -465,8 +466,8 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         g.arrow(52.0, 110.0, 22.0, 0xa6ffffff, "left");
     }
     let tx = if depth > 1 { 74.0 } else { 44.0 };
-    let t = g.fit(F::Bold, 48.0, &title, ax - tx - 10.0);
-    g.text(F::Bold, 48.0, &t, tx, 126.0, color::WHITE, Align::Left);
+    let t = g.fit(F::Bold, size::TITLE2, &title, ax - tx - 10.0);
+    g.text(F::Bold, size::TITLE2, &t, tx, 126.0, color::WHITE, Align::Left);
     // status of the library under the title
     let line = if api::no_server() {
         Some("Songs on this Brick")
@@ -478,7 +479,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         None
     };
     let y0 = if let Some(l) = line {
-        g.text(F::Med, 24.0, l, 44.0, 162.0, 0xa6ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, l, 44.0, 162.0, 0xa6ffffff, Align::Left);
         178.0
     } else {
         156.0
@@ -488,7 +489,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     if n == 0 {
         let p = app.stack.last().unwrap();
         let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
-        g.text(F::Semi, 30.0, &msg, 56.0, y0 + 60.0, 0xa6ffffff, Align::Left);
+        g.text(F::Semi, size::BODY, &msg, 56.0, y0 + 60.0, 0xa6ffffff, Align::Left);
     }
     let first = sel.saturating_sub(fit.saturating_sub(2)).min(n.saturating_sub(fit));
     let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
@@ -513,13 +514,13 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         }
         let w = ax - 56.0 - 60.0 - if marks.0 || marks.1 { 50.0 } else { 0.0 };
         if sub.is_empty() {
-            let l = g.fit(F::Semi, 34.0, &label, w);
-            g.text(F::Semi, 34.0, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+            let l = g.fit(F::Semi, size::TITLE3, &label, w);
+            g.text(F::Semi, size::TITLE3, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
         } else {
-            let l = g.fit(F::Semi, 30.0, &label, w);
-            g.text(F::Semi, 30.0, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
-            let s2 = g.fit(F::Med, 22.0, &sub, w);
-            g.text(F::Med, 22.0, &s2, 56.0, y + 66.0, 0xa6ffffff, Align::Left);
+            let l = g.fit(F::Semi, size::BODY, &label, w);
+            g.text(F::Semi, size::BODY, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+            let s2 = g.fit(F::Med, size::CAPTION, &sub, w);
+            g.text(F::Med, size::CAPTION, &s2, 56.0, y + 66.0, 0xa6ffffff, Align::Left);
         }
         if more {
             g.arrow(ax - 34.0, y + 39.0, 18.0, 0x73ffffff, "right");
@@ -584,12 +585,12 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
             g.glyph(if title == "Favourites" { "heart" } else { "album" }, 44.0 + s / 2.0, 96.0 + s / 2.0, 110.0, 0x80ffffff);
         }
     }
-    let t = g.fit(F::Bold, 32.0, &title, s + 40.0);
-    g.text(F::Bold, 32.0, &t, 44.0, 400.0, color::WHITE, Align::Left);
+    let t = g.fit(F::Bold, size::HEADLINE, &title, s + 40.0);
+    g.text(F::Bold, size::HEADLINE, &t, 44.0, 400.0, color::WHITE, Align::Left);
     let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
-    let b = g.fit(F::Semi, 26.0, &back, s + 40.0);
-    g.text(F::Semi, 26.0, &b, 44.0, 438.0, 0xffff6482, Align::Left);
-    g.text(F::Med, 22.0, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 472.0, 0xa6ffffff, Align::Left);
+    let b = g.fit(F::Semi, size::CAPTION, &back, s + 40.0);
+    g.text(F::Semi, size::CAPTION, &b, 44.0, 438.0, 0xffff6482, Align::Left);
+    g.text(F::Med, size::CAPTION, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 472.0, 0xa6ffffff, Align::Left);
 
     let lx = 360.0;
     let right = RAIL_EDGE;
@@ -605,7 +606,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         }
         g.pill(44.0, py, pw, ph, ph / 2.0, if on0 { color::WHITE } else { 0xe6ffffff });
         g.play(44.0 + pw / 2.0 - 40.0, py + ph / 2.0, 22.0, 0xff111114);
-        g.text(F::Bold, 28.0, "Play", 44.0 + pw / 2.0 - 16.0, py + 44.0, 0xff111114, Align::Left);
+        g.text(F::Bold, size::BODY, "Play", 44.0 + pw / 2.0 - 16.0, py + 44.0, 0xff111114, Align::Left);
         let (scx, scy) = (44.0 + s - ph / 2.0, py + ph / 2.0);
         if sel == 1 {
             g.circle(scx, scy, ph / 2.0 + 4.0, color::WHITE);
@@ -624,7 +625,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
     if n <= first_song {
         let p = app.stack.last().unwrap();
         let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
-        g.text(F::Semi, 28.0, &msg, lx + 20.0, y + 50.0, 0xa6ffffff, Align::Left);
+        g.text(F::Semi, size::BODY, &msg, lx + 20.0, y + 50.0, 0xa6ffffff, Align::Left);
     }
     for (k, i) in (first_song + first..n).take(fit + 1).enumerate() {
         let ry = y + k as f32 * rh;
@@ -641,14 +642,14 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
             g.rect(lx + 52.0, ry - 3.0, right - lx - 60.0, 1.5, 0x22ffffff);
         }
         let num = format!("{}", i - first_song + 1);
-        g.text(F::Med, 26.0, &num, lx + 22.0, ry + 49.0, if playing { 0xffff6482 } else { 0x73ffffff }, Align::Center);
+        g.text(F::Med, size::CAPTION, &num, lx + 22.0, ry + 49.0, if playing { 0xffff6482 } else { 0x73ffffff }, Align::Center);
         song_marks(g, marks, right - 10.0, ry + 39.0);
         let tw = right - lx - 70.0 - if marks.0 || marks.1 { 56.0 } else { 0.0 };
-        let tt = g.fit(F::Semi, 30.0, &t, tw);
-        g.text(F::Semi, 30.0, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+        let tt = g.fit(F::Semi, size::BODY, &t, tw);
+        g.text(F::Semi, size::BODY, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
         if !sub.is_empty() {
-            let ss = g.fit(F::Med, 21.0, &sub, tw);
-            g.text(F::Med, 21.0, &ss, lx + 56.0, ry + 65.0, 0xa6ffffff, Align::Left);
+            let ss = g.fit(F::Med, size::CAPTION, &sub, tw);
+            g.text(F::Med, size::CAPTION, &ss, lx + 56.0, ry + 65.0, 0xa6ffffff, Align::Left);
         }
     }
     music_rail(g, app);
@@ -727,17 +728,17 @@ fn draw_flow(g: &mut Gfx, app: &mut App) {
     }
     flow::floor(g, color::BLACK);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
-    g.text(F::Bold, 34.0, "Album Flow", 48.0, 112.0, color::WHITE, Align::Left);
+    g.text(F::Bold, size::TITLE3, "Album Flow", 48.0, 112.0, color::WHITE, Align::Left);
     let p = app.stack.last().unwrap();
     if let Some(Row::E(e)) = p.rows.get(sel) {
         let (t, sub) = (e.title.clone(), e.sub.clone());
-        g.text(F::Bold, 30.0, &t, W as f32 / 2.0, 650.0, color::WHITE, Align::Center);
-        g.text(F::Med, 24.0, &sub, W as f32 / 2.0, 688.0, 0xff9a9aa0, Align::Center);
+        g.text(F::Bold, size::BODY, &t, W as f32 / 2.0, 650.0, color::WHITE, Align::Center);
+        g.text(F::Med, size::CAPTION, &sub, W as f32 / 2.0, 688.0, 0xff9a9aa0, Align::Center);
         let k = format!("{} of {n}", sel + 1);
-        g.text(F::Med, 20.0, &k, W as f32 - 48.0, 112.0, color::GRAY, Align::Right);
+        g.text(F::Med, size::CAPTION, &k, W as f32 - 48.0, 112.0, color::GRAY, Align::Right);
     } else {
         let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
-        g.text(F::Semi, 28.0, &msg, W as f32 / 2.0, 384.0, 0xff9a9aa0, Align::Center);
+        g.text(F::Semi, size::BODY, &msg, W as f32 / 2.0, 384.0, 0xff9a9aa0, Align::Center);
     }
     // the bar along the bottom: where in the library you are
     if n > 1 {
@@ -765,10 +766,10 @@ fn draw_mini(g: &mut Gfx, app: &mut App) {
     }
     let tx = ax + asz + 14.0;
     let tw = x + bw - 170.0 - tx;
-    let t = g.fit(F::Semi, 21.0, &sg.title, tw);
-    g.text(F::Semi, 21.0, &t, tx, y + 32.0, color::WHITE, Align::Left);
-    let a = g.fit(F::Med, 17.0, &sg.artist, tw);
-    g.text(F::Med, 17.0, &a, tx, y + 56.0, color::TEXT2, Align::Left);
+    let t = g.fit(F::Semi, size::CAPTION, &sg.title, tw);
+    g.text(F::Semi, size::CAPTION, &t, tx, y + 32.0, color::WHITE, Align::Left);
+    let a = g.fit(F::Med, size::CAPTION, &sg.artist, tw);
+    g.text(F::Med, size::CAPTION, &a, tx, y + 56.0, color::TEXT2, Align::Left);
     let cy = y + bh / 2.0;
     g.skip(x + bw - 146.0, cy, 26.0, color::WHITE, false);
     if app.state.playing {
@@ -800,7 +801,7 @@ fn draw_now(g: &mut Gfx, app: &mut App) {
         })
         .unwrap_or_default();
     let badge = match &st.song {
-        _ if st.error.is_some() => g.fit(F::Semi, 16.0, st.error.as_deref().unwrap_or_default(), 300.0),
+        _ if st.error.is_some() => g.fit(F::Semi, size::CAPTION, st.error.as_deref().unwrap_or_default(), 300.0),
         _ if st.buffering => "Buffering…".into(),
         _ => label,
     };

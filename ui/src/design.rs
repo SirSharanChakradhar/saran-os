@@ -60,6 +60,8 @@ pub mod size {
     pub const TITLE1: f32 = 52.0;
     /// A button's letter inside its badge (a symbol, not reading text).
     pub const BADGE: f32 = 20.0;
+    /// A tiny mark on a glyph (repeat-one's "1").
+    pub const MARK: f32 = 13.0;
 
 }
 
