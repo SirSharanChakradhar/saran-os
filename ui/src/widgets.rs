@@ -458,6 +458,24 @@ pub fn side_rail_fixed(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
     rail_plain(g, items, focus, None)
 }
 
+/// The Home button's centre and size: always the bottom corner, under the rail.
+fn home_spot() -> (f32, f32, f32) {
+    let d = RAIL_W - 8.0;
+    (RAIL_X + RAIL_W / 2.0, H as f32 - 24.0 - d / 2.0, d)
+}
+
+/// The rail capsule's top: centred in the room between the status bar and Home.
+fn rail_top(cap: f32) -> f32 {
+    let (_, hy, d) = home_spot();
+    76.0 + ((hy - d / 2.0 - 24.0) - 76.0 - cap).max(0.0) / 2.0
+}
+
+fn home_button(g: &mut Gfx) {
+    let (cx, cy, d) = home_spot();
+    g.glass(cx - d / 2.0, cy - d / 2.0, d, d, d / 2.0);
+    g.glyph("house", cx, cy, 40.0, color::WHITE);
+}
+
 /// The side rail folding away into its Home button: `fold` 0 is open, 1 is folded (only Home
 /// shows, in the bottom corner). The buttons slide down into Home, shrinking and fading.
 pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
@@ -470,13 +488,9 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
     let (step, item) = (92.0f32, 80.0f32);
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = items.len() as f32 * step + 16.0;
-    let foot = RAIL_W - 8.0;
-    let total = cap + 30.0 + foot;
-    let top = 76.0 + (H as f32 - 76.0 - 24.0 - total) / 2.0;
-    // Home: from under the capsule to the bottom corner, a little smaller
-    let (fy0, fy1) = (top + cap + 30.0 + foot / 2.0, H as f32 - 24.0 - 44.0);
-    let hy = lerp(fy0, fy1);
-    let hs = lerp(foot, 88.0);
+    let top = rail_top(cap);
+    // Home stays in its corner; the capsule shrinks down into it
+    let (_, hy, hs) = home_spot();
     // the capsule shrinks down into Home
     let ch = lerp(cap, hs);
     let cy0 = lerp(top, hy - hs / 2.0);
@@ -499,8 +513,7 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
             y += step;
         }
     }
-    g.glass(cx - hs / 2.0, hy - hs / 2.0, hs, hs, hs / 2.0);
-    g.glyph("house", cx, hy, lerp(40.0, 34.0), color::WHITE);
+    home_button(g);
 }
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
@@ -520,9 +533,7 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
     let (step, item) = (92.0f32, 80.0f32);
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
-    let foot = RAIL_W - 8.0;
-    let total = cap + 30.0 + foot;
-    let top = 76.0 + (H as f32 - 76.0 - 24.0 - total) / 2.0;
+    let top = rail_top(cap);
     g.glass(RAIL_X, top, RAIL_W, cap, RAIL_W / 2.0);
     let mut y = top + 8.0 + step / 2.0;
     if let Some((art, f)) = np {
@@ -571,9 +582,7 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
         }
         y += step;
     }
-    let fy = top + cap + 30.0;
-    g.glass(cx - foot / 2.0, fy, foot, foot, foot / 2.0);
-    g.glyph("house", cx, fy + foot / 2.0, 40.0, color::WHITE);
+    home_button(g);
 }
 
 /// An app's backdrop: the person's wallpaper, softened and dimmed so content reads on it.
