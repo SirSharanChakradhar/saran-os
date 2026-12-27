@@ -320,7 +320,8 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         let (cx0, cy0) = cell(k);
         let (x, y, w, h) = lift_k((2, k), cx0, cy0, IS, IS);
         g.shadow(x, y, w, h, IR, if on { 0.9 } else { 0.5 });
-        g.pill_gradient(x, y, w, h, IR, 0xff3c3a46, 0xff1b1a21);
+        let tint = tile_tint(app);
+        glass(g, x, y, w, h, IR, tint);
         if on {
             g.focus_card(x, y, w, h, IR);
         }
@@ -348,7 +349,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
     g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    g.pill_gradient(x, y, w, h, WR, gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.75), 0xff1e1520);
+    glass(g, x, y, w, h, WR, (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000);
     if on {
         g.focus_card(x, y, w, h, WR);
     }
@@ -409,7 +410,7 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     });
     let d = crate::panchang::compute(now, off, place);
     g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    g.pill_gradient(x, y, w, h, WR, 0xff0e1640, 0xff2a2356);
+    glass(g, x, y, w, h, WR, 0xa60e1640);
     if on {
         g.focus_card(x, y, w, h, WR);
     }
@@ -454,13 +455,34 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     g.text(F::Semi, NAME, "Panchang", M + WS + WGAP + WS / 2.0, WY + WS + 34.0, 0xffffffff, Align::Center);
 }
 
+/// Glass for the saved layer: see-through, so the drifting clouds show through it; lit along
+/// the top edge, a thin bright rim, a soft darker base. `tint` is its own colour (alpha = how
+/// much): white for clear glass, a colour for tinted.
+fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
+    g.pill(x, y, w, h, r, tint);
+    g.pill_gradient(x, y, w, h * 0.55, r, 0x30ffffff, 0x00ffffff); // light on the top half
+    g.pill_gradient(x, y + h * 0.55, w, h * 0.45, r, 0x00000000, 0x2e000000); // a darker base
+    g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
+    g.pill_gradient(x + r * 0.7, y + 0.5, w - r * 1.4, 2.0, 1.0, 0xb3ffffff, 0x00ffffff); // the lit top edge
+}
+
+/// Clear glass, or with Look › Tinted the song's own colour, for app tiles.
+fn tile_tint(app: &App) -> u32 {
+    if gfx::tinted() {
+        let c = palette(app.art.as_ref().filter(|_| app.music.song.is_some()))[0];
+        (c & 0x00ffffff) | 0x66000000
+    } else {
+        0x1fffffff
+    }
+}
+
 fn calendar_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 1);
     let (x, y, w, h) = lift_k((1, 1), M + 2.0 * (WS + WGAP), WY, WS, WS);
     let k2 = w / WS;
     let pad = 28.0 * k2;
     g.shadow(x, y, w, h, WR, if on { 1.0 } else { 0.6 });
-    g.pill_gradient(x, y, w, h, WR, 0xff2c2c30, 0xff161618);
+    glass(g, x, y, w, h, WR, 0x40000000);
     if on {
         g.focus_card(x, y, w, h, WR);
     }
