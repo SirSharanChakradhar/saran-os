@@ -8,6 +8,7 @@ use crate::{App, Rect4, Zone};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 const M: f32 = 97.0; // side margin
@@ -20,6 +21,42 @@ const IS: f32 = 151.0; // app icon
 const IR: f32 = 34.0; // icon corner
 const PITCH: f32 = 226.0;
 const LIFT: f32 = 1.06; // a focused item grows this much
+const LIFT_MS: f32 = 140.0;
+const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
+const DRIFT: (f32, f32) = (32.0, 24.0); // how far the clouds wander (they are made this much bigger)
+const FRAME: Duration = Duration::from_millis(90); // drifting: about 11 frames a second
+
+/// What moves: the focus lift, the clouds' crossfade and drift.
+struct Anim {
+    key: (u8, usize),
+    prev: (u8, usize),
+    since: Instant,
+    fade: Option<(Pixmap, Instant)>,
+    start: Instant,
+    last: Instant,
+}
+static ANIM: Mutex<Option<Anim>> = Mutex::new(None);
+
+fn zkey(z: Zone) -> u8 {
+    match z {
+        Zone::Music => 0,
+        Zone::Pin => 1,
+        Zone::Grid => 2,
+        _ => 9,
+    }
+}
+
+/// Something is moving: the main loop draws again soon.
+pub fn busy(app: &App) -> bool {
+    if app.cfg.layout != 1 {
+        return false;
+    }
+    let a = ANIM.lock().unwrap();
+    let Some(a) = a.as_ref() else { return false };
+    a.since.elapsed().as_millis() < LIFT_MS as u128 + 20
+        || a.fade.is_some()
+        || (app.music.playing && a.last.elapsed() >= FRAME)
+}
 
 /// The four apps in the row: Home's pinned apps first, then Saran's own.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
@@ -53,12 +90,17 @@ fn focused(app: &App, z: Zone, i: usize) -> bool {
         }
 }
 
-/// A rect grown about its centre when focused.
-fn lift(x: f32, y: f32, w: f32, h: f32, on: bool) -> (f32, f32, f32, f32) {
-    if !on {
+/// How far each item is lifted right now (0..1): the focused one rises, the one it left settles.
+static LIFTS: Mutex<((u8, usize), (u8, usize), f32)> = Mutex::new(((9, 0), (9, 0), 1.0));
+
+fn lift_k(key: (u8, usize), x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let (cur, prev, e) = *LIFTS.lock().unwrap();
+    let k = if key == cur { e } else if key == prev { 1.0 - e } else { 0.0 };
+    if k <= 0.0 {
         return (x, y, w, h);
     }
-    let (nw, nh) = (w * LIFT, h * LIFT);
+    let s = 1.0 + (LIFT - 1.0) * k;
+    let (nw, nh) = (w * s, h * s);
     (x - (nw - w) / 2.0, y - (nh - h) / 2.0, nw, nh)
 }
 
@@ -103,7 +145,7 @@ fn rich(r: u32, g: u32, b: u32) -> u32 {
 /// names stay readable.
 fn make_clouds(cols: [u32; 3]) -> Pixmap {
     // worked out at a quarter size, then scaled up (soft anyway)
-    let (sw, sh) = (W / 4, H / 4);
+    let (sw, sh) = ((W + 2 * DRIFT.0 as u32) / 4, (H + 2 * DRIFT.1 as u32) / 4);
     let mut small = Pixmap::new(sw, sh).expect("pixmap");
     let blobs = [(0.17f32, 0.18f32, 0.42f32, cols[0]), (0.82, 0.24, 0.40, cols[2]), (0.52, 0.86, 0.46, cols[1])];
     let data = small.data_mut();
@@ -127,7 +169,7 @@ fn make_clouds(cols: [u32; 3]) -> Pixmap {
             data[i + 3] = 255;
         }
     }
-    let mut full = Pixmap::new(W, H).expect("pixmap");
+    let mut full = Pixmap::new(sw * 4, sh * 4).expect("pixmap");
     full.draw_pixmap(0, 0, small.as_ref(), &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, tiny_skia::Transform::from_scale(4.0, 4.0), None);
     full
 }
@@ -135,25 +177,86 @@ fn make_clouds(cols: [u32; 3]) -> Pixmap {
 fn backdrop(g: &mut Gfx, app: &App) {
     let key = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}", s.title, s.artist, app.art.is_some())).unwrap_or_default();
     let mut c = CLOUDS.lock().unwrap();
+    let mut anim = ANIM.lock().unwrap();
+    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now() });
+    a.last = Instant::now();
     if c.as_ref().map(|x| &x.0) != Some(&key) {
         let art = app.art.as_ref().filter(|_| app.music.song.is_some());
+        let old = c.take().map(|x| x.1);
         *c = Some((key, make_clouds(palette(art))));
+        // the first picture comes straight in; a new song fades over the old one
+        a.fade = old.map(|p| (p, Instant::now()));
     }
-    if let Some((_, px)) = c.as_ref() {
-        g.px.data_mut().copy_from_slice(px.data());
+    let Some((_, px)) = c.as_ref() else { return };
+    // the clouds wander slowly while the song plays (a slow figure of eight)
+    let still = !app.music.playing;
+    let t = a.start.elapsed().as_secs_f32();
+    let (ox, oy) = if still { (DRIFT.0, DRIFT.1) } else { (DRIFT.0 * (1.0 + (t * 0.11).sin()), DRIFT.1 * (1.0 + (t * 0.07 + 1.3).sin())) };
+    copy_at(g, px, ox as usize, oy as usize);
+    if let Some((old, at)) = a.fade.as_ref() {
+        let e = at.elapsed().as_millis() as f32 / FADE_MS;
+        if e >= 1.0 {
+            a.fade = None;
+        } else {
+            blend_at(g, old, ox as usize, oy as usize, 1.0 - e);
+        }
     }
+}
+
+/// Copy a W×H window of a bigger picture, from (ox, oy), onto the screen.
+fn copy_at(g: &mut Gfx, src: &Pixmap, ox: usize, oy: usize) {
+    let (sw, row) = (src.width() as usize * 4, W as usize * 4);
+    let (s, d) = (src.data(), g.px.data_mut());
+    for y in 0..H as usize {
+        let a = (y + oy) * sw + ox * 4;
+        d[y * row..y * row + row].copy_from_slice(&s[a..a + row]);
+    }
+}
+
+/// Lay a W×H window of the old picture over the screen at strength k (0..1).
+fn blend_at(g: &mut Gfx, src: &Pixmap, ox: usize, oy: usize, k: f32) {
+    let (sw, row) = (src.width() as usize * 4, W as usize * 4);
+    let (s, d) = (src.data(), g.px.data_mut());
+    let k = (k * 256.0) as u32;
+    for y in 0..H as usize {
+        let a = (y + oy) * sw + ox * 4;
+        for i in 0..row {
+            let (o, n) = (s[a + i] as u32, d[y * row + i] as u32);
+            d[y * row + i] = ((o * k + n * (256 - k)) >> 8) as u8;
+        }
+    }
+}
+
+/// Note where focus is, and ease the lift between the item it left and the one it reached.
+fn step_lift(app: &App) {
+    let key = (zkey(app.zone), match app.zone {
+        Zone::Pin => app.pin_sel,
+        Zone::Grid => app.grid_sel,
+        _ => 0,
+    });
+    let mut anim = ANIM.lock().unwrap();
+    let Some(a) = anim.as_mut() else { return };
+    if a.key != key {
+        a.prev = a.key;
+        a.key = key;
+        a.since = Instant::now();
+    }
+    let x = (a.since.elapsed().as_millis() as f32 / LIFT_MS).min(1.0);
+    let e = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x); // ease-out
+    *LIFTS.lock().unwrap() = (a.key, a.prev, e);
 }
 
 // ---- drawing
 
 pub fn draw(g: &mut Gfx, app: &mut App) {
     backdrop(g, app);
+    step_lift(app);
     wd::status_bar(g, &app.sys, M, W as f32 - M, true);
     music_widget(g, app);
     panchang_widget(g, app);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
-        let (x, y, w, h) = lift(M + k as f32 * PITCH, IY, IS, IS, on);
+        let (x, y, w, h) = lift_k((2, k), M + k as f32 * PITCH, IY, IS, IS);
         g.shadow(x, y, w, h, IR, if on { 0.9 } else { 0.5 });
         g.pill_gradient(x, y, w, h, IR, 0xff3c3a46, 0xff1b1a21);
         if on {
@@ -176,7 +279,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 
 fn music_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Music, 0);
-    let (x, y, w, h) = lift(M, WY, WS, WS, on);
+    let (x, y, w, h) = lift_k((0, 0), M, WY, WS, WS);
     let k = w / WS; // everything inside grows with the widget
     let pad = 40.0 * k;
     let song = app.music.song.clone();
@@ -221,7 +324,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
 
 fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 0);
-    let (x, y, w, h) = lift(M + WS + WGAP, WY, WS, WS, on);
+    let (x, y, w, h) = lift_k((1, 0), M + WS + WGAP, WY, WS, WS);
     let k = w / WS;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);

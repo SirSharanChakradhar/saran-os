@@ -4221,7 +4221,8 @@ fn main() {
         // a scrolling title: about 30 frames a second
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
         let cover_moving = saranpod_ui::motion::due();
-        fast = dirty || animating || toast_live || island_live || cover_moving || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
+        let alive_busy = screen_on && !app.standby && app.stack.is_empty() && app.lib.is_none() && !app.now && app.set.is_none() && alive::busy(&app);
+        fast = dirty || animating || alive_busy || toast_live || island_live || cover_moving || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
         // a press or something moving: keep the processor quick (it lets go when still)
         if dirty || animating || island_live || app.apps.open.is_some() {
             saranpod_ui::sys::boost();
@@ -4229,7 +4230,7 @@ fn main() {
             saranpod_ui::sys::boost_tick();
         }
         let hud = DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) && last_draw.elapsed() > Duration::from_secs(1);
-        let full = dirty || animating || toast_live || marquee || island_live || hud || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
+        let full = dirty || animating || alive_busy || toast_live || marquee || island_live || hud || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
         if !full && cover_moving && screen_on && !app.standby {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
