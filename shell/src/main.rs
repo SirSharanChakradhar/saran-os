@@ -13,6 +13,7 @@ pub use saranpod_ui::panchang;
 mod stock;
 mod store;
 mod homeapp;
+mod alive;
 mod gallery;
 mod tasks;
 mod wallpick;
@@ -79,6 +80,7 @@ struct Cfg {
     small: [String; 2], // List style: the two small widgets under the menu ("none" = empty)
     music_card: usize,  // 0 big, 1 compact (pinned apps under it), 2 hidden (pinned apps fill)
     widget_colour: bool, // widgets in full colour (iOS) instead of glass
+    layout: usize,      // HOME_LAYOUTS index: 0 Classic, 1 Album Alive
 }
 
 /// Display › Auto-Lock: (shown as, seconds; 0 = never).
@@ -86,6 +88,7 @@ struct Cfg {
 /// The small widgets Home can show under the menu: (key, shown as).
 pub const SMALL_KINDS: [(&str, &str); 7] = [("calendar", "Calendar"), ("battery", "Battery"), ("clock", "Clock"), ("analog", "Analog clock"), ("world", "World clock"), ("glass", "Glass clock"), ("none", "None")];
 pub const MUSIC_CARD: [&str; 3] = ["Big", "Compact", "Hidden"];
+pub const HOME_LAYOUTS: [&str; 2] = ["Classic", "Album Alive"];
 
 pub const STANDBY_OFF: [(&str, u64); 5] = [("Never", 0), ("After 10 minutes", 600), ("After 30 minutes", 1800), ("After 1 hour", 3600), ("After 3 hours", 10800)];
 /// Clearing screen ghosting: a slow full-screen colour cycle for this long (any button stops it).
@@ -115,12 +118,12 @@ impl Cfg {
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
             let v: Vec<String> = raw("small").map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| SMALL_KINDS.iter().any(|s| s.0 == k)).collect()).unwrap_or_default();
             [v.first().cloned().unwrap_or_else(|| "calendar".into()), v.get(1).cloned().unwrap_or_else(|| "battery".into())]
-        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false) }
+        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false), layout: raw("layout").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < HOME_LAYOUTS.len()).unwrap_or(0) }
     }
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -1552,6 +1555,10 @@ fn pmark(t: &mut (Instant, String), name: &str) {
 }
 
 fn draw_home(g: &mut Gfx, app: &mut App) {
+    if app.cfg.layout == 1 {
+        alive::draw(g, app);
+        return;
+    }
     let mut pt = (Instant::now(), String::new());
     let accent = app.theme.accent;
     let wp = wallpaper(app, None);
@@ -1941,6 +1948,9 @@ fn home_music(g: &mut Gfx, app: &mut App, mx: f32, my: f32, mw: f32, mh: f32) {
 /// A timer tick on Home where only the music card changes (progress, time): put back the
 /// saved picture under the card and redraw just the card, not the whole screen.
 fn draw_home_partial(g: &mut Gfx, app: &mut App) -> bool {
+    if app.cfg.layout == 1 {
+        return false;
+    }
     let Some(pre) = app.pre_music.as_ref() else { return false };
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let pinned = app.cfg.home.iter().take(2).count();
@@ -2991,6 +3001,9 @@ fn geo_move(rects: &[Rect4], sel: usize, dx: i32, dy: i32) -> Option<usize> {
 
 /// Everything you can select on Home, in screen space: menu rows, the music card, dock icons.
 fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
+    if app.cfg.layout == 1 {
+        return alive::targets(app);
+    }
     let (mx, my, mw, mh) = (32.0f32, 76.0f32, menu_w(app.cfg.tiles), home_h(app));
     let mut t: Vec<(Zone, usize, Rect4)> = menu_rects(&app.cfg, mh).iter().enumerate().filter(|(_, r)| r.2 > 0.0).map(|(i, &r)| (Zone::Menu, i, r)).collect();
     let (ux, uy) = (mx + mw + 20.0, my);
@@ -3797,6 +3810,14 @@ fn main() {
                                                 Some(k) => app.apps.open(k),
                                                 None => app.launch_pak(&launch),
                                             }
+                                        }
+                                    }
+                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open("panchang"),
+                                    Zone::Grid if app.cfg.layout == 1 => {
+                                        let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
+                                        match launch.strip_prefix("app:") {
+                                            Some(k) => app.apps.open(k),
+                                            None => app.launch_pak(&launch),
                                         }
                                     }
                                     Zone::Pin => {

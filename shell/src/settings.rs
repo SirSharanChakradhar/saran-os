@@ -567,6 +567,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             Group {
                 title: "Layout",
                 rows: vec![
+                    row("homelayout", "Home", Ctl::Popup(app.cfg.layout, crate::HOME_LAYOUTS.to_vec(), vec![])),
                     row("titlecard", "Title card", Ctl::Toggle(app.cfg.title_card)),
                     row("small0", "Small widget, left", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[0]).unwrap_or(0), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
                     row("small1", "Small widget, right", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[1]).unwrap_or(1), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
@@ -1159,6 +1160,11 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 app.cfg.small[(key == "small1") as usize] = k.0.to_string();
                 app.cfg.save();
             }
+        }
+        "homelayout" => {
+            app.cfg.layout = i.min(crate::HOME_LAYOUTS.len() - 1);
+            app.cfg.save();
+            app.zone = crate::Zone::Music;
         }
         "musiccard" => {
             app.cfg.music_card = i;
