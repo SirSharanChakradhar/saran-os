@@ -1428,8 +1428,8 @@ fn draw_app_icon(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: 
 fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f32, y: f32, s: f32) {
     // live icons (design system): Clock shows the time, Settings is a gear
     if kind == "stock" && name == "clockapp" {
-        let (h, m, sec, _) = time_at(None);
-        return saranpod_ui::design::clock_icon(g, x, y, s, h as u32, m as u32, sec as u32);
+        let (h, m, _, _) = time_at(None);
+        return saranpod_ui::design::clock_icon(g, x, y, s, h as u32, m as u32);
     }
     if kind == "stock" && name == "settings" {
         return saranpod_ui::design::settings_icon(g, x, y, s, 0.0);
@@ -3164,7 +3164,8 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                     "torch" => (false, "sparkle", "Flashlight", "Off".to_string()),
                     _ => {
                         let n = saranpod_ui::notify::history().len();
-                        (n > 0, "info", "Notifications", if n == 0 { "None".to_string() } else { format!("{n} recent") })
+                        // not a switch: never shown as "on", only the count
+                        (false, "info", "Notifications", if n == 0 { "None".to_string() } else { format!("{n} recent") })
                     }
                 };
                 g.glass(x, y, w, h, r);
@@ -4229,7 +4230,8 @@ fn main() {
         if !toast_live {
             app.toast = None;
         }
-        let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass")));
+        let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || (app.cfg.layout == 0 && app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass"))));
+        // (Album Alive asks for its own frames: alive::busy)
         let period = if app.refresh.is_some() { 100 } else if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
         if Gfx::shot_pending() || settings::busy(&app) {
             dirty = true;

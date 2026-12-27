@@ -32,7 +32,16 @@ struct Anim {
     /// 0 = the wallpaper (nothing playing), 1 = the song's colours; eased between
     mix: f32,
     mix_at: Instant,
+    /// the minute last drawn (the clock icon moves once a minute)
+    drawn_min: u64,
 }
+
+fn minute_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0)
+}
+
+/// The gear's turn when focus reaches Settings: once, then still (no idle loops).
+const GEAR_MS: f32 = 600.0;
 
 /// Icons drawn fresh every frame over the saved layer: they move.
 const LIVE: [&str; 2] = ["app:clockapp", "app:settings"];
@@ -60,8 +69,9 @@ pub fn busy(app: &App) -> bool {
     a.since.elapsed().as_millis() < LIFT_MS as u128 + 120 // past the end, so the settled frame is drawn
         || a.fade.is_some()
         || a.mix != target
-        || ((app.music.playing || gear_on) && a.last.elapsed() >= FRAME)
-        || (shown.iter().any(|p| p == "app:clockapp") && a.last.elapsed() >= Duration::from_secs(1)) // the clock's second hand
+        || (app.music.playing && a.last.elapsed() >= FRAME)
+        || (gear_on && a.since.elapsed() < Duration::from_millis(GEAR_MS as u64 + 120)) // its one turn
+        || (shown.iter().any(|p| p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
 }
 
 /// The twelve apps: Home's pinned apps first, then Saran's own.
@@ -184,8 +194,9 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
     let mut c = CLOUDS.lock().unwrap();
     let mut anim = ANIM.lock().unwrap();
     let target = if app.music.playing { 1.0 } else { 0.0 };
-    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now(), mix: target, mix_at: Instant::now() });
+    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now(), mix: target, mix_at: Instant::now(), drawn_min: 0 });
     a.last = Instant::now();
+    a.drawn_min = minute_now();
     // ease between the wallpaper and the song's colours
     let step = a.mix_at.elapsed().as_millis() as f32 / FADE_MS;
     a.mix_at = Instant::now();
@@ -374,10 +385,11 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     design::name(g, "Music", M, WY, WS, WS, on);
 }
 
-/// Clock's and Settings' icons, drawn every frame: the clock keeps time, the gear turns
-/// while it is focused.
+/// Clock's and Settings' icons, drawn over the saved layer: the clock keeps time, the gear
+/// gives one short turn when focus reaches it.
 fn live_icons(g: &mut Gfx, app: &mut App) {
-    let t = ANIM.lock().unwrap().as_ref().map(|a| a.start.elapsed().as_secs_f32()).unwrap_or(0.0);
+    // how far into the gear's one turn we are (0..1), counted from when focus arrived
+    let turn = ANIM.lock().unwrap().as_ref().map(|a| (a.since.elapsed().as_millis() as f32 / GEAR_MS).min(1.0)).unwrap_or(1.0);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         if !LIVE.contains(&launch.as_str()) {
             continue;
@@ -386,10 +398,12 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
         let (x, y, w, _) = design::lifted(cx0, cy0, IS, IS, lift((2, k)));
         let (ax, ay, s) = design::art(x, y, w);
         if launch == "app:clockapp" {
-            let (h, m, sec, _) = crate::time_at(None);
-            design::clock_icon(g, ax, ay, s, h as u32, m as u32, sec as u32);
+            let (h, m, _, _) = crate::time_at(None);
+            design::clock_icon(g, ax, ay, s, h as u32, m as u32);
         } else {
-            let spin = if focused(app, Zone::Grid, k) { t * 0.9 } else { 0.0 };
+            // focus arriving turns it by two teeth, easing out, then it rests
+            let e = 1.0 - (1.0 - turn).powi(3);
+            let spin = if focused(app, Zone::Grid, k) { e * std::f32::consts::TAU / 6.0 } else { 0.0 };
             design::settings_icon(g, ax, ay, s, spin);
         }
     }

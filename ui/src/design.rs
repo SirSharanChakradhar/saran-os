@@ -222,9 +222,9 @@ pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
 
 // ---------------------------------------------------------------- live icons
 
-/// Clock's icon, like the real thing: a white face on black with the time it is now
-/// (hours, minutes, an orange second hand). `h`, `m`, `sec` are the local time.
-pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32, sec: u32) {
+/// Clock's icon: a white face on black showing the time it is now (local `h`, `m`). It
+/// changes once a minute; a second hand would redraw the screen every second (battery).
+pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32) {
     g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, color::BLACK);
     let (cx, cy, r) = (x + s / 2.0, y + s / 2.0, s * 0.40);
     g.circle(cx, cy, r, color::WHITE);
@@ -238,10 +238,9 @@ pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32, sec: u32)
         let (sn, cs) = (turn * std::f32::consts::TAU).sin_cos();
         g.line(&[(cx - sn * back, cy + cs * back), (cx + sn * len, cy - cs * len)], wid, c);
     };
-    let (hf, mf, sf) = (((h % 12) as f32 + m as f32 / 60.0) / 12.0, (m as f32 + sec as f32 / 60.0) / 60.0, sec as f32 / 60.0);
+    let (hf, mf) = (((h % 12) as f32 + m as f32 / 60.0) / 12.0, m as f32 / 60.0);
     hand(g, hf, r * 0.50, (s * 0.055).max(2.0), color::BLACK, 0.0);
     hand(g, mf, r * 0.78, (s * 0.04).max(2.0), color::BLACK, 0.0);
-    hand(g, sf, r * 0.86, (s * 0.016).max(1.0), color::ORANGE, r * 0.18);
     g.circle(cx, cy, s * 0.03, color::ORANGE);
 }
 
