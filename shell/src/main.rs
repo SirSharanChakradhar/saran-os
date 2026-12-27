@@ -3244,6 +3244,37 @@ fn new_spot(app: &App) -> spotlight::Spot {
     spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()).with_notes(notes)
 }
 
+/// Sleep until a button device has something to read, or `ms` pass. The devices are the
+/// ones SDL opened (/dev/input/event*), looked up again every few seconds (Bluetooth
+/// remotes come and go).
+fn input_wait(ms: i32) {
+    static FDS: std::sync::Mutex<(Option<Instant>, Vec<i32>)> = std::sync::Mutex::new((None, Vec::new()));
+    let mut f = FDS.lock().unwrap();
+    if f.0.map(|t| t.elapsed() > Duration::from_secs(3)).unwrap_or(true) {
+        f.1 = std::fs::read_dir("/proc/self/fd")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| std::fs::read_link(e.path()).map(|l| l.to_string_lossy().starts_with("/dev/input/")).unwrap_or(false))
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect();
+        f.0 = Some(Instant::now());
+    }
+    if f.1.is_empty() {
+        std::thread::sleep(Duration::from_millis(ms.min(16) as u64));
+        return;
+    }
+    let mut p: Vec<libc::pollfd> = f.1.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    drop(f);
+    // SAFETY: p is a valid array of pollfd for its length
+    let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, ms) };
+    // a closed device (unplugged): look the list up again next time
+    if n > 0 && p.iter().any(|x| x.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0) {
+        FDS.lock().unwrap().0 = None;
+        std::thread::sleep(Duration::from_millis(16));
+    }
+}
+
 fn test_input() -> Vec<Event> {
     use sdl2::joystick::HatState;
     let Ok(t) = std::fs::read_to_string("/tmp/saranpod_cmd") else { return vec![] };
@@ -3441,9 +3472,14 @@ fn main() {
         let mut moves: Vec<i32> = vec![];
         // 60 wake-ups a second only while something moves; otherwise a button press
         // wakes us at once and timed redraws (clock, progress) can wait up to 100 ms
-        let first = events.wait_event_timeout(if !screen_on { 250 } else if fast { 16 } else { 100 });
-        let mut evs: Vec<Event> = first.into_iter().collect();
-        evs.extend(events.poll_iter());
+        // a press wakes us at once (input_wait); the timeout only paces timed checks
+        // (music every 400 ms, the clock each minute)
+        let wait = if !screen_on { 400 } else if fast || held.is_some() { 16 } else { 400 };
+        // SDL 2.30 can't sleep while a game controller is open: its wait checks every
+        // millisecond (~10% CPU doing nothing). So sleep on the input devices ourselves,
+        // then let SDL read what came.
+        input_wait(wait);
+        let evs: Vec<Event> = events.poll_iter().collect();
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
