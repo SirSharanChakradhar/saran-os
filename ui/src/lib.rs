@@ -15,7 +15,7 @@ pub mod nowplaying;
 pub mod standby;
 pub mod sys;
 pub mod theme;
-pub mod tiles;
+pub mod design;
 pub mod widgets;
 
 use std::io::Write as _;

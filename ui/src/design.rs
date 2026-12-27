@@ -1,0 +1,147 @@
+//! The Saran Design System: the one place every screen takes its look from.
+//!
+//! Saran is drawn in Rust, so this file plays the part a CSS file plays on the web: the
+//! sizes, colours and shapes live here once, and the components (glass, tiles, focus,
+//! names) are functions every screen calls. Nothing outside this file should pick its own
+//! corner radius, glass or focus glow.
+//!
+//! Sections: shape (radius), glass, focus, grid sizes, tiles.
+use crate::gfx::{self, Align, F, Gfx, W};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// ---------------------------------------------------------------- shape
+
+/// The corner radius for a w × h shape. `r` only asks for round: a circle or capsule (r at
+/// least half the short side) keeps it. Everything else gets the Shape setting (Display),
+/// smaller for small things so corners stay in proportion (concentric with what holds them).
+pub fn radius(w: f32, h: f32, r: f32) -> f32 {
+    let half = w.min(h) / 2.0;
+    if r >= half - 1.0 {
+        return half;
+    }
+    let k = (w.min(h) / WIDGET).clamp(0.6, 1.0);
+    (gfx::shape().radius * k).min(half * 0.98)
+}
+
+// ---------------------------------------------------------------- glass
+
+/// No colour of its own: glass shows what is behind it (the usual case).
+pub const NONE: u32 = 0;
+
+static IN_LAYER: AtomicBool = AtomicBool::new(false);
+
+/// Draw into a see-through layer that is laid over moving content later (Home's drifting
+/// colours). Glass drawn inside cannot see what is behind it, so it uses the light kind.
+pub fn layer<T>(f: impl FnOnce() -> T) -> T {
+    IN_LAYER.store(true, Ordering::Relaxed);
+    let v = f();
+    IN_LAYER.store(false, Ordering::Relaxed);
+    v
+}
+
+/// Glass, in the chosen Look (Display › Look): Noir's black cards, Liquid's bending glass,
+/// or plain glass. `tint` (ARGB, alpha = how much) gives it a colour of its own; NONE for
+/// none (Apple: at most one tinted control per screen).
+pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
+    let r = radius(w, h, r);
+    if gfx::noir() {
+        return g.noir_card(x, y, w, h, r);
+    }
+    if IN_LAYER.load(Ordering::Relaxed) {
+        return light_glass(g, x, y, w, h, r, tint);
+    }
+    g.look_glass(x, y, w, h, r);
+    if tint != NONE {
+        g.pill(x, y, w, h, r, tint);
+    }
+}
+
+/// Glass that needs nothing behind it: see-through colour, lighter at the top fading to a
+/// darker base, a thin bright rim and a lit top edge, over a soft shadow.
+fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
+    g.shadow(x, y, w, h, r, 0.6);
+    g.pill(x, y, w, h, r, if tint == NONE { 0x1fffffff } else { tint });
+    g.pill_gradient(x, y, w, h, r, 0x26ffffff, 0x26000000);
+    g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
+    g.pill_gradient(x + r * 0.7, y + 0.5, w - r * 1.4, 2.0, 1.0, 0xb3ffffff, 0x00ffffff);
+}
+
+// ---------------------------------------------------------------- focus
+
+/// The focus glow around a shape, with the same corners the shape has.
+pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    let r = radius(w, h, r);
+    g.focus(x, y, w, h, r);
+}
+
+// ---------------------------------------------------------------- grid sizes
+//
+// The iPhone's proportions on the Brick's 1024×768: three small widgets across, and six
+// apps a row under them (a small widget covers two icon columns; an icon is 0.387 of a
+// small widget, as 60 pt is of 155 pt).
+
+/// Side margin of a grid.
+pub const MARGIN: f32 = 64.0;
+/// A small widget (and an App Library folder): (1024 − 2 × 64 − 2 × 28) / 3.
+pub const WIDGET: f32 = 280.0;
+/// Space between widgets.
+pub const WGAP: f32 = 28.0;
+/// An app's tile: 280 × 0.387.
+pub const ICON: f32 = 108.0;
+/// Apps in a row.
+pub const COLS: usize = 6;
+/// One app column to the next: (896 − 108) / 5.
+pub const PITCH: f32 = (W as f32 - 2.0 * MARGIN - ICON) / (COLS as f32 - 1.0);
+/// One app row to the next (tile, name, gap).
+pub const ROWH: f32 = 168.0;
+/// Names under tiles, and a widget's second line (Saran's smallest text).
+pub const NAME: f32 = 26.0;
+/// A widget's main line.
+pub const TITLE: f32 = 30.0;
+/// Inside padding of a widget or folder.
+pub const PAD: f32 = 28.0;
+/// How much a focused tile grows.
+pub const LIFT: f32 = 1.06;
+/// How big an app's picture is on its tile.
+pub const ICON_ART: f32 = 0.69;
+
+/// Left edge of widget column `i` (0..3).
+pub fn widget_x(i: usize) -> f32 {
+    MARGIN + i as f32 * (WIDGET + WGAP)
+}
+
+/// Top-left of app `k` in a grid whose first row starts at `top`.
+pub fn cell(k: usize, top: f32) -> (f32, f32) {
+    (MARGIN + (k % COLS) as f32 * PITCH, top + (k / COLS) as f32 * ROWH)
+}
+
+/// A rect grown about its centre by `k` (0 = resting, 1 = fully lifted).
+pub fn lifted(x: f32, y: f32, w: f32, h: f32, k: f32) -> (f32, f32, f32, f32) {
+    let s = 1.0 + (LIFT - 1.0) * k.clamp(0.0, 1.0);
+    let (nw, nh) = (w * s, h * s);
+    (x - (nw - w) / 2.0, y - (nh - h) / 2.0, nw, nh)
+}
+
+// ---------------------------------------------------------------- tiles
+
+/// A whole tile: lifted by `k` (0..1), its glass and, when focused, the glow, with one radius. Returns where it was drawn, for what goes inside.
+pub fn tile(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, tint: u32, k: f32) -> (f32, f32, f32, f32) {
+    let (x, y, w, h) = lifted(x, y, w, h, k);
+    glass(g, x, y, w, h, 0.0, tint);
+    if k > 0.5 {
+        focus(g, x, y, w, h, 0.0);
+    }
+    (x, y, w, h)
+}
+
+/// The name under a tile whose resting top-left is (x, y) and width `w`.
+pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
+    let t = g.fit(F::Semi, NAME, s, room);
+    g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, if on { 0xffffffff } else { 0xe6ffffff }, Align::Center);
+}
+
+/// Where an app's picture goes on a tile drawn at (x, y, w): (x, y, size).
+pub fn art(x: f32, y: f32, w: f32) -> (f32, f32, f32) {
+    let s = w * ICON_ART;
+    (x + (w - s) / 2.0, y + (w - s) / 2.0, s)
+}

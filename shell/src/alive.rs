@@ -1,6 +1,6 @@
 //! Album Alive: a Home screen that takes its colour from the song playing.
 //!
-//! Three small widgets over two rows of six apps, sized in saranpod_ui::tiles. Behind them, soft clouds in the cover's own colours,
+//! Three small widgets over two rows of six apps, sized in saranpod_ui::design. Behind them, soft clouds in the cover's own colours,
 //! made once per song. Page 2 is the App Library (Right off the edge), as before.
 use crate::{App, Rect4, Zone};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -9,8 +9,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-// Sizes come from saranpod_ui::tiles, the one place every grid takes them from.
-use saranpod_ui::tiles::{self, COLS, ICON as IS, MARGIN as M, NAME, PITCH, TITLE, WIDGET as WS};
+// Sizes come from saranpod_ui::design, the one place every grid takes them from.
+use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, PITCH, TITLE, WIDGET as WS};
 const SUB: f32 = NAME; // a widget's second line
 const WY: f32 = 84.0; // widgets' top
 const IY: f32 = 424.0; // first app row's top
@@ -68,9 +68,9 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
 
 /// Where everything sits, for moving focus: the music widget, the Panchang widget, the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (tiles::widget_x(1), WY, WS, WS)), (Zone::Pin, 1, (tiles::widget_x(2), WY, WS, WS))];
+    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (design::widget_x(1), WY, WS, WS)), (Zone::Pin, 1, (design::widget_x(2), WY, WS, WS))];
     for k in 0..apps(&app.cfg).len() {
-        let (x, y) = tiles::cell(k, IY);
+        let (x, y) = design::cell(k, IY);
         t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
@@ -274,7 +274,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         let mut layer = fg.take().map(|x| x.1).unwrap_or_else(|| Pixmap::new(W, H).expect("pixmap"));
         layer.fill(tiny_skia::Color::TRANSPARENT);
         std::mem::swap(&mut g.px, &mut layer);
-        foreground(g, app);
+        design::layer(|| foreground(g, app));
         std::mem::swap(&mut g.px, &mut layer);
         *fg = Some((key, layer));
     }
@@ -292,11 +292,11 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     calendar_widget(g, app);
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
-        let (cx0, cy0) = tiles::cell(k, IY);
+        let (cx0, cy0) = design::cell(k, IY);
         let tint = tile_tint(app);
-        let (x, y, w, _) = tiles::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
+        let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
         crate::draw_tile_art(g, app, launch, x, y, w);
-        tiles::name(g, &crate::dock_name(launch), cx0, cy0, IS, PITCH - 8.0, on);
+        design::name(g, &crate::dock_name(launch), cx0, cy0, IS, PITCH - 8.0, on);
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
@@ -311,7 +311,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
     let tint = (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000;
-    let (x, y, w, h) = tiles::tile(g, M, WY, WS, WS, tint, lift((0, 0)));
+    let (x, y, w, h) = design::tile(g, M, WY, WS, WS, tint, lift((0, 0)));
     let k = w / BASE; // everything inside follows the widget's size
     let pad = 40.0 * k;
     let cs = 170.0 * k;
@@ -335,7 +335,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let artist = g.fit(F::Med, SUB * k2, &artist, tw);
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, 0xffffffff, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
-    tiles::name(g, "Music", M, WY, WS, WS, on);
+    design::name(g, "Music", M, WY, WS, WS, on);
 }
 
 /// Three little level bars, top right of the music widget: they move while the song plays
@@ -343,7 +343,7 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
 fn music_bars(g: &mut Gfx, app: &mut App) {
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
-    let (x, y, w, _h) = tiles::lifted(M, WY, WS, WS, lift((0, 0)));
+    let (x, y, w, _h) = design::lifted(M, WY, WS, WS, lift((0, 0)));
     let k = w / BASE;
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
@@ -359,7 +359,7 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
 
 fn panchang_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 0);
-    let (x, y, w, h) = tiles::tile(g, tiles::widget_x(1), WY, WS, WS, 0xa60e1640, lift((1, 0)));
+    let (x, y, w, h) = design::tile(g, design::widget_x(1), WY, WS, WS, 0xa60e1640, lift((1, 0)));
     let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -408,7 +408,7 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     };
     let line = g.fit(F::Semi, SUB * k2, &line, tw);
     g.text(F::Semi, SUB * k2, &line, x + pad, y + h - pad - 4.0 * k2, 0xffffb35c, Align::Left);
-    tiles::name(g, "Panchang", tiles::widget_x(1), WY, WS, WS, on);
+    design::name(g, "Panchang", design::widget_x(1), WY, WS, WS, on);
 }
 
 /// Clear glass, or with Look › Tinted the song's own colour, for app tiles.
@@ -417,22 +417,22 @@ fn tile_tint(app: &App) -> u32 {
         let c = palette(app.art.as_ref().filter(|_| app.music.song.is_some()))[0];
         (c & 0x00ffffff) | 0x66000000
     } else {
-        tiles::CLEAR
+        design::NONE
     }
 }
 
 fn calendar_widget(g: &mut Gfx, app: &mut App) {
     let on = focused(app, Zone::Pin, 1);
-    let (x, y, w, h) = tiles::tile(g, tiles::widget_x(2), WY, WS, WS, 0x40000000, lift((1, 1)));
+    let (x, y, w, h) = design::tile(g, design::widget_x(2), WY, WS, WS, 0x40000000, lift((1, 1)));
     let k2 = w / WS;
-    let pad = tiles::PAD * k2;
+    let pad = design::PAD * k2;
     let (wd, d, mo) = saranpod_ui::date();
     const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, 0xffff453a, Align::Left);
     g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, 0xffffffff, Align::Left);
     g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, 0x99ffffff, Align::Left);
-    tiles::name(g, "Calendar", tiles::widget_x(2), WY, WS, WS, on);
+    design::name(g, "Calendar", design::widget_x(2), WY, WS, WS, on);
 }
 
 /// The moon as it looks tonight: lit fraction and side (flipped south of the equator).

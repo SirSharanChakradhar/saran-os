@@ -173,9 +173,7 @@ pub fn shape() -> Shape {
 /// The corner radius a card gets: the Shape setting, unless the card is meant to be round
 /// (a circle or a capsule keeps its own).
 pub fn card_radius(w: f32, h: f32, r: f32) -> f32 {
-    let half = w.min(h) / 2.0;
-    // a card is never made a capsule by a big radius: it keeps a squircle's corners
-    if r >= half - 1.0 { half } else { shape().radius.min(half * 0.98) }
+    crate::design::radius(w, h, r)
 }
 
 /// The desktop glass shader's squircle: (signed distance, outward normal) of point (px, py)
@@ -593,7 +591,11 @@ impl Gfx {
 
     /// iOS 27 "Liquid Glass" panel over an already blurred backdrop.
     pub fn glass(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        let r = card_radius(w, h, r);
+        crate::design::glass(self, x, y, w, h, r, crate::design::NONE);
+    }
+
+    /// The Look's own glass, for design::glass (call that, not this).
+    pub(crate) fn look_glass(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         if noir() {
             return self.noir_card(x, y, w, h, r);
         }
@@ -1175,8 +1177,7 @@ impl Gfx {
     /// Apple-style focus: a soft white halo plus a crisp white outline around a rounded rect.
     /// The focus outline for a glass card: the same corners as the card (Shape settings).
     pub fn focus_card(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        let r = card_radius(w, h, r);
-        self.focus(x, y, w, h, r);
+        crate::design::focus(self, x, y, w, h, r);
     }
 
     /// The selection: a soft white glow just outside the shape, no hard outline.

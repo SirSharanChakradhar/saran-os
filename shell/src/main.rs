@@ -656,7 +656,7 @@ fn app_menu(pinned: bool) -> [&'static str; 3] {
 }
 
 const LIB_COLS: usize = 3; // App Library folders across (small-widget size)
-const GRID_COLS: usize = saranpod_ui::tiles::COLS;
+const GRID_COLS: usize = saranpod_ui::design::COLS;
 
 // ---------------------------------------------------------------- screens
 
@@ -1405,9 +1405,9 @@ pub(crate) fn draw_launch_icon(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y:
     }
 }
 
-/// An app's picture on a glass tile drawn at (x, y, w) by saranpod_ui::tiles::tile.
+/// An app's picture on a glass tile drawn at (x, y, w) by saranpod_ui::design::tile.
 pub(crate) fn draw_tile_art(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, w: f32) {
-    let (ax, ay, s) = saranpod_ui::tiles::art(x, y, w);
+    let (ax, ay, s) = saranpod_ui::design::art(x, y, w);
     draw_launch_icon(g, app, cmd, ax, ay, s);
 }
 
@@ -2362,9 +2362,9 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     match open {
         None => {
             let _ = total;
-            // folders are small-widget size, three across (saranpod_ui::tiles); the row
+            // folders are small-widget size, three across (saranpod_ui::design); the row
             // under the chosen one peeks in from the bottom
-            use saranpod_ui::tiles::{self, PAD, WIDGET};
+            use saranpod_ui::design::{self, PAD, WIDGET};
             let rowh = WIDGET + 60.0;
             let first_row = sel / LIB_COLS;
             for (i, (name, list)) in cats.iter().enumerate() {
@@ -2372,9 +2372,9 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 if r < first_row || r > first_row + 1 {
                     continue;
                 }
-                let (x0, y0) = (tiles::widget_x(c), 96.0 + (r - first_row) as f32 * rowh);
+                let (x0, y0) = (design::widget_x(c), 96.0 + (r - first_row) as f32 * rowh);
                 let on = i == sel;
-                let (x, y, w, _) = tiles::tile(g, x0, y0, WIDGET, WIDGET, tiles::CLEAR, on as u8 as f32);
+                let (x, y, w, _) = design::tile(g, x0, y0, WIDGET, WIDGET, design::NONE, on as u8 as f32);
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
                 let k = w / WIDGET;
                 let (pad, gap) = (PAD * k, PAD * 0.7 * k);
@@ -2392,14 +2392,14 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                         draw_launch_icon(g, app, &e.1, ix + (j % 2) as f32 * (m + 8.0), iy + (j / 2) as f32 * (m + 8.0), m);
                     }
                 }
-                tiles::name(g, name, x0, y0, WIDGET, WIDGET + 20.0, on);
+                design::name(g, name, x0, y0, WIDGET, WIDGET + 20.0, on);
             }
         }
         Some((ci, ai)) => {
             let (name, list) = &cats[ci];
             wd::header(g, name, "‹ App Library", true, accent, None, Some(list.len()));
             // the folder's apps: the same glass tiles and six-across grid as Home
-            use saranpod_ui::tiles::{self, ICON, PITCH};
+            use saranpod_ui::design::{self, ICON, PITCH};
             const TOP: f32 = 196.0; // under the folder's heading
             let first_row = (ai / GRID_COLS).saturating_sub(2);
             for (i, (an, cmd)) in list.iter().enumerate() {
@@ -2407,11 +2407,11 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 if r < first_row || r > first_row + 3 {
                     continue;
                 }
-                let (x0, y0) = tiles::cell(i - first_row * GRID_COLS, TOP);
+                let (x0, y0) = design::cell(i - first_row * GRID_COLS, TOP);
                 let on = i == ai;
-                let (x, y, w, _) = tiles::tile(g, x0, y0, ICON, ICON, tiles::CLEAR, on as u8 as f32);
+                let (x, y, w, _) = design::tile(g, x0, y0, ICON, ICON, design::NONE, on as u8 as f32);
                 draw_tile_art(g, app, cmd, x, y, w);
-                tiles::name(g, an, x0, y0, ICON, PITCH - 8.0, on);
+                design::name(g, an, x0, y0, ICON, PITCH - 8.0, on);
             }
             // Y pins the highlighted app to the dock; X opens its menu (consoles have neither)
             match list.get(ai).filter(|(_, c)| !c.starts_with("sys:") && !c.starts_with("app:")) {
