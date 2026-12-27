@@ -1,4 +1,5 @@
 //! The exercise library (moves.json, built in): moves with their key poses, and routines.
+use saranpod_ui::design::color;
 use crate::figure::{Anchor, Bell, Pose, STAND, View};
 use serde_json::Value;
 
@@ -66,7 +67,7 @@ pub struct Library {
 }
 
 fn hex(s: &str) -> u32 {
-    0xff000000 | u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0xffffff)
+    color::BLACK | u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0xffffff)
 }
 
 fn f(v: &Value) -> f32 {

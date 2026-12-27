@@ -4,6 +4,7 @@
 //!
 //! The perspective is real: every screen column of a turned cover is scaled for its own
 //! distance, so the far edge is shorter than the near one.
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::{Gfx, H, W};
 use tiny_skia::Pixmap;
 
@@ -104,14 +105,14 @@ pub fn cover(g: &mut Gfx, img: &Pixmap, d: f32, dim: f32, shown: &mut [bool]) {
                 if keep < 256 {
                     p = scale(p, keep);
                 }
-                dst[di..di + 4].copy_from_slice(&(p | 0xff000000).to_le_bytes());
+                dst[di..di + 4].copy_from_slice(&(p | color::BLACK).to_le_bytes());
             } else {
                 // its reflection: upside down under it, faint, over what's there
                 let r = dy - c.h - 3.0;
                 if r >= 0.0 && r < c.h * 0.55 {
                     let v = (last - ((r * c.step as f32) as u32 >> 16).min(last)) as usize;
                     let o = get(dst, di);
-                    let p = scale(o, 256 - refl).wrapping_add(scale(get(src, (v * iw + c.u) * 4), refl)) | 0xff000000;
+                    let p = scale(o, 256 - refl).wrapping_add(scale(get(src, (v * iw + c.u) * 4), refl)) | color::BLACK;
                     dst[di..di + 4].copy_from_slice(&p.to_le_bytes());
                 }
             }

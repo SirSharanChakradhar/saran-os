@@ -6,6 +6,7 @@
 //! 90 is forward (side view) or out to the side (front view), 180 is straight up.
 //! The figure is then dropped onto the floor (its lowest point touches it), so a squat
 //! only has to bend the legs.
+use saranpod_ui::design::color;
 use saranpod_ui::gfx::Gfx;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -491,7 +492,7 @@ fn lymph(g: &mut Gfx, b: &Body, view: View, sc: &dyn Fn((f32, f32)) -> (f32, f32
                     let (x, y) = sc(p);
                     let fade = (s / total * std::f32::consts::PI).sin();
                     g.circle(x, y, 3.2 * k.max(0.5) + 1.0, alpha(c, 0.25 * fade));
-                    g.circle(x, y, 1.8 * k.max(0.5) + 0.6, alpha(0xffffffff, 0.85 * fade));
+                    g.circle(x, y, 1.8 * k.max(0.5) + 0.6, alpha(color::WHITE, 0.85 * fade));
                     break;
                 }
                 acc += l;

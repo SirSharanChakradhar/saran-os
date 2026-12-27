@@ -7,6 +7,7 @@ mod coach;
 mod figure;
 mod moves;
 
+use saranpod_ui::design::color;
 use coach::{Coach, DATA, Lang};
 use figure::{Fit, Look};
 use moves::{Library, Step};
@@ -17,8 +18,8 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_skia::Pixmap;
 
-const GREY: u32 = 0xff8e8e93;
-const DIM: u32 = 0x99ffffff;
+const GREY: u32 = color::GRAY;
+const DIM: u32 = color::TEXT2;
 const CARD: u32 = 0x14ffffff;
 const TABS: [&str; 3] = ["Workouts", "Moves", "Activity"];
 
@@ -458,9 +459,9 @@ fn draw_move(g: &mut Gfx, lib: &Library, mv: usize, side: u8, fit: Fit, t: f32, 
     let m = &lib.moves[mv];
     let c = lib.cats[m.cat].color;
     let look = Look {
-        body: alpha(0xffffffff, 0.96 * dim),
+        body: alpha(color::WHITE, 0.96 * dim),
         glow: alpha(c, dim),
-        far: alpha(0xffffffff, 0.38 * dim),
+        far: alpha(color::WHITE, 0.38 * dim),
         floor: true,
         trail: full,
         bell_path: full,
@@ -495,8 +496,8 @@ fn move_rows(lib: &Library) -> Vec<(usize, Option<usize>)> {
 }
 
 fn backdrop(g: &mut Gfx, color: u32) {
-    g.fill(0xff000000);
-    g.vgradient(0.0, 0.0, W as f32, H as f32, alpha(color, 0.20), 0xff000000);
+    g.fill(color::BLACK);
+    g.vgradient(0.0, 0.0, W as f32, H as f32, alpha(color, 0.20), color::BLACK);
     for i in 0..10 {
         g.circle(W as f32 - 120.0, 40.0, 460.0 - i as f32 * 40.0, alpha(color, 0.025));
     }
@@ -529,8 +530,8 @@ impl App {
             },
             Screen::Routine { r, .. } => self.lib.cats[self.lib.routines[*r].cat].color,
             Screen::Play(p) => self.lib.cats[p.cat].color,
-            Screen::Done { .. } => 0xff30d158,
-            Screen::Settings { .. } => 0xff8e8e93,
+            Screen::Done { .. } => color::GREEN,
+            Screen::Settings { .. } => color::GRAY,
         }
     }
 
@@ -769,7 +770,7 @@ impl App {
 
     fn header(&self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys, title: &str, sub: &str) {
         wd::status(g, sys, 48.0, W as f32 - 48.0);
-        g.glass_text(F::Bold, 50.0, title, 48.0, 112.0, 0xffffffff, Align::Left);
+        g.glass_text(F::Bold, 50.0, title, 48.0, 112.0, color::WHITE, Align::Left);
         if !sub.is_empty() {
             g.text(F::Semi, 19.0, sub, 50.0, 144.0, DIM, Align::Left);
         }
@@ -794,8 +795,8 @@ impl App {
                 let w = g.fonts.width(F::Bold, 18.0, t) + 36.0;
                 x -= w;
                 let on = i == a.tab;
-                g.pill(x, 84.0, w, 40.0, 20.0, if on { 0xffffffff } else { 0x1fffffff });
-                g.text(F::Bold, 18.0, t, x + w / 2.0, 110.0, if on { 0xff000000 } else { 0xddffffff }, Align::Center);
+                g.pill(x, 84.0, w, 40.0, 20.0, if on { color::WHITE } else { 0x1fffffff });
+                g.text(F::Bold, 18.0, t, x + w / 2.0, 110.0, if on { color::BLACK } else { 0xddffffff }, Align::Center);
                 x -= 10.0;
             }
             match a.tab {
@@ -847,7 +848,7 @@ impl App {
                 draw_move(g, &self.lib, mv, 1, fit, 0.3, 0.0, 0.55, false);
             }
             let mins = (self.lib.routine_secs(rt) as f32 / 60.0).round() as u32;
-            g.text(F::Bold, 23.0, &g.fit(F::Bold, 23.0, &rt.name, w - 36.0), x + 18.0, y + h - 58.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 23.0, &g.fit(F::Bold, 23.0, &rt.name, w - 36.0), x + 18.0, y + h - 58.0, color::WHITE, Align::Left);
             g.text(F::Med, 15.0, &g.fit(F::Med, 15.0, &rt.tagline, w - 36.0), x + 18.0, y + h - 34.0, GREY, Align::Left);
             let tag = format!("{} min · {} moves", mins, rt.steps.len());
             g.text(F::Bold, 14.0, &tag.to_uppercase(), x + 18.0, y + h - 12.0, c, Align::Left);
@@ -878,9 +879,9 @@ impl App {
                         g.pill(lx + 8.0, y + 2.0, lw - 16.0, rh - 4.0, 14.0, 0x24ffffff);
                     }
                     g.circle(lx + 30.0, y + rh / 2.0, 5.0, col);
-                    g.text(F::Semi, 19.0, &m.name, lx + 48.0, y + 29.0, 0xffffffff, Align::Left);
+                    g.text(F::Semi, 19.0, &m.name, lx + 48.0, y + 29.0, color::WHITE, Align::Left);
                     if m.bell != figure::Bell::None {
-                        g.text(F::Med, 13.0, if m.hard { "ADVANCED" } else { "BELL" }, lx + lw - 22.0, y + 28.0, if m.hard { 0xffff453a } else { GREY }, Align::Right);
+                        g.text(F::Med, 13.0, if m.hard { "ADVANCED" } else { "BELL" }, lx + lw - 22.0, y + 28.0, if m.hard { color::RED } else { GREY }, Align::Right);
                     }
                 }
             }
@@ -892,7 +893,7 @@ impl App {
             let m = &self.lib.moves[mv];
             let col = self.lib.cats[m.cat].color;
             let y0 = py + 330.0;
-            g.text(F::Bold, 28.0, &m.name, px + 24.0, y0 + 10.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 28.0, &m.name, px + 24.0, y0 + 10.0, color::WHITE, Align::Left);
             g.text(F::Semi, 16.0, &m.muscles, px + 24.0, y0 + 36.0, col, Align::Left);
             let mut y = y0 + 70.0;
             for (n, s) in m.steps.iter().enumerate() {
@@ -913,10 +914,10 @@ impl App {
         // streak card
         let (x, y) = (48.0, 168.0);
         g.pill(x, y, 300.0, 250.0, 28.0, CARD);
-        g.circle(x + 150.0, y + 104.0, 70.0, alpha(0xffff9f0a, 0.12));
-        g.arc(x + 150.0, y + 104.0, 70.0, -1.5708, -1.5708 + std::f32::consts::TAU * (st.min(7) as f32 / 7.0).max(0.01), 10.0, 0xffff9f0a);
-        g.text(F::Bold, 64.0, &st.to_string(), x + 150.0, y + 126.0, 0xffffffff, Align::Center);
-        g.text(F::Bold, 18.0, if st == 1 { "day streak" } else { "day streak" }, x + 150.0, y + 210.0, 0xffff9f0a, Align::Center);
+        g.circle(x + 150.0, y + 104.0, 70.0, alpha(color::ORANGE, 0.12));
+        g.arc(x + 150.0, y + 104.0, 70.0, -1.5708, -1.5708 + std::f32::consts::TAU * (st.min(7) as f32 / 7.0).max(0.01), 10.0, color::ORANGE);
+        g.text(F::Bold, 64.0, &st.to_string(), x + 150.0, y + 126.0, color::WHITE, Align::Center);
+        g.text(F::Bold, 18.0, if st == 1 { "day streak" } else { "day streak" }, x + 150.0, y + 210.0, color::ORANGE, Align::Center);
         g.text(F::Med, 14.0, "a week fills the ring", x + 150.0, y + 234.0, GREY, Align::Center);
         // totals
         let mins: u32 = h.iter().map(|s| s.secs).sum::<u32>() / 60;
@@ -926,13 +927,13 @@ impl App {
         for (i, (v, l)) in tiles.iter().enumerate() {
             let (tx, ty) = (x + (i % 2) as f32 * 155.0, y + 266.0 + (i / 2) as f32 * 112.0);
             g.pill(tx, ty, 145.0, 100.0, 24.0, CARD);
-            g.text(F::Bold, 34.0, v, tx + 18.0, ty + 52.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 34.0, v, tx + 18.0, ty + 52.0, color::WHITE, Align::Left);
             g.text(F::Semi, 15.0, l, tx + 18.0, ty + 80.0, GREY, Align::Left);
         }
         // the last 7 days
         let (bx, by, bw, bh) = (372.0, 168.0, CW - 420.0, 250.0);
         g.pill(bx, by, bw, bh, 28.0, CARD);
-        g.text(F::Bold, 20.0, "Last 7 days", bx + 24.0, by + 38.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 20.0, "Last 7 days", bx + 24.0, by + 38.0, color::WHITE, Align::Left);
         let per: Vec<u32> = (0..7).map(|k| h.iter().filter(|s| day_of(s.when) == today - 6 + k).map(|s| s.secs).sum::<u32>() / 60).collect();
         let most = per.iter().copied().max().unwrap_or(0).max(10) as f32;
         let names = ["S", "M", "T", "W", "T", "F", "S"];
@@ -941,14 +942,14 @@ impl App {
             let full = 140.0;
             let hgt = (*m as f32 / most * full).max(6.0);
             g.pill(cx - 14.0, by + 66.0, 28.0, full, 14.0, 0x14ffffff);
-            g.pill(cx - 14.0, by + 66.0 + full - hgt, 28.0, hgt, 14.0, if *m > 0 { 0xff30d158 } else { 0x33ffffff });
+            g.pill(cx - 14.0, by + 66.0 + full - hgt, 28.0, hgt, 14.0, if *m > 0 { color::GREEN } else { color::FILL });
             let wd_ix = ((today - 6 + k as i64 + 4).rem_euclid(7)) as usize; // 1970-01-01 was a Thursday
-            g.text(F::Bold, 14.0, names[wd_ix], cx, by + 232.0, if k == 6 { 0xffffffff } else { GREY }, Align::Center);
+            g.text(F::Bold, 14.0, names[wd_ix], cx, by + 232.0, if k == 6 { color::WHITE } else { GREY }, Align::Center);
         }
         // recent sessions
         let (rx, ry, rw) = (372.0, 434.0, CW - 420.0);
         g.pill(rx, ry, rw, 266.0, 28.0, CARD);
-        g.text(F::Bold, 20.0, "Recent", rx + 24.0, ry + 38.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 20.0, "Recent", rx + 24.0, ry + 38.0, color::WHITE, Align::Left);
         if h.is_empty() {
             g.text(F::Med, 17.0, "Finished workouts show up here.", rx + 24.0, ry + 80.0, GREY, Align::Left);
         }
@@ -960,7 +961,7 @@ impl App {
                 1 => "Yesterday".to_string(),
                 n => format!("{n} days ago"),
             };
-            g.text(F::Semi, 18.0, &g.fit(F::Semi, 18.0, &s.name, rw - 260.0), rx + 24.0, y, 0xffffffff, Align::Left);
+            g.text(F::Semi, 18.0, &g.fit(F::Semi, 18.0, &s.name, rw - 260.0), rx + 24.0, y, color::WHITE, Align::Left);
             g.text(F::Med, 14.0, &when, rx + 24.0, y + 20.0, GREY, Align::Left);
             g.text(F::Semi, 16.0, &format!("{} min · {} kcal", (s.secs + 30) / 60, s.kcal), rx + rw - 24.0, y + 8.0, DIM, Align::Right);
         }
@@ -980,7 +981,7 @@ impl App {
             g.pill(fx, fy, fw, fh, 28.0, CARD);
             let m = &a.lib.moves[rt.steps[sel].mv];
             let c = a.lib.cats[m.cat].color;
-            g.text(F::Bold, 26.0, &g.fit(F::Bold, 26.0, &m.name, fw - 48.0), fx + 24.0, fy + 392.0, 0xffffffff, Align::Left);
+            g.text(F::Bold, 26.0, &g.fit(F::Bold, 26.0, &m.name, fw - 48.0), fx + 24.0, fy + 392.0, color::WHITE, Align::Left);
             g.text(F::Semi, 15.0, &m.muscles, fx + 24.0, fy + 418.0, c, Align::Left);
             for (j, line) in wd::wrap(g, F::Med, 17.0, &m.cue, fw - 48.0, 4).iter().enumerate() {
                 g.text(F::Med, 17.0, line, fx + 24.0, fy + 452.0 + j as f32 * 22.0, 0xccffffff, Align::Left);
@@ -999,7 +1000,7 @@ impl App {
                     g.pill(lx + 8.0, y + 2.0, lw - 16.0, rh - 4.0, 16.0, 0x24ffffff);
                 }
                 g.text(F::Bold, 15.0, &format!("{}", k + 1), lx + 32.0, y + 29.0, GREY, Align::Center);
-                g.text(F::Semi, 19.0, &g.fit(F::Semi, 19.0, &mv.name, lw - 200.0), lx + 56.0, y + 30.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 19.0, &g.fit(F::Semi, 19.0, &mv.name, lw - 200.0), lx + 56.0, y + 30.0, color::WHITE, Align::Left);
                 let amt = if s.reps > 0 {
                     let each = if mv.sided { "/side" } else { "" };
                     if s.sets > 1 { format!("{} × {}{each}", s.sets, s.reps) } else { format!("{}{each}", s.reps) }
@@ -1011,8 +1012,8 @@ impl App {
             // the start button and the voice getting ready
             let by = ly + visible.min(n) as f32 * rh + 40.0;
             g.pill(lx, by, lw, 64.0, 32.0, c);
-            g.play(lx + 44.0, by + 32.0, 22.0, 0xff000000);
-            g.text(F::Bold, 24.0, "Start workout", lx + lw / 2.0 + 14.0, by + 41.0, 0xff000000, Align::Center);
+            g.play(lx + 44.0, by + 32.0, 22.0, color::BLACK);
+            g.text(F::Bold, 24.0, "Start workout", lx + lw / 2.0 + 14.0, by + 41.0, color::BLACK, Align::Center);
             let total = a.warming.len().max(1);
             let note = if !a.coach.has_voice() {
                 "No coach voice on this card: beeps will count for you".to_string()
@@ -1041,12 +1042,12 @@ impl App {
         let e = p.elapsed();
         let len = p.phase_len(lib);
         // background (drawn fresh: cheap enough, and the glow breathes)
-        g.fill(0xff000000);
+        g.fill(color::BLACK);
         let glow = match p.phase {
             Phase::Work => 0.26,
             _ => 0.14,
         };
-        g.vgradient(0.0, 0.0, W as f32, H as f32, alpha(col, glow), 0xff000000);
+        g.vgradient(0.0, 0.0, W as f32, H as f32, alpha(col, glow), color::BLACK);
         // the figure: the move being done, or the next one while resting
         let side = b.side.max(1);
         let need = (b.mv, side);
@@ -1065,13 +1066,13 @@ impl App {
         // right side
         let rx = 590.0;
         let (label, lc) = match p.phase {
-            Phase::Ready => ("GET READY", 0xffffd60a),
+            Phase::Ready => ("GET READY", color::YELLOW),
             Phase::Work => ("WORK", col),
-            Phase::Rest => ("REST · NEXT UP", 0xff8e8e93),
+            Phase::Rest => ("REST · NEXT UP", color::GRAY),
         };
         chip(g, rx, 64.0, label, alpha(lc, 0.22), lc);
         let name = g.fit(F::Bold, 40.0, &m.name, CW - rx - 40.0);
-        g.text(F::Bold, 40.0, &name, rx, 148.0, 0xffffffff, Align::Left);
+        g.text(F::Bold, 40.0, &name, rx, 148.0, color::WHITE, Align::Left);
         let mut sub = vec![];
         if b.sets > 1 {
             sub.push(format!("Set {} of {}", b.set, b.sets));
@@ -1095,7 +1096,7 @@ impl App {
                 g.circle(cx, cy, r * (0.62 + 0.38 * s) + 14.0, alpha(col, 0.10));
                 g.circle(cx, cy, r * (0.62 + 0.38 * s), alpha(col, 0.22));
                 g.ring(cx, cy, r * (0.62 + 0.38 * s), 3.0, col);
-                g.text(F::Bold, 44.0, if ph < 0.5 { "In" } else { "Out" }, cx, cy + 4.0, 0xffffffff, Align::Center);
+                g.text(F::Bold, 44.0, if ph < 0.5 { "In" } else { "Out" }, cx, cy + 4.0, color::WHITE, Align::Center);
                 g.text(F::Semi, 18.0, &format!("{} left", mmss(len - e)), cx, cy + 40.0, DIM, Align::Center);
             }
             Phase::Work if !b.timed => {
@@ -1106,18 +1107,18 @@ impl App {
                 // a dot for each rep
                 for k in 0..b.amount.min(40) {
                     let a = a0 + std::f32::consts::TAU * (k as f32 + 1.0) / b.amount as f32;
-                    g.circle(cx + (r + 26.0) * a.cos(), cy + (r + 26.0) * a.sin(), 3.0, if k < p.count { col } else { 0x33ffffff });
+                    g.circle(cx + (r + 26.0) * a.cos(), cy + (r + 26.0) * a.sin(), 3.0, if k < p.count { col } else { color::FILL });
                 }
-                g.text(F::Bold, 104.0, &p.count.to_string(), cx, cy + 34.0, 0xffffffff, Align::Center);
+                g.text(F::Bold, 104.0, &p.count.to_string(), cx, cy + 34.0, color::WHITE, Align::Center);
                 g.text(F::Semi, 20.0, &format!("of {}", b.amount), cx, cy + 70.0, DIM, Align::Center);
             }
             _ => {
                 g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 20.0, 0x1fffffff);
-                let c = if p.phase == Phase::Work { col } else { 0xffffffff };
+                let c = if p.phase == Phase::Work { col } else { color::WHITE };
                 g.arc(cx, cy, r, a0, a0 + std::f32::consts::TAU * (1.0 - frac).max(0.002), 20.0, c);
                 let left = (len - e).max(0.0);
                 let big = if p.phase == Phase::Work { mmss(left.ceil()) } else { format!("{}", left.ceil() as i64) };
-                g.text(F::Bold, if p.phase == Phase::Work { 82.0 } else { 104.0 }, &big, cx, cy + 32.0, 0xffffffff, Align::Center);
+                g.text(F::Bold, if p.phase == Phase::Work { 82.0 } else { 104.0 }, &big, cx, cy + 32.0, color::WHITE, Align::Center);
                 let small = match p.phase {
                     Phase::Work => "left",
                     Phase::Ready => "starting in",
@@ -1138,7 +1139,7 @@ impl App {
                 let t = if nb.mv == b.mv { format!("Next · {} (rest {} s)", if nb.side == 2 { "other side" } else { "next set" }, b.rest) } else { format!("Next · {}", nm.name) };
                 g.text(F::Semi, 17.0, &t, rx, 652.0, GREY, Align::Left);
             } else {
-                g.text(F::Semi, 17.0, "Last one. Finish strong!", rx, 652.0, 0xff30d158, Align::Left);
+                g.text(F::Semi, 17.0, "Last one. Finish strong!", rx, 652.0, color::GREEN, Align::Left);
             }
         }
 
@@ -1149,7 +1150,7 @@ impl App {
         let seg = (bw - gap * (n - 1.0)) / n;
         for k in 0..p.blocks.len() {
             let x = bx + k as f32 * (seg + gap);
-            let c = if k < p.i { col } else if k == p.i { 0xffffffff } else { 0x26ffffff };
+            let c = if k < p.i { col } else if k == p.i { color::WHITE } else { color::FILL2 };
             g.pill(x, by, seg.max(2.0), 6.0, 3.0, c);
         }
         g.text(F::Semi, 16.0, &format!("{}  ·  {}", p.name, mmss(p.total_secs())), bx, by + 32.0, DIM, Align::Left);
@@ -1158,7 +1159,7 @@ impl App {
         // overlays
         if p.paused.is_some() {
             g.rect(0.0, 0.0, W as f32, H as f32, 0xb0000000);
-            g.text(F::Bold, 64.0, "Paused", W as f32 / 2.0, 340.0, 0xffffffff, Align::Center);
+            g.text(F::Bold, 64.0, "Paused", W as f32 / 2.0, 340.0, color::WHITE, Align::Center);
             g.text(F::Med, 20.0, "Take your time. Water, breathe, then carry on.", W as f32 / 2.0, 384.0, DIM, Align::Center);
             hint_row(g, &[("B", "End")], &[("L1", "Again"), ("R1", "Skip"), ("A", "Resume")]);
         } else if p.quit.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
@@ -1173,23 +1174,23 @@ impl App {
     fn draw_done(&mut self, g: &mut Gfx, clock: f32) {
         let Screen::Done { s, streak, complete } = &self.screen else { return };
         let (s, streak, complete) = (s.clone(), *streak, *complete);
-        backdrop(g, 0xff30d158);
+        backdrop(g, color::GREEN);
         let (cx, cy) = (CW / 2.0, 250.0);
         // the badge: a ring that fills once, then shines
         let t = (clock - self.clock_done()).clamp(0.0, 1.2) / 1.2;
         let ease = 1.0 - (1.0 - t).powi(3);
         g.circle(cx, cy, 120.0, 0x1430d158);
-        g.arc(cx, cy, 104.0, -1.5708, -1.5708 + std::f32::consts::TAU * ease.max(0.01), 16.0, 0xff30d158);
+        g.arc(cx, cy, 104.0, -1.5708, -1.5708 + std::f32::consts::TAU * ease.max(0.01), 16.0, color::GREEN);
         if t >= 1.0 {
-            g.line(&[(cx - 40.0, cy + 2.0), (cx - 10.0, cy + 32.0), (cx + 46.0, cy - 30.0)], 16.0, 0xffffffff);
+            g.line(&[(cx - 40.0, cy + 2.0), (cx - 10.0, cy + 32.0), (cx + 46.0, cy - 30.0)], 16.0, color::WHITE);
             // sparks around the ring
             for k in 0..14 {
                 let a = k as f32 / 14.0 * std::f32::consts::TAU + clock * 0.3;
                 let rr = 150.0 + 10.0 * (clock * 3.0 + k as f32).sin();
-                g.circle(cx + rr * a.cos(), cy + rr * a.sin(), 3.0, if k % 2 == 0 { 0xffffd60a } else { 0xff64d2ff });
+                g.circle(cx + rr * a.cos(), cy + rr * a.sin(), 3.0, if k % 2 == 0 { color::YELLOW } else { 0xff64d2ff });
             }
         }
-        g.text(F::Bold, 44.0, if complete { "Workout complete" } else { "Good effort" }, cx, cy + 190.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 44.0, if complete { "Workout complete" } else { "Good effort" }, cx, cy + 190.0, color::WHITE, Align::Center);
         let line = if streak > 1 { format!("{} · {streak} day streak", s.name) } else { s.name.clone() };
         g.text(F::Semi, 20.0, &line, cx, cy + 224.0, DIM, Align::Center);
         let tiles = [(mmss(s.secs as f32), "time"), (s.reps.to_string(), "reps"), (s.kcal.to_string(), "kcal")];
@@ -1197,7 +1198,7 @@ impl App {
         for (i, (v, l)) in tiles.iter().enumerate() {
             let x = cx - 1.5 * tw - 20.0 + i as f32 * (tw + 20.0);
             g.pill(x, cy + 260.0, tw, 104.0, 26.0, CARD);
-            g.text(F::Bold, 38.0, v, x + tw / 2.0, cy + 316.0, 0xffffffff, Align::Center);
+            g.text(F::Bold, 38.0, v, x + tw / 2.0, cy + 316.0, color::WHITE, Align::Center);
             g.text(F::Semi, 15.0, l, x + tw / 2.0, cy + 344.0, GREY, Align::Center);
         }
         hint_row(g, &[("B", "Home")], &[("A", "See activity")]);
@@ -1213,7 +1214,7 @@ impl App {
         let total = all.len();
         let key = format!("set{sel}:{}:{}:{}:{}:{}:{}", self.cfg.voice, self.cfg.telugu, self.cfg.beeps, self.cfg.bell, self.cfg.weight, ready);
         self.static_layer(g, key, |a, g| {
-            backdrop(g, 0xff8e8e93);
+            backdrop(g, color::GRAY);
             a.header(g, sys, "Settings", "Fitness");
             let rows: [(&str, String, &str); 6] = [
                 ("Coach voice", if a.cfg.voice { "On".into() } else { "Off".into() }, "Says each move and counts your reps"),
@@ -1234,9 +1235,9 @@ impl App {
                 if i == sel {
                     g.pill(x + 8.0, y + 2.0, w - 16.0, rh - 4.0, 20.0, 0x24ffffff);
                 }
-                g.text(F::Semi, 22.0, name, x + 30.0, y + 36.0, 0xffffffff, Align::Left);
+                g.text(F::Semi, 22.0, name, x + 30.0, y + 36.0, color::WHITE, Align::Left);
                 g.text(F::Med, 15.0, about, x + 30.0, y + 60.0, GREY, Align::Left);
-                g.text(F::Bold, 20.0, val, x + w - 60.0, y + 46.0, 0xffffffff, Align::Right);
+                g.text(F::Bold, 20.0, val, x + w - 60.0, y + 46.0, color::WHITE, Align::Right);
                 g.chevron(x + w - 36.0, y + rh / 2.0, 0x88ffffff);
             }
             g.text(F::Med, 15.0, "Gentle lymph moves are safe for most people. If you have swelling, heart or kidney trouble, ask your doctor first.", W as f32 / 2.0, 680.0, GREY, Align::Center);

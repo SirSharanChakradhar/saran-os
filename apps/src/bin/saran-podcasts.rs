@@ -7,6 +7,7 @@
 //!   country=in                       (the Top tab's chart; else radio.cfg's country; else us)
 //!   topics=history,science           (a tab each: shows found by that word)
 //! Your shows are kept in podcasts-shows.json, the episodes you played in podcasts-played.txt.
+use saranpod_ui::design::color;
 use saran_apps::{Item, Para, Source, agent, data_path, get_json, html, html_text, run, setting, short_num};
 use saranpod_ui::app::{K, Ui};
 use saranpod_ui::gfx::{Align, F, H, W};
@@ -266,9 +267,9 @@ fn flash(ui: &mut Ui, msg: &str, note: &str, ok: bool) {
     ui.title("Podcasts", "left");
     let (w, h) = (W as f32, H as f32);
     let t = ui.g.fit(F::Semi, 30.0, msg, w - 120.0);
-    ui.g.text(F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { 0xffffffff } else { 0xffff453a }, Align::Center);
+    ui.g.text(F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { color::WHITE } else { color::RED }, Align::Center);
     if !note.is_empty() {
-        ui.g.text(F::Med, 22.0, note, w / 2.0, h / 2.0 + 44.0, 0x99ffffff, Align::Center);
+        ui.g.text(F::Med, 22.0, note, w / 2.0, h / 2.0 + 44.0, color::TEXT2, Align::Center);
     }
     ui.present();
     std::thread::sleep(Duration::from_millis(1400));

@@ -1,7 +1,7 @@
 //! Keeps the Saran Design System the one place the look comes from.
 //!
 //! Counts hand-typed colours (0xAARRGGBB) and hand-typed text sizes (`text(F::…, 22.0`) in
-//! every source file outside ui/src/design.rs. A file may never gain more than it has in
+//! every source file of every Saran program outside ui/src/design.rs. A file may never gain more than it has in
 //! tests/design-baseline.txt; when a screen moves onto the design system, lower its line
 //! (run with SARAN_BASELINE=write to write the current counts).
 use std::collections::BTreeMap;
@@ -35,17 +35,28 @@ fn count(src: &str) -> (usize, usize) {
     (colours, sizes)
 }
 
+fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
 fn current() -> BTreeMap<String, (usize, usize)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let mut files = vec![];
+    for dir in ["ui/src", "shell/src", "music/src", "video/src", "fit/src", "apps/src"] {
+        walk(&root.join(dir), &mut files);
+    }
     let mut out = BTreeMap::new();
-    for dir in ["ui/src", "shell/src"] {
-        let mut files: Vec<_> = std::fs::read_dir(root.join(dir)).unwrap().flatten().map(|e| e.path()).collect();
-        files.sort();
-        for f in files {
-            if f.extension().is_some_and(|e| e == "rs") && !f.ends_with("design.rs") {
-                let name = format!("{dir}/{}", f.file_name().unwrap().to_string_lossy());
-                out.insert(name, count(&std::fs::read_to_string(&f).unwrap()));
-            }
+    for f in files {
+        if !f.ends_with("ui/src/design.rs") {
+            let name = f.strip_prefix(&root).unwrap().to_string_lossy().to_string();
+            out.insert(name, count(&std::fs::read_to_string(&f).unwrap()));
         }
     }
     out

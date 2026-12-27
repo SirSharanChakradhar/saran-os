@@ -7,6 +7,7 @@ mod flow;
 mod player;
 mod service;
 
+use saranpod_ui::design::color;
 use api::{Entry, Kind, Server, Song};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use saranpod_ui::ipc::{self, State};
@@ -465,7 +466,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     }
     let tx = if depth > 1 { 74.0 } else { 44.0 };
     let t = g.fit(F::Bold, 48.0, &title, ax - tx - 10.0);
-    g.text(F::Bold, 48.0, &t, tx, 126.0, 0xffffffff, Align::Left);
+    g.text(F::Bold, 48.0, &t, tx, 126.0, color::WHITE, Align::Left);
     // status of the library under the title
     let line = if api::no_server() {
         Some("Songs on this Brick")
@@ -513,10 +514,10 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         let w = ax - 56.0 - 60.0 - if marks.0 || marks.1 { 50.0 } else { 0.0 };
         if sub.is_empty() {
             let l = g.fit(F::Semi, 34.0, &label, w);
-            g.text(F::Semi, 34.0, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+            g.text(F::Semi, 34.0, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
         } else {
             let l = g.fit(F::Semi, 30.0, &label, w);
-            g.text(F::Semi, 30.0, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+            g.text(F::Semi, 30.0, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
             let s2 = g.fit(F::Med, 22.0, &sub, w);
             g.text(F::Med, 22.0, &s2, 56.0, y + 66.0, 0xa6ffffff, Align::Left);
         }
@@ -537,7 +538,7 @@ fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), right: f32, cy: f32) {
     let mut x = right - 12.0;
     if dl {
         g.circle(x, cy, 13.0, 0x40ffffff);
-        g.arrow(x, cy, 12.0, 0xffffffff, "down");
+        g.arrow(x, cy, 12.0, color::WHITE, "down");
         x -= 34.0;
     }
     if loved {
@@ -579,12 +580,12 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         _ if moving => {}
         Some(c) => g.image(c, 44.0, 96.0, s, s, 22.0, 1.0),
         None => {
-            g.pill(44.0, 96.0, s, s, 22.0, 0x26ffffff);
+            g.pill(44.0, 96.0, s, s, 22.0, color::FILL2);
             g.glyph(if title == "Favourites" { "heart" } else { "album" }, 44.0 + s / 2.0, 96.0 + s / 2.0, 110.0, 0x80ffffff);
         }
     }
     let t = g.fit(F::Bold, 32.0, &title, s + 40.0);
-    g.text(F::Bold, 32.0, &t, 44.0, 400.0, 0xffffffff, Align::Left);
+    g.text(F::Bold, 32.0, &t, 44.0, 400.0, color::WHITE, Align::Left);
     let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
     let b = g.fit(F::Semi, 26.0, &back, s + 40.0);
     g.text(F::Semi, 26.0, &b, 44.0, 438.0, 0xffff6482, Align::Left);
@@ -602,16 +603,16 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         if on0 {
             g.shadow(44.0, py, pw, ph, ph / 2.0, 1.0);
         }
-        g.pill(44.0, py, pw, ph, ph / 2.0, if on0 { 0xffffffff } else { 0xe6ffffff });
+        g.pill(44.0, py, pw, ph, ph / 2.0, if on0 { color::WHITE } else { 0xe6ffffff });
         g.play(44.0 + pw / 2.0 - 40.0, py + ph / 2.0, 22.0, 0xff111114);
         g.text(F::Bold, 28.0, "Play", 44.0 + pw / 2.0 - 16.0, py + 44.0, 0xff111114, Align::Left);
         let (scx, scy) = (44.0 + s - ph / 2.0, py + ph / 2.0);
         if sel == 1 {
-            g.circle(scx, scy, ph / 2.0 + 4.0, 0xffffffff);
+            g.circle(scx, scy, ph / 2.0 + 4.0, color::WHITE);
             g.glyph("shuffle", scx, scy, 28.0, 0xff111114);
         } else {
-            g.circle(scx, scy, ph / 2.0, 0x33ffffff);
-            g.glyph("shuffle", scx, scy, 28.0, 0xffffffff);
+            g.circle(scx, scy, ph / 2.0, color::FILL);
+            g.glyph("shuffle", scx, scy, 28.0, color::WHITE);
         }
     }
     let first_song = if has_pair { 2 } else { 0 };
@@ -644,7 +645,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         song_marks(g, marks, right - 10.0, ry + 39.0);
         let tw = right - lx - 70.0 - if marks.0 || marks.1 { 56.0 } else { 0.0 };
         let tt = g.fit(F::Semi, 30.0, &t, tw);
-        g.text(F::Semi, 30.0, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { 0xffffffff }, Align::Left);
+        g.text(F::Semi, 30.0, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
         if !sub.is_empty() {
             let ss = g.fit(F::Med, 21.0, &sub, tw);
             g.text(F::Med, 21.0, &ss, lx + 56.0, ry + 65.0, 0xa6ffffff, Align::Left);
@@ -689,7 +690,7 @@ fn test_presses() -> Vec<Event> {
 /// Album Flow: the albums as covers in 3D on a black stage, the chosen one facing you.
 fn draw_flow(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
-    g.rect(0.0, 0.0, W as f32, H as f32, 0xff000000);
+    g.rect(0.0, 0.0, W as f32, H as f32, color::BLACK);
     // the glide: eases towards the chosen album, fast when it's far
     let (sel, n) = {
         let p = app.stack.last_mut().unwrap();
@@ -724,16 +725,16 @@ fn draw_flow(g: &mut Gfx, app: &mut App) {
     if std::path::Path::new("/tmp/saranpod-prof").exists() {
         log(&format!("flow covers {:.1} ms", t.elapsed().as_secs_f32() * 1000.0));
     }
-    flow::floor(g, 0xff000000);
+    flow::floor(g, color::BLACK);
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
-    g.text(F::Bold, 34.0, "Album Flow", 48.0, 112.0, 0xffffffff, Align::Left);
+    g.text(F::Bold, 34.0, "Album Flow", 48.0, 112.0, color::WHITE, Align::Left);
     let p = app.stack.last().unwrap();
     if let Some(Row::E(e)) = p.rows.get(sel) {
         let (t, sub) = (e.title.clone(), e.sub.clone());
-        g.text(F::Bold, 30.0, &t, W as f32 / 2.0, 650.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 30.0, &t, W as f32 / 2.0, 650.0, color::WHITE, Align::Center);
         g.text(F::Med, 24.0, &sub, W as f32 / 2.0, 688.0, 0xff9a9aa0, Align::Center);
         let k = format!("{} of {n}", sel + 1);
-        g.text(F::Med, 20.0, &k, W as f32 - 48.0, 112.0, 0xff8e8e93, Align::Right);
+        g.text(F::Med, 20.0, &k, W as f32 - 48.0, 112.0, color::GRAY, Align::Right);
     } else {
         let msg = p.error.clone().unwrap_or_else(|| if p.loading { "Loading…".into() } else { "Nothing here".into() });
         g.text(F::Semi, 28.0, &msg, W as f32 / 2.0, 384.0, 0xff9a9aa0, Align::Center);
@@ -741,9 +742,9 @@ fn draw_flow(g: &mut Gfx, app: &mut App) {
     // the bar along the bottom: where in the library you are
     if n > 1 {
         let (x0, w) = (W as f32 / 2.0 - 200.0, 400.0);
-        g.pill(x0, 724.0, w, 4.0, 2.0, 0x33ffffff);
+        g.pill(x0, 724.0, w, 4.0, 2.0, color::FILL);
         let f = pos / (n - 1) as f32;
-        g.pill(x0 + f * (w - 40.0), 722.0, 40.0, 8.0, 4.0, accent | 0xff000000);
+        g.pill(x0 + f * (w - 40.0), 722.0, 40.0, 8.0, 4.0, accent | color::BLACK);
     }
     music_rail(g, app);
 }
@@ -760,22 +761,22 @@ fn draw_mini(g: &mut Gfx, app: &mut App) {
     let (ax, ay, asz) = (x + 12.0, y + 10.0, bh - 20.0);
     match app.art.clone() {
         Some(img) => g.image(&img, ax, ay, asz, asz, 10.0, 1.0),
-        None => g.pill(ax, ay, asz, asz, 10.0, 0x26ffffff),
+        None => g.pill(ax, ay, asz, asz, 10.0, color::FILL2),
     }
     let tx = ax + asz + 14.0;
     let tw = x + bw - 170.0 - tx;
     let t = g.fit(F::Semi, 21.0, &sg.title, tw);
-    g.text(F::Semi, 21.0, &t, tx, y + 32.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 21.0, &t, tx, y + 32.0, color::WHITE, Align::Left);
     let a = g.fit(F::Med, 17.0, &sg.artist, tw);
-    g.text(F::Med, 17.0, &a, tx, y + 56.0, 0x99ffffff, Align::Left);
+    g.text(F::Med, 17.0, &a, tx, y + 56.0, color::TEXT2, Align::Left);
     let cy = y + bh / 2.0;
-    g.skip(x + bw - 146.0, cy, 26.0, 0xffffffff, false);
+    g.skip(x + bw - 146.0, cy, 26.0, color::WHITE, false);
     if app.state.playing {
-        g.pause(x + bw - 92.0, cy, 30.0, 0xffffffff);
+        g.pause(x + bw - 92.0, cy, 30.0, color::WHITE);
     } else {
-        g.play(x + bw - 88.0, cy, 30.0, 0xffffffff);
+        g.play(x + bw - 88.0, cy, 30.0, color::WHITE);
     }
-    g.skip(x + bw - 40.0, cy, 26.0, 0xffffffff, true);
+    g.skip(x + bw - 40.0, cy, 26.0, color::WHITE, true);
 }
 
 /// Now Playing, in the style chosen in SaranPod (Select cycles it).

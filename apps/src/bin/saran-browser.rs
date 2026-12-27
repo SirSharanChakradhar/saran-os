@@ -2,6 +2,7 @@
 //! paragraphs, lists, code) with their links one press away; no scripts, no ads.
 //! Search uses Wikipedia, or your own SearXNG when /mnt/SDCARD/Saran/Data/browser.cfg has
 //! `searx=https://...` (its JSON output must be on).
+use saranpod_ui::design::color;
 use saran_apps::html::{self, Block};
 use saranpod_ui::app::{K, Ui, signalled};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
@@ -166,7 +167,7 @@ enum Screen {
 
 fn light(c: u32) -> u32 {
     let mix = |sh: u32| ((((c >> sh) & 0xff) * 55 + 255 * 45) / 100) << sh;
-    0xff000000 | mix(16) | mix(8) | mix(0)
+    color::BLACK | mix(16) | mix(8) | mix(0)
 }
 
 fn layout(g: &mut Gfx, v: &mut View, width: f32, accent: u32) {

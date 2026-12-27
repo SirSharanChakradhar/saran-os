@@ -6,6 +6,7 @@
 //!   region=IN                             (trending country)
 //!   topics=Music,Science,Cooking          (one tab each, a search)
 //!   quality=480                           (480 or 360)
+use saranpod_ui::design::color;
 use saran_apps::{Item, Para, Source, agent, data_path, get_json, run, setting, short_num};
 use saranpod_ui::app::{K, Ui};
 use saranpod_ui::keyboard::{Kb, Keyboard};
@@ -196,7 +197,7 @@ impl Source for Videos {
             ui.backdrop(true, 0x99000000);
             ui.title("Videos", "left");
             let msg = if e.contains("video server") { e.clone() } else { saran_apps::short_err(&e) };
-            ui.g.text(saranpod_ui::gfx::F::Semi, 26.0, &msg, saranpod_ui::gfx::W as f32 / 2.0, 380.0, 0xffff453a, saranpod_ui::gfx::Align::Center);
+            ui.g.text(saranpod_ui::gfx::F::Semi, 26.0, &msg, saranpod_ui::gfx::W as f32 / 2.0, 380.0, color::RED, saranpod_ui::gfx::Align::Center);
             ui.present();
             std::thread::sleep(Duration::from_secs(3));
         }

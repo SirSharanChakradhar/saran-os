@@ -4,6 +4,7 @@
 pub mod filter;
 pub mod html;
 
+use saranpod_ui::design::color;
 use saranpod_ui::app::{K, Ui, signalled};
 use saranpod_ui::gfx::{Align, F, H, W};
 use saranpod_ui::widgets::{self as wd, Icon, ListState, Row};
@@ -421,11 +422,11 @@ fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<It
         let mut tx = lx + 14.0;
         if !it.badge.is_empty() {
             let b = g.fit(F::Bold, 17.0, &it.badge, 44.0);
-            g.text(F::Bold, 17.0, &b, lx + 34.0, y + 36.0, if on { 0xffffffff } else { 0x99ffffff }, Align::Center);
+            g.text(F::Bold, 17.0, &b, lx + 34.0, y + 36.0, if on { color::WHITE } else { color::TEXT2 }, Align::Center);
             tx = lx + 66.0;
         }
         let t = g.fit(F::Semi, 24.0, &it.title, lx + lw - 16.0 - tx);
-        g.text(F::Semi, 24.0, &t, tx, y + 38.0, if on { 0xffffffff } else { 0xd9ffffff }, Align::Left);
+        g.text(F::Semi, 24.0, &t, tx, y + 38.0, if on { color::WHITE } else { 0xd9ffffff }, Align::Left);
     }
     // more below / above: a thin scroll mark
     if n > vis {
@@ -441,14 +442,14 @@ fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<It
     let mut y = top + 30.0;
     if !it.badge.is_empty() {
         let bw = g.fonts.width(F::Bold, 22.0, &it.badge) + 32.0;
-        g.pill(px + 24.0, y, bw, 40.0, 20.0, accent | 0xff000000);
-        g.text(F::Bold, 22.0, &it.badge, px + 24.0 + bw / 2.0, y + 28.0, 0xffffffff, Align::Center);
+        g.pill(px + 24.0, y, bw, 40.0, 20.0, accent | color::BLACK);
+        g.text(F::Bold, 22.0, &it.badge, px + 24.0 + bw / 2.0, y + 28.0, color::WHITE, Align::Center);
         y += 64.0;
     }
     let lines = wd::wrap(g, F::Bold, 34.0, &it.title, pw - 48.0, 7);
     for line in &lines {
         y += 42.0;
-        g.text(F::Bold, 34.0, line, px + 24.0, y, 0xffffffff, Align::Left);
+        g.text(F::Bold, 34.0, line, px + 24.0, y, color::WHITE, Align::Left);
     }
     y += 22.0;
     for line in wd::wrap(g, F::Med, 22.0, &it.sub, pw - 48.0, 4) {
@@ -486,7 +487,7 @@ fn empty_of(l: &Option<Result<Vec<Item>, String>>) -> String {
 /// The accent made light enough to read as text on dark glass.
 fn light(c: u32) -> u32 {
     let mix = |sh: u32| ((((c >> sh) & 0xff) * 55 + 255 * 45) / 100) << sh;
-    0xff000000 | mix(16) | mix(8) | mix(0)
+    color::BLACK | mix(16) | mix(8) | mix(0)
 }
 
 fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32) {
@@ -523,9 +524,9 @@ fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32)
         x -= w;
         if i == sel {
             g.pill(x, y, w, 38.0, 19.0, accent);
-            g.text(F::Semi, 21.0, t, x + w / 2.0, y + 26.0, 0xffffffff, Align::Center);
+            g.text(F::Semi, 21.0, t, x + w / 2.0, y + 26.0, color::WHITE, Align::Center);
         } else {
-            g.pill(x, y, w, 38.0, 19.0, 0x33ffffff);
+            g.pill(x, y, w, 38.0, 19.0, color::FILL);
             g.text(F::Semi, 21.0, t, x + w / 2.0, y + 26.0, wd::DIM, Align::Center);
         }
         x -= 8.0;
@@ -550,7 +551,7 @@ fn draw_page(ui: &mut Ui, p: &mut Page, accent: u32) {
         push(g, F::Med, 21.0, wd::DIM, &p.item.sub, 0.0, true);
         match &p.paras {
             None => push(g, F::Semi, 24.0, wd::DIM, "Loading…", 0.0, false),
-            Some(Err(e)) => push(g, F::Semi, 24.0, 0xffff453a, &short_err(e), 0.0, false),
+            Some(Err(e)) => push(g, F::Semi, 24.0, color::RED, &short_err(e), 0.0, false),
             Some(Ok(v)) => {
                 for para in v {
                     match para {

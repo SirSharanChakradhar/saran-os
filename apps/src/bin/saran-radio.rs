@@ -6,6 +6,7 @@
 //!   country=IN                       (the Top tab: most played in this country; empty = world)
 //!   languages=telugu,hindi           (a tab each)
 //!   tags=devotional,news             (a tab each)
+use saranpod_ui::design::color;
 use saran_apps::{Item, Para, Source, agent, data_path, get_json, run, setting};
 use saranpod_ui::app::Ui;
 use std::time::Duration;
@@ -159,9 +160,9 @@ impl Source for Radio {
         ui.title("Radio", "left");
         let (w, h) = (saranpod_ui::gfx::W as f32, saranpod_ui::gfx::H as f32);
         let t = ui.g.fit(saranpod_ui::gfx::F::Semi, 30.0, &msg, w - 120.0);
-        ui.g.text(saranpod_ui::gfx::F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { 0xffffffff } else { 0xffff453a }, saranpod_ui::gfx::Align::Center);
+        ui.g.text(saranpod_ui::gfx::F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { color::WHITE } else { color::RED }, saranpod_ui::gfx::Align::Center);
         if ok {
-            ui.g.text(saranpod_ui::gfx::F::Med, 22.0, "Keeps playing when you leave. Home and Control Centre control it.", w / 2.0, h / 2.0 + 44.0, 0x99ffffff, saranpod_ui::gfx::Align::Center);
+            ui.g.text(saranpod_ui::gfx::F::Med, 22.0, "Keeps playing when you leave. Home and Control Centre control it.", w / 2.0, h / 2.0 + 44.0, color::TEXT2, saranpod_ui::gfx::Align::Center);
         }
         ui.present();
         std::thread::sleep(Duration::from_millis(1500));

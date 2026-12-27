@@ -3,6 +3,7 @@
 //!
 //! A / START pause · Left / Right 10 s back / on · L1 / R1 a minute · B or MENU close.
 //! The sound is the clock: frames are shown when their time comes and dropped when late.
+use saranpod_ui::design::color;
 use crate::Video;
 use saranpod_ui::app::{K, Ui, signalled};
 use saranpod_ui::gfx::{Align, F, H, W};
@@ -186,7 +187,7 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
             if dirty || controls {
                 ui.g.px.data_mut().copy_from_slice(&frame);
                 if !have_frame && opened.elapsed() > Duration::from_millis(300) {
-                    ui.g.text(F::Semi, 30.0, "Loading…", W as f32 / 2.0, H as f32 / 2.0, 0x99ffffff, Align::Center);
+                    ui.g.text(F::Semi, 30.0, "Loading…", W as f32 / 2.0, H as f32 / 2.0, color::TEXT2, Align::Center);
                 }
                 if controls {
                     overlay(ui, title, clock, v.duration, paused, tv.is_some());
@@ -204,10 +205,10 @@ fn draw_wait(ui: &mut Ui, title: &str, msg: &str, frame: &[u8], have: bool) {
     if have {
         ui.g.px.data_mut().copy_from_slice(frame);
     } else {
-        ui.g.fill(0xff000000);
+        ui.g.fill(color::BLACK);
     }
     if !msg.is_empty() {
-        ui.g.text(F::Semi, 30.0, msg, W as f32 / 2.0, H as f32 / 2.0, 0x99ffffff, Align::Center);
+        ui.g.text(F::Semi, 30.0, msg, W as f32 / 2.0, H as f32 / 2.0, color::TEXT2, Align::Center);
         let t = ui.g.fit(F::Med, 22.0, title, W as f32 - 120.0);
         ui.g.text(F::Med, 22.0, &t, W as f32 / 2.0, H as f32 / 2.0 + 44.0, 0x66ffffff, Align::Center);
     }
@@ -221,17 +222,17 @@ fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool, tv: bool) {
     g.vgradient(0.0, 0.0, w, 130.0, 0xb3000000, 0x00000000);
     g.vgradient(0.0, h - 170.0, w, 170.0, 0x00000000, 0xcc000000);
     let tt = g.fit(F::Semi, 28.0, title, w - 96.0);
-    g.text(F::Semi, 28.0, &tt, 48.0, 62.0, 0xffffffff, Align::Left);
+    g.text(F::Semi, 28.0, &tt, 48.0, 62.0, color::WHITE, Align::Left);
     let frac = if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let (x, y, bw) = (48.0, h - 92.0, w - 96.0);
-    g.pill(x, y, bw, 8.0, 4.0, 0x4dffffff);
+    g.pill(x, y, bw, 8.0, 4.0, color::TEXT3);
     g.pill(x, y, (bw * frac).max(8.0), 8.0, 4.0, 0xf2ffffff);
     g.text(F::Med, 22.0, &mmss(t), x, y - 16.0, 0xccffffff, Align::Left);
     if dur > 0.0 {
         g.text(F::Med, 22.0, &format!("-{}", mmss(dur - t)), x + bw, y - 16.0, 0xccffffff, Align::Right);
     }
     if paused {
-        g.text(F::Bold, 40.0, "Paused", w / 2.0, h / 2.0 + 14.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 40.0, "Paused", w / 2.0, h / 2.0 + 14.0, color::WHITE, Align::Center);
     }
     let _ = wd::FG;
     let mut right: Vec<(String, String)> = vec![];

@@ -1,5 +1,6 @@
 //! Play on TV: the video moves to a smart TV on the Wi-Fi (DLNA). The TV fetches it itself
 //! from your video server; the Brick becomes its remote (pause, seek, back to the Brick).
+use saranpod_ui::design::color;
 use saranpod_ui::app::{K, Ui};
 use saranpod_ui::cast::{self, Cmd, Evt, Renderer};
 use saranpod_ui::gfx::{Align, F, H, W};
@@ -54,8 +55,8 @@ pub fn pick(ui: &mut Ui, frame: &[u8]) -> Option<Renderer> {
         g.shadow(x, y, w, h, 36.0, 2.5);
         g.glass(x, y, w, h, 36.0);
         g.pill(x, y, w, h, 36.0, 0x40000000);
-        g.text(F::Bold, 30.0, "Play on TV", x + 30.0, y + 54.0, 0xffffffff, Align::Left);
-        g.text(F::Med, 19.0, "The TV plays it from your video server", x + 30.0, y + 84.0, 0x99ffffff, Align::Left);
+        g.text(F::Bold, 30.0, "Play on TV", x + 30.0, y + 54.0, color::WHITE, Align::Left);
+        g.text(F::Med, 19.0, "The TV plays it from your video server", x + 30.0, y + 84.0, color::TEXT2, Align::Left);
         match &list {
             None => {
                 let dots = ".".repeat((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64 / 400).unwrap_or(0) % 4) as usize);
@@ -69,13 +70,13 @@ pub fn pick(ui: &mut Ui, frame: &[u8]) -> Option<Renderer> {
                 for (k, r) in l.iter().enumerate() {
                     let ry = y + 104.0 + k as f32 * row;
                     if k == sel {
-                        g.pill(x + 12.0, ry, w - 24.0, row - 6.0, 22.0, 0x33ffffff);
+                        g.pill(x + 12.0, ry, w - 24.0, row - 6.0, 22.0, color::FILL);
                     }
-                    g.circle(x + 54.0, ry + row / 2.0 - 3.0, 24.0, 0x33ffffff);
-                    g.glyph("tv", x + 54.0, ry + row / 2.0 - 3.0, 24.0, 0xffffffff);
+                    g.circle(x + 54.0, ry + row / 2.0 - 3.0, 24.0, color::FILL);
+                    g.glyph("tv", x + 54.0, ry + row / 2.0 - 3.0, 24.0, color::WHITE);
                     let t = g.fit(F::Semi, 24.0, &r.name, w - 140.0);
-                    g.text(F::Semi, 24.0, &t, x + 92.0, ry + 32.0, 0xffffffff, Align::Left);
-                    g.text(F::Med, 18.0, "TV · Wi-Fi", x + 92.0, ry + 56.0, 0x99ffffff, Align::Left);
+                    g.text(F::Semi, 24.0, &t, x + 92.0, ry + 32.0, color::WHITE, Align::Left);
+                    g.text(F::Med, 18.0, "TV · Wi-Fi", x + 92.0, ry + 56.0, color::TEXT2, Align::Left);
                 }
             }
         }
@@ -157,12 +158,12 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
         backdrop(ui, frame);
         let (w, h) = (W as f32, H as f32);
         let g = &mut ui.g;
-        g.circle(w / 2.0, h / 2.0 - 90.0, 56.0, 0x33ffffff);
-        g.glyph("tv", w / 2.0, h / 2.0 - 90.0, 56.0, 0xffffffff);
+        g.circle(w / 2.0, h / 2.0 - 90.0, 56.0, color::FILL);
+        g.glyph("tv", w / 2.0, h / 2.0 - 90.0, 56.0, color::WHITE);
         let on = g.fit(F::Bold, 30.0, &format!("Playing on {}", r.name), w - 120.0);
-        g.text(F::Bold, 30.0, &on, w / 2.0, h / 2.0 + 10.0, 0xffffffff, Align::Center);
+        g.text(F::Bold, 30.0, &on, w / 2.0, h / 2.0 + 10.0, color::WHITE, Align::Center);
         let t = g.fit(F::Med, 22.0, title, w - 160.0);
-        g.text(F::Med, 22.0, &t, w / 2.0, h / 2.0 + 46.0, 0x99ffffff, Align::Center);
+        g.text(F::Med, 22.0, &t, w / 2.0, h / 2.0 + 46.0, color::TEXT2, Align::Center);
         let note = if let Some(e) = &err {
             format!("The TV isn't answering ({})", e.chars().take(40).collect::<String>())
         } else if !seen_play {
@@ -177,7 +178,7 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
         }
         let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let (x, y, bw) = (48.0, h - 92.0, w - 96.0);
-        g.pill(x, y, bw, 8.0, 4.0, 0x4dffffff);
+        g.pill(x, y, bw, 8.0, 4.0, color::TEXT3);
         g.pill(x, y, (bw * frac).max(8.0), 8.0, 4.0, 0xf2ffffff);
         g.text(F::Med, 22.0, &mmss(pos), x, y - 16.0, 0xccffffff, Align::Left);
         if dur > 0.0 {
