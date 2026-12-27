@@ -1,6 +1,6 @@
 shell/src/adb.rs 0 0
 shell/src/alive.rs 16 2
-shell/src/apps.rs 45 56
+shell/src/apps.rs 45 1
 shell/src/cuscon.rs 0 0
 shell/src/firstrun.rs 0 0
 shell/src/gallery.rs 10 1
