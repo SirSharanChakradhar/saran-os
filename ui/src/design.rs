@@ -339,3 +339,10 @@ pub fn dock_corner(g: &mut Gfx, cx: f32, cy: f32, d: f32, glyph: &str, key: &str
         g.text(F::Bold, size::BADGE, key, cx, cy + 32.0, color::TEXT2, Align::Center);
     }
 }
+
+/// The "−" mark on an app in Home's edit mode (iPhone's), centred at (cx, cy).
+pub fn remove_mark(g: &mut Gfx, cx: f32, cy: f32) {
+    g.circle(cx, cy, 17.0, 0xf23a3a3e);
+    g.ring(cx, cy, 16.0, 1.5, color::FILL);
+    g.pill(cx - 8.0, cy - 1.75, 16.0, 3.5, 1.75, color::WHITE);
+}

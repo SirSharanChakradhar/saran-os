@@ -943,6 +943,10 @@ fn main() {
         pass_start = std::time::Instant::now();
         for e in evs {
             dirty = true;
+            // a face button: the dock comes back
+            if let Event::JoyButtonDown { .. } = e {
+                saranpod_ui::widgets::rail_show();
+            }
             match e {
                 Event::Quit { .. } => break 'run,
                 Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } => {
@@ -1051,9 +1055,7 @@ fn main() {
                 Event::JoyButtonUp { button_idx: B_Y, .. } if app.y_down.take().is_some() => app.love(),
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
-                    if state != Centered {
-                        saranpod_ui::widgets::rail_moved();
-                    }
+                    saranpod_ui::widgets::rail_moved_dir(match state { Up | LeftUp | RightUp => -1, Down | LeftDown | RightDown => 1, _ => 0 });
                     let dy = match state {
                         Up => -1,
                         Down => 1,

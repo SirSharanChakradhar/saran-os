@@ -378,64 +378,75 @@ pub struct RailItem<'a> {
 
 pub const RAIL_W: f32 = design::DOCK_W;
 pub const RAIL_X: f32 = design::DOCK_X;
-/// Content stops here, left of the rail.
-pub const RAIL_EDGE: f32 = design::CONTENT_R;
+/// Apps' content stops here: their dock is along the bottom (iOS 26), so they have the
+/// width. (Home, the App Library, the Widgets page and Control Centre keep the side dock
+/// and stop at design::CONTENT_R.)
+pub const RAIL_EDGE: f32 = W as f32 - 48.0;
 
 /// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
 /// Home (MENU) alone below it. `focus` = the item focus is on, whose name shows beside it.
 pub fn side_rail(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
-    side_rail_np(g, items, focus, None)
+    bottom_dock_np(g, items, focus, None)
 }
 
 // ---- full-screen apps (photos, a calendar grid) fold their rail into its Home button while
 // the d-pad moves, so the content gets the room; it comes back on a face button or 4 s after
 // the d-pad stops. List apps keep a still rail: folding there gains nothing but motion.
 
-static RAIL_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RAIL_FOLDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAIL_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static RAIL_FOLD: std::sync::Mutex<(f32, u64)> = std::sync::Mutex::new((0.0, 0));
-const RAIL_BACK_MS: u64 = 4000;
-static RAIL_IMMERSIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// This frame's screen is full-screen content: its rail (drawn next) may fold away.
-pub fn rail_immersive() {
-    RAIL_IMMERSIVE.store(true, std::sync::atomic::Ordering::Relaxed);
-}
+// An app's bottom dock shrinks into its Home button while you move down through the
+// content (it runs under the dock) and comes back when you move up or press a face
+// button, as iOS 26's tab bars do. No timers: it only changes when you do something.
 
-/// A face button was pressed: the rail comes back at once.
+/// Kept for screens that marked themselves full-screen: every bottom dock folds now.
+pub fn rail_immersive() {}
+
+/// A face button was pressed: the dock comes back.
 pub fn rail_show() {
-    RAIL_MOVED.store(0, std::sync::atomic::Ordering::Relaxed);
+    RAIL_FOLDED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// The d-pad moved: the rail folds away.
+/// The d-pad moved down: the dock folds away.
 pub fn rail_moved() {
-    RAIL_MOVED.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+    RAIL_FOLDED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// A folding rail is on screen and still moving (or about to come back): keep drawing.
+/// The d-pad moved: down folds the dock, up brings it back, sideways leaves it.
+pub fn rail_moved_dir(dy: i32) {
+    if dy > 0 {
+        rail_moved();
+    } else if dy < 0 {
+        rail_show();
+    }
+}
+
+/// A dock on screen is still folding or unfolding: keep drawing.
 pub fn rail_busy() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
-    let now = now_ms();
-    if now.saturating_sub(RAIL_SEEN.load(Relaxed)) > 600 {
+    if now_ms().saturating_sub(RAIL_SEEN.load(Relaxed)) > 600 {
         return false;
     }
+    let to = if RAIL_FOLDED.load(Relaxed) { 1.0 } else { 0.0 };
     let f = RAIL_FOLD.lock().map(|f| f.0).unwrap_or(0.0);
-    now.saturating_sub(RAIL_MOVED.load(Relaxed)) < RAIL_BACK_MS + 100 || f > 0.001
+    (f - to).abs() > 0.001
 }
 
-/// How far folded the rail is now (0 open, 1 folded), stepped toward where it is going.
+/// How far folded the dock is now (0 open, 1 folded), stepped toward where it is going.
 fn rail_fold_now() -> f32 {
     use std::sync::atomic::Ordering::Relaxed;
     let now = now_ms();
     RAIL_SEEN.store(now, Relaxed);
-    let to = if now.saturating_sub(RAIL_MOVED.load(Relaxed)) < RAIL_BACK_MS { 1.0 } else { 0.0 };
+    let to = if RAIL_FOLDED.load(Relaxed) { 1.0 } else { 0.0 };
     let mut st = RAIL_FOLD.lock().unwrap();
-    let dt = if st.1 == 0 { 0.0 } else { (now.saturating_sub(st.1) as f32 / 1000.0).min(0.1) };
+    let dt = if st.1 == 0 || now.saturating_sub(st.1) > 500 { 1.0 } else { (now.saturating_sub(st.1) as f32 / 1000.0).min(0.1) };
     st.1 = now;
     let step = dt / design::DOCK_FOLD_S;
     st.0 = if st.0 < to { (st.0 + step).min(to) } else { (st.0 - step).max(to) };
@@ -496,15 +507,13 @@ pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
 
 /// The side rail with the playing song's cover at its top, a ring showing how far it is.
 pub fn side_rail_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
-    // only on full-screen content, and never a rail you are moving on
-    let immersive = RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed);
-    if focus.is_none() && immersive {
-        let f = rail_fold_now();
-        if f > 0.001 {
-            return side_rail_fold(g, items, f);
-        }
-    }
-    rail_plain(g, items, focus, np)
+    bottom_dock_np(g, items, focus, np)
+}
+
+/// The same buttons standing up on the right (Home, the App Library, the Widgets page and
+/// Control Centre: their grids fill the height).
+pub fn side_dock(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
+    rail_plain(g, items, focus, None)
 }
 
 /// Home's own dock: its buttons, and Control Centre (SELECT) in the corner where other
@@ -577,6 +586,11 @@ pub fn app_wallpaper() -> Option<Pixmap> {
 /// A screen's button hints as the side rail: B, A, X, Y in that order (design guide §3), a glyph
 /// for each from its label; other buttons (START, L1/R1, SELECT) stay as small hints below.
 pub fn rail_hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
+    rail_hints_as(g, left, right, true)
+}
+
+/// The same as a side dock (Home-family screens: see side_dock).
+pub fn rail_hints_side(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
     rail_hints_as(g, left, right, false)
 }
 
@@ -586,24 +600,48 @@ pub fn rail_hints_h(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) 
 }
 
 /// A horizontal dock: the buttons in a glass capsule at the bottom right, Home at its end.
-/// Like the side rail, it folds (to the right, into Home) while the d-pad moves.
+/// It folds (to the right, into Home) while you move down, and comes back when you move up.
 pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
-    let f = if RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed) { rail_fold_now() } else { 0.0 };
+    bottom_dock_np(g, items, None, None)
+}
+
+/// The bottom dock, with a button `focus`ed (its name shows above it) and, for the music
+/// lists, the playing song's cover first with a ring showing how far it is.
+pub fn bottom_dock_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
+    let f = if focus.is_none() { rail_fold_now() } else { 0.0 };
     let e = f * f * (3.0 - 2.0 * f);
     let (item, step, home) = (66.0f32, 80.0f32, 80.0f32);
     let cy = H as f32 - 22.0 - home / 2.0;
     let hx = W as f32 - 24.0 - home / 2.0; // Home's centre
-    let capw = items.len() as f32 * step + 12.0;
+    let n = items.len() + np.is_some() as usize;
+    let capw = n as f32 * step + 12.0;
     let cap_x1 = hx - home / 2.0 - 14.0;
     let cap_x0 = cap_x1 - capw;
     let lerp = |a: f32, b: f32| a + (b - a) * e;
     let vis = (1.0 - e * 1.4).max(0.0);
-    if vis > 0.0 && !items.is_empty() {
+    let s = (1.0 - e * 0.8) * item / design::DOCK_ITEM;
+    if vis > 0.0 && n > 0 {
         let x0 = lerp(cap_x0, hx - home / 2.0);
         g.glass(x0, cy - (item + 14.0) / 2.0, lerp(capw, home), item + 14.0, (item + 14.0) / 2.0);
         let mut x = cap_x0 + 6.0 + step / 2.0;
-        for t in items {
-            design::dock_button(g, lerp(x, hx), cy, (1.0 - e * 0.8) * item / design::DOCK_ITEM, t.glyph, t.key, t.tint, false, vis);
+        if let Some((art, p)) = np {
+            let xx = lerp(x, hx);
+            let r = 26.0 * (1.0 - e * 0.8);
+            g.image(art, xx - r, cy - r, 2.0 * r, 2.0 * r, r, vis);
+            g.ring(xx, cy, r + 5.0, 4.0, design::fade(0x40ffffff, vis));
+            g.arc(xx, cy, r + 5.0, -1.5708, -1.5708 + 6.2832 * p.clamp(0.0, 1.0), 4.0, design::fade(color::WHITE, vis));
+            x += step;
+        }
+        for (i, t) in items.iter().enumerate() {
+            let on = focus == Some(i);
+            design::dock_button(g, lerp(x, hx), cy, s, t.glyph, t.key, t.tint, on, vis);
+            if on {
+                // its name above it, on glass like the dock
+                let w = g.fonts.width(F::Semi, size::BODY, t.name) + 44.0;
+                let tx = (x - w / 2.0).min(W as f32 - 16.0 - w);
+                design::glass(g, tx, cy - item / 2.0 - 70.0, w, 52.0, 26.0, 0xb31c1c1e);
+                g.text(F::Semi, size::BODY, t.name, tx + w / 2.0, cy - item / 2.0 - 34.0, color::WHITE, Align::Center);
+            }
             x += step;
         }
     }

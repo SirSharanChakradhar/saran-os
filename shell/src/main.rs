@@ -71,6 +71,7 @@ struct Cfg {
     pub title: String,  // the name on Home's title card
     datefmt: usize,     // which of DATE_FORMATS Home shows
     pins: Vec<String>,  // apps pinned to the dock (their launch.sh), at most MAX_PINS
+    home_apps: Vec<String>, // Album Alive's apps in order, once edited (else pins and defaults)
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
@@ -114,7 +115,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
@@ -125,7 +126,7 @@ impl Cfg {
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";")),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -663,6 +664,7 @@ struct Lib {
     sel: usize,
     open: Option<(usize, usize)>, // (category, app)
     menu: Option<(usize, bool)>,  // the app menu (X): highlighted option, delete asked once
+    add: bool,                    // opened from Home's edit mode: A adds the app to Home
 }
 
 /// The app menu's options for an app.
@@ -1034,6 +1036,10 @@ struct App {
     home_partial: bool,        // this frame only the music card changed
     opening: Option<(&'static str, String, String)>, // (icon kind, icon name, label): the app being opened
     spot: Option<spotlight::Spot>, // Spotlight open (X on Home)
+    home_edit: bool,          // Album Alive's edit mode (hold A): move, remove, add apps
+    carry: Option<usize>,     // the app being moved (its place in alive::apps)
+    a_down: Option<Instant>,  // A held on Home: a long hold starts edit mode
+    replay: Vec<Event>,       // a short A press, handed back to the loop on release
     cc_return: Option<(usize, &'static str)>, // a screen opened from Control Centre (tile, screen): B goes back
 }
 
@@ -1183,7 +1189,7 @@ impl App {
                 let items = systems().into_iter().map(|(s, _)| Item::System(s)).collect();
                 self.push("Games", "‹ Home", items, Some(format!("{SD}/Roms")), true);
             }
-            Act::Apps => self.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None }),
+            Act::Apps => self.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false }),
             Act::Music => self.open_music(false),
             Act::Settings => self.set = Some(settings::SetUi::default()),
             Act::Files => {
@@ -2381,7 +2387,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let lib = app.lib.as_ref().unwrap();
     let cats = lib.cats.clone();
-    let (sel, open) = (lib.sel, lib.open);
+    let (sel, open, adding) = (lib.sel, lib.open, lib.add);
     let total: usize = cats.iter().map(|c| c.1.len()).sum();
     match open {
         None => {
@@ -2466,18 +2472,19 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                                 };
                                 g.text(F::Semi, size::CAPTION, label, mx + 32.0, y + rh / 2.0 + 9.0, col, Align::Left);
                             }
-                            wd::rail_hints(g, &[], &[("B", "Close"), ("A", "Choose")]);
+                            wd::rail_hints_side(g, &[], &[("B", "Close"), ("A", "Choose")]);
                         }
-                        None => wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Open"), ("X", "Options"), ("Y", y)]),
+                        None if adding => wd::rail_hints_side(g, &[], &[("B", "Back"), ("A", "Add to Home")]),
+                        None => wd::rail_hints_side(g, &[], &[("B", "Back"), ("A", "Open"), ("X", "Options"), ("Y", y)]),
                     }
                 }
-                None => wd::rail_hints(g, &[], &[("B", "Back"), ("A", "Open")]),
+                None => wd::rail_hints_side(g, &[], &[("B", "Back"), ("A", if adding { "Add to Home" } else { "Open" })]),
             }
         }
     }
     // the folders: the same dock as every screen
     if open.is_none() {
-        wd::rail_hints(g, &[], &[("B", "Home"), ("A", "Open")]);
+        wd::rail_hints_side(g, &[], &[("B", "Home"), ("A", "Open")]);
     }
 }
 
@@ -2937,7 +2944,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     }
     // the dock, like every screen: the green check shows what is on Home
     let on_home = WIDGETS.get(sel).map(|w| app.cfg.home.iter().any(|h| h == w.0)).unwrap_or(false);
-    wd::rail_hints(g, &[], &[("B", "Home"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
+    wd::rail_hints_side(g, &[], &[("B", "Home"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
 }
 
 // ---------------------------------------------------------------- Control Centre (iOS 27)
@@ -2948,7 +2955,7 @@ const CC_GAP: f32 = 24.0;
 /// Control Centre tiles: (id, x, y, w, h) on a 6-column grid of 120 px units.
 fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
     // centred in the room left of the side rail
-    let x0 = (wd::RAIL_EDGE + 26.0 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
+    let x0 = (saranpod_ui::design::CONTENT_R + 26.0 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
     let y0 = 96.0;
     let col = |c: f32| x0 + c * (CC_U + CC_GAP);
     let big = 2.0 * CC_U + CC_GAP;
@@ -3242,8 +3249,8 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         _ => Some("Open"),
     };
     match a {
-        Some(a) => wd::rail_hints(g, left, &[("B", "Close"), ("A", a)]),
-        None => wd::rail_hints(g, left, &[("B", "Close")]),
+        Some(a) => wd::rail_hints_side(g, left, &[("B", "Close"), ("A", a)]),
+        None => wd::rail_hints_side(g, left, &[("B", "Close")]),
     }
 }
 
@@ -3252,12 +3259,86 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
 /// Test hook: button presses written to /tmp/saranpod_cmd (one per line: a b x y l1 r1
 /// start select menu up down left right) are fed in as if pressed. /tmp is RAM only.
 const TEST_PAD: u32 = 0x7e57;
+/// A test's long hold of A, and a short A press handed back after its release.
+const TEST_LONG: u32 = 0x7e58;
+const A_REPLAY: u32 = 0x7e59;
 static TEST_OPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Search, with the library and the notes Notes has loaded.
 fn new_spot(app: &App) -> spotlight::Spot {
     let notes = app.apps.stock.notes.list.iter().map(|m| m.content.clone()).collect();
     spotlight::Spot::new(library().into_iter().flat_map(|c| c.1).collect()).with_notes(notes)
+}
+
+/// How long A is held on Home before edit mode starts.
+const HOLD_MS: u64 = 500;
+
+/// Album Alive with nothing over it (edit mode works only there).
+fn on_home(app: &App) -> bool {
+    app.cfg.layout == 1 && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.spot.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none()
+}
+
+/// Edit mode: the apps as Home shows them become the saved list, to move and change.
+fn start_edit(app: &mut App) {
+    if app.cfg.home_apps.is_empty() {
+        app.cfg.home_apps = alive::apps(&app.cfg).into_iter().filter(|p| p != "app:settings").collect();
+    }
+    app.home_edit = true;
+    app.carry = None;
+}
+
+/// A button in edit mode. Settings (the last app) stays where it is.
+fn edit_button(app: &mut App, b: u8) {
+    let n = alive::apps(&app.cfg).len(); // Settings is the last
+    let movable = app.zone == Zone::Grid && app.grid_sel + 1 < n;
+    match b {
+        B_B | B_MENU => {
+            if app.carry.take().is_none() {
+                app.home_edit = false;
+            }
+            app.cfg.save();
+        }
+        B_A if app.carry.is_some() => {
+            app.carry = None;
+            app.cfg.save();
+        }
+        B_A if movable => app.carry = Some(app.grid_sel),
+        B_A if app.zone == Zone::Grid => app.toast("Settings stays at the end"),
+        B_A => app.toast("Widgets can be changed soon"),
+        B_X if movable && app.carry.is_none() => {
+            let gone = app.cfg.home_apps.remove(app.grid_sel);
+            app.cfg.save();
+            app.toast(&format!("{} removed · still in App Library", dock_name(&gone)));
+        }
+        B_Y if app.carry.is_none() => {
+            if alive::apps(&app.cfg).len() >= 2 * saranpod_ui::design::COLS {
+                app.toast("Home is full: remove an app first (X)");
+            } else {
+                app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: true });
+            }
+        }
+        B_SELECT => app.cc = Some(0),
+        _ => {}
+    }
+}
+
+/// While an app is carried: it moves to wherever focus went in the grid (the others make
+/// room); focus can't leave the movable apps. Returns true if anything moved.
+fn carry_follow(app: &mut App) -> bool {
+    let Some(c) = app.carry else { return false };
+    let n = app.cfg.home_apps.len();
+    if app.zone != Zone::Grid || app.grid_sel >= n {
+        app.zone = Zone::Grid;
+        app.grid_sel = c;
+        return true;
+    }
+    if app.grid_sel != c && c < n {
+        let x = app.cfg.home_apps.remove(c);
+        app.cfg.home_apps.insert(app.grid_sel, x);
+        app.carry = Some(app.grid_sel);
+        return true;
+    }
+    false
 }
 
 fn test_input() -> Vec<Event> {
@@ -3278,6 +3359,8 @@ fn test_input() -> Vec<Event> {
         .filter_map(|w| {
             Some(match w {
                 "a" => btn(B_A),
+                // a long hold of A (tests can't hold): Home's edit mode
+                "longa" => Event::JoyButtonDown { timestamp: 0, which: TEST_LONG, button_idx: B_A },
                 "b" => btn(B_B),
                 "x" => btn(B_X),
                 "y" => btn(B_Y),
@@ -3386,6 +3469,10 @@ fn main() {
         home_partial: false,
         opening: None,
         spot: None,
+        home_edit: false,
+        carry: None,
+        a_down: None,
+        replay: Vec::new(),
         cc_return: None,
     };
     for l in resume.lines() {
@@ -3488,11 +3575,23 @@ fn main() {
                 let sp = app.spot.as_mut().unwrap();
                 sp.set_query(&q.replace('_', " "));
             } else if k == "library" {
-                app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
+                app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
             } else {
                 app.apps.open(&k);
             }
             app.last_input = Instant::now();
+            dirty = true;
+        }
+        // a short A press on Home comes back here once it is let go
+        let mut evs = evs;
+        evs.extend(std::mem::take(&mut app.replay));
+        // A held long enough on Home: edit mode, like a long press on iPhone
+        if app.a_down.is_some_and(|t| t.elapsed() >= Duration::from_millis(HOLD_MS)) {
+            app.a_down = None;
+            start_edit(&mut app);
+            dirty = true;
+        }
+        if app.carry.is_some() && carry_follow(&mut app) {
             dirty = true;
         }
         for e in evs {
@@ -3509,6 +3608,21 @@ fn main() {
                     app.last_input = Instant::now();
                     screen_on = !screen_on;
                     app.sys.backlight(screen_on);
+                }
+                Event::JoyButtonUp { button_idx: B_A, .. } if app.a_down.take().is_some() => {
+                    // let go before the hold: an ordinary A press
+                    app.replay.push(Event::JoyButtonDown { timestamp: 0, which: A_REPLAY, button_idx: B_A });
+                }
+                Event::JoyButtonDown { button_idx, which, .. } if screen_on && on_home(&app) && (app.home_edit || which == TEST_LONG || (button_idx == B_A && which != TEST_PAD && which != A_REPLAY)) => {
+                    app.last_input = Instant::now();
+                    saranpod_ui::widgets::rail_show();
+                    if which == TEST_LONG {
+                        start_edit(&mut app);
+                    } else if app.home_edit {
+                        edit_button(&mut app, button_idx);
+                    } else {
+                        app.a_down = Some(Instant::now()); // wait: a tap opens, a hold edits
+                    }
                 }
                 Event::JoyButtonDown { button_idx, which, .. } if screen_on => {
                     saranpod_ui::widgets::rail_show();
@@ -3792,6 +3906,20 @@ fn main() {
                                         lib.open = Some((lib.sel, 0));
                                     }
                                 }
+                                Some((c, a)) if lib.add => {
+                                    // choosing an app for Home (edit mode): add it, back to Home
+                                    if let Some((name, cmd)) = lib.cats[c].1.get(a).cloned() {
+                                        let launch = norm_launch(&cmd);
+                                        if alive::apps(&app.cfg).contains(&launch) {
+                                            app.toast(&format!("{name} is already on Home"));
+                                        } else {
+                                            app.cfg.home_apps.push(launch);
+                                            app.cfg.save();
+                                            app.lib = None;
+                                            app.toast(&format!("{name} added to Home"));
+                                        }
+                                    }
+                                }
                                 Some((c, a)) => {
                                     if let Some((name, cmd)) = lib.cats[c].1.get(a).cloned() {
                                         match cmd.strip_prefix("sys:") {
@@ -3917,7 +4045,7 @@ fn main() {
                         }
                         // Album Alive: Y opens the App Library (its dock says so)
                         B_Y if home && app.cfg.layout == 1 => {
-                            app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None });
+                            app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
                         }
                         B_Y | B_X => {
                             if home && app.zone == Zone::Music && app.music.song.is_some() {
@@ -3936,9 +4064,7 @@ fn main() {
                 Event::JoyHatMotion { state, .. } if screen_on => {
                     use sdl2::joystick::HatState::*;
                     app.last_input = Instant::now();
-                    if state != Centered {
-                        saranpod_ui::widgets::rail_moved();
-                    }
+                    saranpod_ui::widgets::rail_moved_dir(match state { Up | LeftUp | RightUp => -1, Down | LeftDown | RightDown => 1, _ => 0 });
                     let dy = match state {
                         Up => -1,
                         Down => 1,

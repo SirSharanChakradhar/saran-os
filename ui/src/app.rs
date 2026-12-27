@@ -176,11 +176,16 @@ impl Ui {
         evs.extend(self.pump.poll_iter());
         for e in evs {
             match e {
-                Event::JoyButtonDown { button_idx, .. } => out.extend(K::from_button(button_idx)),
+                Event::JoyButtonDown { button_idx, .. } => {
+                    wd::rail_show(); // a face button: the dock comes back
+                    out.extend(K::from_button(button_idx))
+                }
                 Event::JoyHatMotion { state, .. } => {
-                    if state != HatState::Centered {
-                        wd::rail_moved();
-                    }
+                    wd::rail_moved_dir(match state {
+                        HatState::Up | HatState::LeftUp | HatState::RightUp => -1,
+                        HatState::Down | HatState::LeftDown | HatState::RightDown => 1,
+                        _ => 0,
+                    });
                     let k = match state {
                         HatState::Up => Some(K::Up),
                         HatState::Down => Some(K::Down),

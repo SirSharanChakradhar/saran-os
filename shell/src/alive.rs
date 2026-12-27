@@ -76,6 +76,12 @@ pub fn busy(app: &App) -> bool {
 
 /// The twelve apps: Home's pinned apps first, then Saran's own.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
+    // edited on Home (edit mode): exactly that order, then Settings
+    if !cfg.home_apps.is_empty() {
+        let mut v: Vec<String> = cfg.home_apps.iter().filter(|p| *p != "app:settings").take(2 * COLS - 1).cloned().collect();
+        v.push("app:settings".to_string());
+        return v;
+    }
     let mut v: Vec<String> = cfg.pins.iter().take(2 * COLS).cloned().collect();
     // Settings always takes the last place (as on iPhone, it is always on Home)
     v.retain(|p| p != "app:settings" && !p.strip_prefix("app:").is_some_and(|k| crate::CC_ONLY.contains(&k)));
@@ -311,7 +317,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}", e, app.art.is_some(), app.cfg.pins.join(";"));
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
@@ -345,6 +351,11 @@ fn foreground(g: &mut Gfx, app: &mut App) {
             crate::draw_tile_art(g, app, launch, x, y, w);
         }
         design::name(g, &crate::dock_name(launch), cx0, cy0, IS, design::NAME_ROOM, on);
+        // edit mode: a "−" on each app that can go (Settings stays), as on iPhone; the one
+        // being moved has none (it is in your hand)
+        if app.home_edit && launch != "app:settings" && app.carry != Some(k) {
+            design::remove_mark(g, x + 2.0, y + 2.0);
+        }
     }
     // page 1 of 2: the App Library is page 2
     for i in 0..2 {
@@ -534,6 +545,18 @@ fn moon(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, waxing: bool, south: bo
 /// playing music widget (Search everywhere else); Y opens the App Library; Control Centre
 /// sits in the corner.
 fn home_dock(g: &mut Gfx, app: &App) {
+    if app.home_edit {
+        // edit mode: the dock says what each button does now
+        let carrying = app.carry.is_some();
+        let items = [
+            wd::RailItem { glyph: "txt:Done", key: "B", name: if carrying { "Put down" } else { "Done" }, tint: false },
+            wd::RailItem { glyph: if carrying { "txt:Drop" } else { "txt:Move" }, key: "A", name: if carrying { "Drop here" } else { "Move" }, tint: true },
+            wd::RailItem { glyph: "xmark", key: "X", name: "Remove", tint: false },
+            wd::RailItem { glyph: "plus", key: "Y", name: "Add app", tint: false },
+        ];
+        wd::home_dock(g, &items);
+        return;
+    }
     let on_song = app.zone == Zone::Music && app.music.song.is_some();
     let items = [
         wd::RailItem { glyph: "check", key: "A", name: "Open", tint: true },

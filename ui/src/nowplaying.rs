@@ -611,7 +611,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.shadow(ax, ay, asz, asz, 26.0, 1.0);
             art(g, np, ax, ay, asz, 26.0);
             let x0 = ax + asz + 36.0;
-            let x1 = wd::RAIL_EDGE;
+            let x1 = crate::design::CONTENT_R; // Now Playing keeps its side dock
             let tw = x1 - x0;
             g.marquee(F::Bold, size::TITLE2, &sg.title, x0, 196.0, tw, color::WHITE, Align::Left);
             let a = g.fit(F::Semi, size::BODY, &sg.artist, tw);
@@ -718,7 +718,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             }
             // the right: cover, title, bar, controls
             let x0 = lx + lw + 28.0;
-            let x1 = wd::RAIL_EDGE;
+            let x1 = crate::design::CONTENT_R; // Now Playing keeps its side dock
             let tw = x1 - x0;
             let c = (x0 + x1) / 2.0;
             let asz = 300.0f32.min(tw);
