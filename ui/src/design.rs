@@ -346,3 +346,47 @@ pub fn remove_mark(g: &mut Gfx, cx: f32, cy: f32) {
     g.ring(cx, cy, 16.0, 1.5, color::FILL);
     g.pill(cx - 8.0, cy - 1.75, 16.0, 3.5, 1.75, color::WHITE);
 }
+
+// ---------------------------------------------------------------- status
+
+/// The status icon (iPhone Duo style): the battery as a ring with its percentage inside,
+/// and Wi-Fi beside it (drawn to the left of `cx`; returns where it starts). The ring is
+/// a solid curve for the charge left, centred on the top, and a row of round dots for the
+/// rest, across the bottom; red at 20% or less, green while charging.
+pub fn status_orb(g: &mut Gfx, cx: f32, cy: f32, wifi: bool, pct: u32, charging: bool, ink: u32) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let r = 19.0;
+    let stroke = 2.4;
+    let p = (pct.min(100) as f32 / 100.0).max(0.03);
+    let ring = if charging { color::GREEN } else if pct <= 20 { color::RED } else { ink };
+    // the solid part grows from the top both ways (top = -π/2); the gap is at the bottom
+    let half = PI * p;
+    g.arc(cx, cy, r, -FRAC_PI_2 - half, -FRAC_PI_2 + half, stroke, ring);
+    // the empty part: round dots as thick as the ring, close together
+    let gap = 2.0 * PI - 2.0 * half;
+    let step = 5.6 / r; // about 5.6 px apart
+    let n = ((gap / step).round() as i32).max(1);
+    let from = -FRAC_PI_2 + half;
+    for k in 0..n {
+        let a = from + gap * (k as f32 + 0.5) / n as f32;
+        g.circle(cx + r * a.cos(), cy + r * a.sin(), stroke * 0.78, ink);
+    }
+    // the percentage inside the ring, in its colour; Wi-Fi sits beside it (dim when off)
+    let t = format!("{}", pct.min(100));
+    g.text(F::Bold, size::BADGE, &t, cx, cy + 7.0, ring, Align::Center);
+    let wx = cx - r - 20.0;
+    wifi_mark(g, wx, cy + 9.0, 14.5, if wifi { ink } else { fade(ink, 0.35) });
+    wx - 16.0
+}
+
+/// Wi-Fi at any size: a dot and two bands above it, fanning out from (cx, apex_y), `s` the
+/// outer band's radius (the status icon's middle).
+pub fn wifi_mark(g: &mut Gfx, cx: f32, apex_y: f32, s: f32, c: u32) {
+    use std::f32::consts::FRAC_PI_2;
+    let spread = 0.78; // half the fan's angle, about 45°
+    let (a0, a1) = (-FRAC_PI_2 - spread, -FRAC_PI_2 + spread);
+    let w = s * 0.23;
+    g.arc(cx, apex_y, s - w / 2.0, a0, a1, w, c);
+    g.arc(cx, apex_y, s * 0.6 - w / 2.0, a0, a1, w, c);
+    g.circle(cx, apex_y - s * 0.12, s * 0.14, c);
+}

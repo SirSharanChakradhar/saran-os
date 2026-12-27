@@ -77,6 +77,8 @@ struct State {
     usage_at: u64,
     brick_seen: Option<Instant>,
     brick_approves: bool,
+    /// messages typed on the Brick (time, text), shown until the session echoes them
+    sent: Vec<(u64, String)>,
 }
 
 /// One-line description of what Claude wants to do.
@@ -204,6 +206,38 @@ fn serve() {
                 drop(s);
                 reply(r, 200, v);
             }
+            // ---- chat: the Brick reads the live Claude Code session and writes into it
+            ("GET", "/feed") if keyed => {
+                let sent = s.sent.clone();
+                drop(s);
+                let mut v = feed();
+                // what was typed on the Brick reaches the session as a notification, not as a
+                // message of yours: put it in the conversation by time
+                if let Some(list) = v["messages"].as_array_mut() {
+                    for (t, x) in sent {
+                        list.push(json!({ "who": "you", "text": x, "t": t }));
+                    }
+                    list.sort_by_key(|m| m["t"].as_u64().unwrap_or(0));
+                }
+                reply(r, 200, v);
+            }
+            ("POST", "/chat") if keyed => {
+                let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                let text = v["text"].as_str().unwrap_or("").replace(['\n', '\r'], " ");
+                let ok = !text.trim().is_empty();
+                if ok {
+                    use std::io::Write;
+                    let line = format!("{}\n", text.trim());
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(inbox_path()).and_then(|mut f| f.write_all(line.as_bytes()));
+                    s.sent.push((now(), text.trim().to_string()));
+                    let n = s.sent.len();
+                    if n > 20 {
+                        s.sent.drain(..n - 20);
+                    }
+                }
+                drop(s);
+                reply(r, if ok { 200 } else { 400 }, json!({ "ok": ok }));
+            }
             ("POST", "/answer") if keyed => {
                 let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
                 let id = v["id"].as_u64().unwrap_or(0);
@@ -223,6 +257,90 @@ fn serve() {
             }
         }
     }
+}
+
+fn inbox_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    std::path::Path::new(&home).join(".config/saranpod/inbox.txt")
+}
+
+/// The newest Claude Code session's conversation: what you said and Claude's replies (no
+/// tool calls), the last 40, and whether Claude is still working.
+fn feed() -> Value {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    let dir = std::path::Path::new(&home).join(".claude/projects");
+    let mut newest: Option<(SystemTime, std::path::PathBuf)> = None;
+    for d in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
+            let p = f.path();
+            if p.extension().map(|e| e == "jsonl").unwrap_or(false) {
+                if let Ok(t) = f.metadata().and_then(|m| m.modified()) {
+                    if newest.as_ref().map(|(n, _)| t > *n).unwrap_or(true) {
+                        newest = Some((t, p));
+                    }
+                }
+            }
+        }
+    }
+    let Some((at, path)) = newest else { return json!({ "messages": [], "working": false }) };
+    // only the tail: transcripts grow to many megabytes
+    let data = std::fs::read(&path).unwrap_or_default();
+    let tail = &data[data.len().saturating_sub(12_000_000)..];
+    let text = String::from_utf8_lossy(tail);
+    let mut msgs: Vec<Value> = Vec::new();
+    let mut working = false;
+    for line in text.lines().skip(1) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let kind = v["type"].as_str().unwrap_or("");
+        if kind != "user" && kind != "assistant" {
+            continue;
+        }
+        let c = &v["message"]["content"];
+        let mut said = String::new();
+        let mut tools = false;
+        if let Some(t) = c.as_str() {
+            said = t.to_string();
+        } else if let Some(items) = c.as_array() {
+            for it in items {
+                match it["type"].as_str() {
+                    Some("text") => said += it["text"].as_str().unwrap_or(""),
+                    Some("tool_use") | Some("tool_result") => tools = true,
+                    _ => {}
+                }
+            }
+        }
+        if kind == "assistant" {
+            working = tools || said.is_empty();
+        }
+        let said = said.trim();
+        if said.is_empty() || said.starts_with('<') || said.starts_with("This session is being continued") {
+            continue;
+        }
+        if kind == "assistant" {
+            working = false;
+        }
+        let who = if kind == "assistant" { "claude" } else { "you" };
+        msgs.push(json!({ "who": who, "text": said.chars().take(4000).collect::<String>(), "t": iso_secs(v["timestamp"].as_str().unwrap_or("")) }));
+    }
+    let n = msgs.len();
+    let msgs: Vec<Value> = msgs.into_iter().skip(n.saturating_sub(40)).collect();
+    let quiet = at.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+    json!({ "messages": msgs, "working": working && quiet < 300, "quiet": quiet })
+}
+
+/// "2026-12-28T01:09:12.345Z" → unix seconds (UTC).
+fn iso_secs(t: &str) -> u64 {
+    let n = |a: usize, b: usize| t.get(a..b).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
+    let (y, m, d) = (n(0, 4), n(5, 7), n(8, 10));
+    // days from civil (Howard Hinnant)
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    (days * 86400 + n(11, 13) * 3600 + n(14, 16) * 60 + n(17, 19)).max(0) as u64
 }
 
 fn agent(timeout_ms: u64) -> ureq::Agent {

@@ -4,7 +4,7 @@
 //!
 //! Addresses and tokens live in private/accounts.cfg, the apps' options in settings/apps.cfg
 //! (hw::conf; never in the source).
-use saranpod_ui::design::size;
+use saranpod_ui::design::{self, size};
 use saranpod_ui::design::color;
 use crate::adb;
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_SELECT, B_START, B_X, B_Y};
@@ -133,14 +133,23 @@ pub struct Apps {
     pub want_settings: bool,
     /// a stock app that is its own program: the shell hands over to it (Fitness)
     pub launch: Option<String>,
+    /// Claude chat: the keyboard while writing, how far up you scrolled (px), usage page
+    chat_kb: Option<saranpod_ui::keyboard::Keyboard>,
+    chat_scroll: f32,
+    chat_usage: bool,
 }
 
 impl Apps {
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None };
+        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false };
         a.fetch_memos(); // so the widget has something to show
         a
+    }
+
+    /// A Claude question is up and A/X would answer it (not while typing).
+    pub fn asking(&self) -> bool {
+        self.chat_kb.is_none() && !self.claude().pending.is_empty()
     }
 
     pub fn approvals_on(&self) -> bool {
@@ -324,6 +333,9 @@ impl Apps {
             }
             return;
         }
+        if k == "claude" && self.chat_button(b) {
+            return;
+        }
         match b {
             B_B | B_MENU => self.open = None,
             B_A if k == "claude" => self.answer(true),
@@ -374,9 +386,16 @@ impl Apps {
             return;
         }
         if self.open == Some("claude") {
+            if let Some(kb) = self.chat_kb.as_mut() {
+                kb.hat(dx, dy);
+                return;
+            }
             let n = self.claude().pending.len();
-            if n > 0 {
+            if n > 0 && self.chat_usage {
                 self.sel = (self.sel as i32 + dy).clamp(0, n as i32 - 1) as usize;
+            } else {
+                // up reads back through the conversation, down comes back to the newest
+                self.chat_scroll = (self.chat_scroll - dy as f32 * 160.0).max(0.0);
             }
             return;
         }
@@ -416,6 +435,10 @@ impl Apps {
             }
             return;
         }
+        if k == "claude" && !self.chat_usage {
+            self.draw_chat(g, sys);
+            return;
+        }
         g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x59000000);
         let (x, y, w, h) = (40.0f32, 64.0f32, wd::RAIL_EDGE - 40.0, H as f32 - 96.0);
@@ -425,6 +448,7 @@ impl Apps {
             "speed" => self.draw_speed(g, x, y, w, h, accent),
             "lan" => self.draw_lan(g, x, y, w, h),
             "memos" => self.draw_memos(g, x, y, w, h),
+            "claude" if !self.chat_usage => unreachable!(),
             "claude" => {
                 self.draw_claude(g, x, y, w, h);
                 let sw = if self.approvals_on() { "Stop answering here" } else { "Answer here" };
@@ -578,6 +602,206 @@ impl Apps {
         if l.scanning && l.devices.is_empty() {
             g.pill(x + w / 2.0 - 150.0, y + h / 2.0, 300.0, 8.0, 4.0, color::FILL2);
             g.pill(x + w / 2.0 - 150.0, y + h / 2.0, (300.0 * l.progress).max(8.0), 8.0, 4.0, 0xe6ffffff);
+        }
+    }
+
+    /// Buttons in the Claude chat. True if the chat used the button.
+    fn chat_button(&mut self, b: u8) -> bool {
+        use saranpod_ui::keyboard::{Kb, Keyboard};
+        if let Some(kb) = self.chat_kb.as_mut() {
+            let r = match b {
+                B_A => kb.press(),
+                B_B => {
+                    kb.backspace();
+                    Kb::Typing
+                }
+                B_X => {
+                    kb.space();
+                    Kb::Typing
+                }
+                B_Y => {
+                    kb.shift();
+                    Kb::Typing
+                }
+                B_L1 => {
+                    kb.left();
+                    Kb::Typing
+                }
+                B_R1 => {
+                    kb.right();
+                    Kb::Typing
+                }
+                B_START => kb.done(),
+                B_MENU => {
+                    self.chat_kb = None;
+                    return true;
+                }
+                _ => Kb::Typing,
+            };
+            if let Kb::Done(t) = r {
+                self.chat_kb = None;
+                if !t.trim().is_empty() {
+                    if let Some(w) = self.watcher.as_mut() {
+                        w.send(t.trim().to_string());
+                    }
+                    self.chat_scroll = 0.0;
+                }
+            }
+            return true;
+        }
+        if self.chat_usage {
+            if matches!(b, B_B | B_SELECT) {
+                self.chat_usage = false;
+                return true;
+            }
+            return false; // the usage page keeps its own buttons
+        }
+        let asking = !self.claude().pending.is_empty();
+        match b {
+            B_SELECT => self.chat_usage = true,
+            B_A if asking => self.answer(true),
+            B_X if asking => self.answer(false),
+            B_A | B_X if self.watcher.is_some() && self.claude().reachable => {
+                self.chat_kb = Some(Keyboard::new("Message Claude", "", 2000).plain());
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The Claude chat, full screen: the live Claude Code conversation on the laptop.
+    fn draw_chat(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys) {
+        const ORANGE: u32 = 0xffd97757;
+        if let Some(w) = self.watcher.as_mut() {
+            w.replied = false; // seen
+        }
+        let c = self.claude();
+        g.frost_behind();
+        g.rect(0.0, 0.0, W as f32, H as f32, 0xd0101012);
+        let (x0, x1) = (design::MARGIN, wd::RAIL_EDGE);
+        // header: who you're talking to and what it's doing
+        let top = 156.0;
+        let bottom = H as f32 - 84.0; // above the SELECT label
+        let mut floor = bottom;
+        // a question waiting for you sits at the bottom, above the conversation
+        if let Some(p) = c.pending.first() {
+            let lines = wd::wrap(g, F::Med, size::CAPTION, &p.detail.replace('\n', " "), x1 - x0 - 48.0, 2);
+            let ch = 92.0 + lines.len() as f32 * 34.0;
+            let cy = bottom - ch;
+            g.focus(x0, cy, x1 - x0, ch, 28.0);
+            g.pill(x0, cy, x1 - x0, ch, 28.0, 0xff2a2220);
+            let label = format!("Allow {}?", p.tool);
+            g.text(F::Bold, size::BODY, &label, x0 + 24.0, cy + 44.0, ORANGE, Align::Left);
+            if c.pending.len() > 1 {
+                g.text(F::Med, size::CAPTION, &format!("1 of {}", c.pending.len()), x1 - 24.0, cy + 44.0, color::TEXT2, Align::Right);
+            }
+            for (i, l) in lines.iter().enumerate() {
+                g.text(F::Med, size::CAPTION, l, x0 + 24.0, cy + 82.0 + i as f32 * 34.0, 0xddffffff, Align::Left);
+            }
+            floor = cy - 18.0;
+        }
+        // the conversation, newest at the bottom
+        let line_h = 40.0;
+        let text_w = x1 - x0 - 44.0;
+        let bubble_max = (x1 - x0) * 0.72;
+        let mut y = floor + self.chat_scroll;
+        if c.working && c.pending.is_empty() {
+            g.glyph("sparkle", x0 + 14.0, y - 22.0, 24.0, ORANGE);
+            g.text(F::Med, size::CAPTION, "Claude is working…", x0 + 44.0, y - 13.0, color::TEXT2, Align::Left);
+            y -= 56.0;
+        }
+        let mut hidden_above = false;
+        for (from_claude, text) in c.chat.iter().rev() {
+            if y < top {
+                hidden_above = true;
+                break;
+            }
+            let clean = chat_plain(text);
+            if *from_claude {
+                let mut lines = Vec::new();
+                for para in clean.split('\n') {
+                    if para.trim().is_empty() {
+                        lines.push(String::new());
+                    } else {
+                        lines.extend(wd::wrap(g, F::Med, size::BODY, para, text_w, 200));
+                    }
+                }
+                let h = lines.len() as f32 * line_h;
+                let mut ly = y - h;
+                if ly + 8.0 >= top && ly < bottom {
+                    g.glyph("sparkle", x0 + 14.0, ly + 14.0, 24.0, ORANGE);
+                }
+                for l in &lines {
+                    if ly + 8.0 >= top && ly + line_h <= floor + 4.0 {
+                        g.text(F::Med, size::BODY, l, x0 + 44.0, ly + 30.0, 0xf2ffffff, Align::Left);
+                    } else if ly + 8.0 < top {
+                        hidden_above = true;
+                    }
+                    ly += line_h;
+                }
+                y -= h + 30.0;
+            } else {
+                let lines = wd::wrap(g, F::Med, size::BODY, &clean.replace('\n', " "), bubble_max - 44.0, 40);
+                let w = lines.iter().map(|l| g.fonts.width(F::Med, size::BODY, l)).fold(0.0, f32::max) + 44.0;
+                let h = lines.len() as f32 * line_h + 22.0;
+                let bx = x1 - w;
+                let by = y - h;
+                if by >= top && by + h <= floor + 4.0 {
+                    g.pill(bx, by, w, h, 24.0_f32.min(h / 2.0), ORANGE);
+                    for (i, l) in lines.iter().enumerate() {
+                        g.text(F::Med, size::BODY, l, bx + 22.0, by + 41.0 + i as f32 * line_h, color::WHITE, Align::Left);
+                    }
+                } else if by < top {
+                    hidden_above = true;
+                }
+                y -= h + 30.0;
+            }
+        }
+        if !hidden_above && self.chat_scroll > 0.0 && y > floor {
+            self.chat_scroll = (self.chat_scroll - (y - top).max(0.0)).max(0.0); // nothing more above
+        }
+        // empty and error states
+        let note = if self.watcher.is_none() {
+            Some("Add Claude in Settings › Accounts")
+        } else if !c.reachable {
+            Some("Can't reach the laptop")
+        } else if c.chat.is_empty() {
+            Some("Say hello: press A to write")
+        } else {
+            None
+        };
+        if let Some(n) = note {
+            g.text(F::Semi, size::BODY, n, (x0 + x1) / 2.0, H as f32 / 2.0 + 20.0, color::TEXT2, Align::Center);
+        }
+        // the header on its own band, so the conversation slides under it
+        g.rect(0.0, 0.0, W as f32, top - 8.0, 0xf0101012);
+        wd::status(g, sys, 48.0, W as f32 - 48.0);
+        g.circle(x0 + 26.0, 106.0, 26.0, ORANGE);
+        g.glyph("sparkle", x0 + 26.0, 106.0, 28.0, color::WHITE);
+        g.text(F::Bold, size::TITLE3, "Claude", x0 + 68.0, 98.0, color::WHITE, Align::Left);
+        let (sub, sc) = if !c.reachable {
+            ("Laptop away", color::TEXT2)
+        } else if !c.pending.is_empty() {
+            ("Needs your answer", ORANGE)
+        } else if c.working {
+            ("Working…", ORANGE)
+        } else {
+            ("On the laptop · ready", color::TEXT2)
+        };
+        g.text(F::Med, size::CAPTION, sub, x0 + 68.0, 130.0, sc, Align::Left);
+        if hidden_above || self.chat_scroll > 0.0 {
+            g.rect(x0, top - 8.0, x1 - x0, 1.0, 0x30ffffff);
+        }
+        // the dock: what each button does right now
+        if let Some(kb) = &self.chat_kb {
+            // the keyboard spells out its own buttons along its bottom: no dock while typing
+            g.rect(0.0, 0.0, W as f32, H as f32, 0x80000000);
+            kb.draw(g, ORANGE);
+        } else if !c.pending.is_empty() {
+            wd::rail_hints(g, &[("SELECT", "Usage")], &[("X", "Deny"), ("A", "Allow")]);
+        } else {
+            let sw = if self.approvals_on() { "Approving here" } else { "Approve here" };
+            wd::rail_hints(g, &[("SELECT", "Usage"), ("Y", sw)], &[("B", "Close"), ("A", "Write")]);
         }
     }
 
@@ -1350,3 +1574,23 @@ fn tv_worker(addr: String, tx: Sender<Msg>, keys: Receiver<u32>) {
     }
 }
 
+
+/// Claude's markdown as plain text for the small screen.
+fn chat_plain(t: &str) -> String {
+    let mut out = Vec::new();
+    for l in t.lines() {
+        let l = l.trim_end();
+        let lead = l.trim_start();
+        let l = if let Some(r) = lead.strip_prefix("- ").or_else(|| lead.strip_prefix("* ")) {
+            format!("• {r}")
+        } else if lead.starts_with('#') {
+            lead.trim_start_matches('#').trim().to_string()
+        } else if lead.starts_with("```") {
+            continue;
+        } else {
+            l.to_string()
+        };
+        out.push(l.replace("**", "").replace('`', ""));
+    }
+    out.join("\n")
+}

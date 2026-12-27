@@ -3672,7 +3672,7 @@ fn main() {
                     // an open pop-up app takes every button
                     if app.apps.open.is_some() {
                         // test presses can't allow/deny in the Claude app either
-                        let answering = app.apps.open == Some("claude") && (button_idx == B_A || button_idx == B_X);
+                        let answering = app.apps.open == Some("claude") && app.apps.asking() && (button_idx == B_A || button_idx == B_X);
                         let was = app.apps.open;
                         if !(which == TEST_PAD && answering) {
                             app.apps.button(button_idx);
@@ -4289,6 +4289,14 @@ fn main() {
             if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
                 log("dirty: apps.poll");
             }
+            dirty = true;
+        }
+        let replied = app.apps.watcher.as_mut().map(|w| w.replied && w.status.chat.last().map(|m| m.0).unwrap_or(false)).unwrap_or(false);
+        if replied && app.apps.open != Some("claude") {
+            if let Some(w) = app.apps.watcher.as_mut() {
+                w.replied = false;
+            }
+            app.toast("Claude replied · open Claude to read");
             dirty = true;
         }
         let wake = app.apps.watcher.as_mut().map(|w| std::mem::take(&mut w.wake)).unwrap_or(false);

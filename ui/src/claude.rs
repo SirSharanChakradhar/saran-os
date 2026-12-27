@@ -44,6 +44,10 @@ pub struct Status {
     pub usage_at: i64,
     pub pending: Vec<Ask>,
     pub skew: i64, // PC clock minus ours
+    /// the live Claude Code conversation: (from Claude, text), oldest first
+    pub chat: Vec<(bool, String)>,
+    /// Claude is busy on a reply
+    pub working: bool,
 }
 
 pub struct Watcher {
@@ -55,6 +59,8 @@ pub struct Watcher {
     dismissed: HashSet<u64>,
     /// a new question arrived: the app should wake its screen
     pub wake: bool,
+    /// Claude wrote something new (cleared when the chat is seen)
+    pub replied: bool,
 }
 
 pub fn unix_now() -> i64 {
@@ -72,7 +78,13 @@ impl Watcher {
             let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build();
             loop {
                 let a = on.load(Ordering::Relaxed) as u8;
-                let st = agent.get(&format!("{u}/status?approvals={a}")).set("X-Key", &k).call().ok().and_then(|r| r.into_json::<serde_json::Value>().ok()).map(parse).unwrap_or_default();
+                let mut st = agent.get(&format!("{u}/status?approvals={a}")).set("X-Key", &k).call().ok().and_then(|r| r.into_json::<serde_json::Value>().ok()).map(parse).unwrap_or_default();
+                if st.reachable {
+                    if let Some(f) = agent.get(&format!("{u}/feed")).set("X-Key", &k).call().ok().and_then(|r| r.into_json::<serde_json::Value>().ok()) {
+                        st.working = f["working"].as_bool().unwrap_or(false);
+                        st.chat = f["messages"].as_array().map(|a| a.iter().map(|m| (m["who"] == "claude", m["text"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+                    }
+                }
                 let ok = st.reachable;
                 if tx.send(st).is_err() {
                     return;
@@ -81,7 +93,7 @@ impl Watcher {
                 std::thread::sleep(Duration::from_millis(if ok { 1500 } else { 10_000 }));
             }
         });
-        Some(Watcher { rx, status: Status::default(), approvals, url, key, dismissed: HashSet::new(), wake: false })
+        Some(Watcher { rx, status: Status::default(), approvals, url, key, dismissed: HashSet::new(), wake: false, replied: false })
     }
 
     pub fn approvals_on(&self) -> bool {
@@ -105,6 +117,11 @@ impl Watcher {
             if fresh && self.approvals_on() {
                 self.wake = true;
             }
+            let replies = |c: &Vec<(bool, String)>| c.iter().filter(|m| m.0).count();
+            if !self.status.chat.is_empty() && replies(&s.chat) > replies(&self.status.chat) {
+                self.wake = true;
+                self.replied = true;
+            }
             // the watcher reports about once a second: only a real change needs a redraw
             if s != self.status {
                 self.status = s;
@@ -122,6 +139,15 @@ impl Watcher {
             return None;
         }
         self.status.pending.iter().find(|p| !self.dismissed.contains(&p.id))
+    }
+
+    /// Send a message into the Claude Code session (shown at once, confirmed by the feed).
+    pub fn send(&mut self, text: String) {
+        self.status.chat.push((false, text.clone()));
+        let (url, key) = (self.url.clone(), self.key.clone());
+        std::thread::spawn(move || {
+            let _ = ureq::post(&format!("{url}/chat")).set("X-Key", &key).timeout(Duration::from_secs(4)).send_json(serde_json::json!({ "text": text }));
+        });
     }
 
     pub fn answer(&mut self, id: u64, allow: bool) {
@@ -225,5 +251,6 @@ fn parse(v: serde_json::Value) -> Status {
                     .collect()
             })
             .unwrap_or_default(),
+            ..Default::default()
     }
 }

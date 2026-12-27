@@ -107,16 +107,16 @@ pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
     // iOS status bar: semibold time on the left; Wi-Fi + battery (with % inside) on the right
     // black over a bright background, white otherwise (each side looks at what is behind it)
     let left = g.ink_behind(x0, 26.0, 150.0, 36.0);
-    let ink = g.ink_behind(x1 - 170.0, 26.0, 170.0, 36.0);
+    let ink = g.ink_behind(x1 - 200.0, 26.0, 200.0, 36.0);
     let w = if time { g.text(F::Semi, size::BODY, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();
     let (pct, chg) = sys.battery();
-    let bx = x1 - 56.0;
-    g.battery(bx, 44.0, pct, chg, ink);
-    g.wifi(bx - 30.0, 44.0, sys.wifi(), ink);
-    // Bluetooth on: its symbol next to Wi-Fi
-    let mut right = bx - 30.0 - 22.0;
+    // one round icon: Wi-Fi inside the battery's ring (design::status_orb)
+    let ox = x1 - 22.0;
+    let tx = design::status_orb(g, ox, 44.0, sys.wifi(), pct, chg, ink);
+    // Bluetooth on: its symbol next to it
+    let mut right = tx - 10.0;
     if saranpod_hw::load().bluetooth {
         g.glyph("bluetooth", right - 8.0, 44.0, 24.0, ink);
         right -= 34.0;
@@ -677,6 +677,7 @@ fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], hor
             _ if lo.starts_with("post") || lo.starts_with("send") || lo.starts_with("share") => "txt:Post",
             _ if lo.contains("bookmark") => "heart",
             "lap" => "txt:Lap",
+            "write" | "reply" => "txt:Write",
             "=" => "txt:=",
             _ if k == "B" => "back",
             _ if k == "A" => "check",
