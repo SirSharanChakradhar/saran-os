@@ -63,7 +63,7 @@ pub struct Watcher {
     rx: Receiver<Status>,
     pub status: Status,
     approvals: Arc<AtomicBool>,
-    url: String,
+    url: Arc<std::sync::Mutex<String>>,
     key: String,
     dismissed: HashSet<u64>,
     /// a new question arrived: the app should wake its screen
@@ -82,10 +82,13 @@ impl Watcher {
         let (url, key) = (crate::conf::account("bridge")?, crate::conf::account("bridge_key")?);
         let (tx, rx) = channel();
         let approvals = Arc::new(AtomicBool::new(std::path::Path::new(&flag()).exists()));
-        let (u, k, on) = (url.clone(), key.clone(), approvals.clone());
+        let url = Arc::new(std::sync::Mutex::new(url));
+        let (shared, k, on) = (url.clone(), key.clone(), approvals.clone());
         std::thread::spawn(move || {
             let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build();
+            let mut fails = 0u32;
             loop {
+                let u = shared.lock().unwrap().clone();
                 let a = on.load(Ordering::Relaxed) as u8;
                 let mut st = agent.get(&format!("{u}/status?approvals={a}")).set("X-Key", &k).call().ok().and_then(|r| r.into_json::<serde_json::Value>().ok()).map(parse).unwrap_or_default();
                 if st.reachable {
@@ -109,6 +112,18 @@ impl Watcher {
                     }
                 }
                 let ok = st.reachable;
+                // the laptop's address changed (DHCP): look for it on this network, after
+                // 3 misses and then every 5 minutes while it stays away
+                fails = if ok { 0 } else { fails + 1 };
+                if fails == 3 || (fails > 3 && fails % 30 == 0) {
+                    if let Some(found) = find_bridge(&k) {
+                        if found != u {
+                            let _ = crate::conf::set_account("bridge", &found);
+                            *shared.lock().unwrap() = found;
+                        }
+                        fails = 0;
+                    }
+                }
                 if tx.send(st).is_err() {
                     return;
                 }
@@ -167,7 +182,7 @@ impl Watcher {
     /// Send a message into the Claude Code session (shown at once, confirmed by the feed).
     pub fn send(&mut self, text: String) {
         self.status.chat.push((Who::You, text.clone()));
-        let (url, key) = (self.url.clone(), self.key.clone());
+        let (url, key) = (self.url.lock().unwrap().clone(), self.key.clone());
         std::thread::spawn(move || {
             let _ = ureq::post(&format!("{url}/chat")).set("X-Key", &key).timeout(Duration::from_secs(4)).send_json(serde_json::json!({ "text": text }));
         });
@@ -175,7 +190,7 @@ impl Watcher {
 
     pub fn answer(&mut self, id: u64, allow: bool) {
         self.status.pending.retain(|q| q.id != id);
-        let (url, key) = (self.url.clone(), self.key.clone());
+        let (url, key) = (self.url.lock().unwrap().clone(), self.key.clone());
         std::thread::spawn(move || {
             let _ = ureq::post(&format!("{url}/answer")).set("X-Key", &key).timeout(Duration::from_secs(4)).send_json(serde_json::json!({ "id": id, "allow": allow }));
         });
@@ -276,4 +291,32 @@ fn parse(v: serde_json::Value) -> Status {
             .unwrap_or_default(),
             ..Default::default()
     }
+}
+
+/// Look for the bridge on this network (the Brick's /24): every address with port 8787 open
+/// is asked for /status with the key; the first that answers is the laptop.
+fn find_bridge(key: &str) -> Option<String> {
+    use std::net::{SocketAddr, TcpStream, UdpSocket};
+    // our own address, without sending anything
+    let me = UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("1.1.1.1:80").map(|_| s)).and_then(|s| s.local_addr()).ok()?;
+    let std::net::IpAddr::V4(v4) = me.ip() else { return None };
+    let [a, b, c, _] = v4.octets();
+    let open: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..16u32)
+            .map(|t| {
+                sc.spawn(move || {
+                    (1..=254u32)
+                        .filter(|i| i % 16 == t)
+                        .filter_map(|i| {
+                            let ip = format!("{a}.{b}.{c}.{i}");
+                            let sa: SocketAddr = format!("{ip}:8787").parse().ok()?;
+                            TcpStream::connect_timeout(&sa, Duration::from_millis(150)).ok().map(|_| format!("http://{ip}:8787"))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    open.into_iter().find(|u| ureq::get(&format!("{u}/status")).set("X-Key", key).timeout(Duration::from_secs(3)).call().is_ok())
 }

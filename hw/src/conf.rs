@@ -140,6 +140,17 @@ pub fn account(key: &str) -> Option<String> {
     std::fs::read_to_string(private(ACCOUNTS)).ok()?.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().to_string())).filter(|v| !v.is_empty())
 }
 
+/// Set one account value (private/accounts.cfg), keeping the other lines.
+pub fn set_account(key: &str, value: &str) -> std::io::Result<()> {
+    let p = private(ACCOUNTS);
+    let old = std::fs::read_to_string(&p).unwrap_or_default();
+    let mut out: String = old.lines().filter(|l| l.split_once('=').map(|(k, _)| k.trim() != key).unwrap_or(true)).map(|l| format!("{l}\n")).collect();
+    out.push_str(&format!("{key}={value}\n"));
+    let tmp = format!("{p}.new");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(tmp, p)
+}
+
 /// Write a file of the person's choices (making the folder when it's the first).
 pub fn write(name: &str, body: &str) -> std::io::Result<()> {
     let _ = std::fs::create_dir_all(SETTINGS);
