@@ -430,7 +430,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         }
         // edit mode: the widget in your hand is marked, so you know ← → moves it
         if app.home_edit && app.wcarry && focused(app, zone, zi) {
-            g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, 0xe60a84ff);
+            g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, color::BLUE);
             g.text(F::Semi, design::size::CAPTION, "← →", x0 + w0 / 2.0, WY + WS + 4.0, color::WHITE, Align::Center);
         }
     }
@@ -488,7 +488,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
             }
             None => {
                 g.pill(x + pad, y + pad, cs, cs, 20.0 * k2, color::FILL2);
-                g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 80.0 * k2, 0xccffffff);
+                g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 80.0 * k2, color::GLYPH_DIM);
             }
         }
         let (title, artist) = match song.as_ref() {
@@ -504,7 +504,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
             ty += 36.0 * k2;
         }
         let artist = g.fit(F::Med, SUB * k2, &artist, tw);
-        g.text(F::Med, SUB * k2, &artist, tx, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
+        g.text(F::Med, SUB * k2, &artist, tx, y + h - pad - 4.0 * k2, color::ON_ART2, Align::Left);
         return;
     }
     let k = w / BASE; // everything inside follows the widget's size
@@ -517,7 +517,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
         }
         None => {
             g.pill(x + pad, y + pad, cs, cs, 24.0 * k, color::FILL2);
-            g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 70.0 * k, 0xccffffff);
+            g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 70.0 * k, color::GLYPH_DIM);
         }
     }
     let (title, artist) = match song.as_ref() {
@@ -529,7 +529,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
     let title = g.fit(F::Bold, TITLE * k2, &title, tw);
     let artist = if song.is_some() { g.fit(F::Med, SUB * k2, &artist, tw) } else { first_fit(g, F::Med, SUB * k2, &[artist, "Press A".to_string()], tw) };
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
-    g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
+    g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, color::ON_ART2, Align::Left);
 }
 
 /// Clock's and Settings' icons, drawn over the saved layer: the clock keeps time, the gear

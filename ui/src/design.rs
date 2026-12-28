@@ -42,6 +42,10 @@ pub mod color {
     /// A full-screen dark backdrop over the wallpaper (chat), and its solid header band.
     pub const SCRIM: u32 = 0xd0101012;
     pub const SCRIM_BAR: u32 = 0xf0101012;
+    /// Second lines over a picture or colour (a widget's artist, a subtitle).
+    pub const ON_ART2: u32 = 0xb3ffffff;
+    /// A placeholder glyph (the note when nothing plays).
+    pub const GLYPH_DIM: u32 = 0xccffffff;
 }
 
 // ---------------------------------------------------------------- type
