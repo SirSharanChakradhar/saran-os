@@ -464,6 +464,7 @@ pub fn display_name_of(pak: &str) -> String {
     }
     match pak {
         "Files" => "NextCommander".into(),
+        "SaranPod Music" => "Music".into(),
         _ => pak.into(),
     }
 }
@@ -1148,6 +1149,10 @@ impl App {
 
     fn launch_pak(&mut self, launch_sh: &str) {
         let launch_sh = &norm_launch(launch_sh);
+        // Saran Music's icon (Home, App Library): open it as Saran's own Music app
+        if launch_sh.starts_with(MUSIC_PAK) {
+            return self.open_music(false);
+        }
         self.cfg.recents.retain(|r| r != launch_sh);
         self.cfg.recents.insert(0, launch_sh.to_string());
         self.cfg.recents.truncate(8);
@@ -4083,10 +4088,11 @@ fn main() {
                                     Zone::Music => {
                                         if let Some(launch) = (!app.music_saran && app.music.song.is_some()).then(|| pak_launch(&app.music_app)).flatten() {
                                             app.launch_pak(&launch);
-                                        } else if app.music.song.is_some() {
+                                        } else if app.music.song.is_some() && app.cfg.layout != 1 {
                                             app.np_style = saranpod_ui::nowplaying::load().0;
                                             app.now = true;
                                         } else {
+                                            // Album Alive: A always opens the Music app (X opens Now Playing)
                                             app.act(Act::Music);
                                         }
                                     }
