@@ -278,6 +278,27 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
 }
 
 /// Button hints in the bottom corners, ("POWER Sleep", "A Open").
+/// Button hints in one row centred at height `y` (edit modes: the top, between the time and
+/// the status icons, where nothing else sits).
+pub fn hints_center(g: &mut Gfx, y: f32, items: &[(&str, &str)]) {
+    let widths: Vec<(f32, f32)> = items
+        .iter()
+        .map(|(k, l)| {
+            let kf = if k.is_ascii() { F::Bold } else { F::Semi };
+            let kw = g.fonts.width(kf, size::BADGE, k).max(16.0) + 18.0;
+            (kw, kw + g.fonts.width(F::Semi, size::CAPTION, l) + 22.0)
+        })
+        .collect();
+    let total: f32 = widths.iter().map(|w| w.1).sum::<f32>() + 10.0 * (items.len().saturating_sub(1)) as f32;
+    let mut x = (W as f32 - total) / 2.0;
+    for ((k, label), (kw, w)) in items.iter().zip(widths) {
+        g.pill(x, y - 21.0, w, 42.0, 21.0, 0x99000000);
+        design::key_chip(g, x + 5.0, y - 15.0, 30.0, k);
+        g.text(F::Semi, size::CAPTION, label, x + kw + 13.0, y + 9.0, FG, Align::Left);
+        x += w + 10.0;
+    }
+}
+
 pub fn hints(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)]) {
     let y = H as f32 - 44.0;
     let draw = |g: &mut Gfx, items: &[(&str, &str)], mut x: f32, rtl: bool| {

@@ -138,7 +138,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-const WIDGETS: [(&str, &str); 21] = [
+pub const WIDGETS: [(&str, &str); 21] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -2955,7 +2955,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         if sel == i {
             glow = Some((x, y, cw));
         }
-        if app.cfg.home.iter().any(|h| h == key) {
+        if (app.cfg.layout == 1 && alive::on_home(&app.cfg, key)) || (app.cfg.layout != 1 && app.cfg.home.iter().any(|h| h == key)) {
             // small green check badge on the corner, like iOS selection
             let (bx, by) = (x + cw - 10.0, y + 10.0);
             g.circle(bx, by, 17.0, 0xff1c1c20);
@@ -2974,9 +2974,15 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         }
     }
     // the dock, like every screen: the green check shows what is on Home
-    let on_home = WIDGETS.get(sel).map(|w| app.cfg.home.iter().any(|h| h == w.0)).unwrap_or(false);
-    // no dock: what the buttons do here, along the bottom
-    wd::hints(g, &[], &[("X", "Small / Big"), ("L1R1", "Move"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
+    let on_home = WIDGETS.get(sel).map(|w| if app.cfg.layout == 1 { alive::on_home(&app.cfg, w.0) } else { app.cfg.home.iter().any(|h| h == w.0) }).unwrap_or(false);
+    // no dock: what the buttons do here, at the top between the time and the status icons
+    let a = if app.cfg.layout == 1 { if on_home { "On Home" } else { "Add to Home" } } else if on_home { "Remove" } else { "Add to Home" };
+    let opens = WIDGETS.get(sel).is_some_and(|w| apps::is_app(w.0));
+    if app.cfg.layout == 1 && opens {
+        wd::hints_center(g, 42.0, &[("A", "Open"), ("Y", a), ("X", "Size"), ("L1R1", "Move")]);
+    } else {
+        wd::hints_center(g, 42.0, &[("A", a), ("X", "Small / Big"), ("L1R1", "Move")]);
+    }
 }
 
 // ---------------------------------------------------------------- Control Centre (iOS 27)
@@ -3878,6 +3884,16 @@ fn main() {
                     // Widgets page
                     if let Some(sel) = app.widgets {
                         match button_idx {
+                            // Album Alive: Y (or A on a widget that is not an app) puts it in Home's row
+                            B_A | B_Y if sel < NW && app.cfg.layout == 1 && (button_idx == B_Y || !apps::is_app(WIDGETS[sel].0)) => {
+                                let key = WIDGETS[sel].0;
+                                if alive::put_on_home(&mut app.cfg, key) {
+                                    app.cfg.save();
+                                    app.toast(&format!("{} is on Home", WIDGETS[sel].1));
+                                } else {
+                                    app.toast("Already on Home: change it there (hold A)");
+                                }
+                            }
                             B_A if sel < NW && apps::is_app(WIDGETS[sel].0) => app.apps.open(WIDGETS[sel].0),
                             B_A | B_Y if sel < NW => {
                                 let key = WIDGETS[sel].0.to_string();
@@ -4083,7 +4099,11 @@ fn main() {
                                             }
                                         }
                                     }
-                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open(alive::widget_app(&app.cfg.home_widgets[app.pin_sel.min(1)])),
+                                    Zone::Pin if app.cfg.layout == 1 => {
+                                        if let Some(a) = alive::widget_app(&app.cfg.home_widgets[app.pin_sel.min(1)]) {
+                                            app.apps.open(a);
+                                        }
+                                    }
                                     Zone::Grid => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
                                         match launch.strip_prefix("app:") {

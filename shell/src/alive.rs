@@ -446,7 +446,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         } else {
             &[("A", "Move"), ("X", "Remove"), ("Y", "Add app"), ("B", "Done")]
         };
-        wd::hints(g, &[], h);
+        wd::hints_center(g, 42.0, h);
     }
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
@@ -717,33 +717,51 @@ fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> Str
     g.fit(f, size, options.last().map(|s| s.as_str()).unwrap_or(""), room)
 }
 
-/// Widgets the 2nd and 3rd boxes on Home can show (edit mode: A on a box goes to the next).
-pub const WIDGET_CHOICES: [&str; 9] = ["panchang", "calendar", "weather", "battery", "world", "analog", "notes", "clockapp", "storage"];
+/// Widgets Home's row can show: every widget on the Widgets page (Y on Home goes through them
+/// in this order; the Widgets page's A puts one in the row).
+pub const WIDGET_CHOICES: [&str; 21] = ["panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch"];
 
 pub fn widget_name(k: &str) -> String {
-    match k {
-        "panchang" => "Panchang",
-        "calendar" => "Calendar",
-        "weather" => "Weather",
-        "battery" => "Battery",
-        "world" => "World Clock",
-        "analog" => "Clock",
-        "notes" => "Notes",
-        "clockapp" => "Timer",
-        "storage" => "Storage",
-        _ => k,
-    }
-    .to_string()
+    crate::WIDGETS.iter().find(|w| w.0 == k).map(|w| w.1.to_string()).unwrap_or_else(|| k.to_string())
 }
 
-/// The app a Home widget opens.
-pub fn widget_app(k: &str) -> &'static str {
-    match k {
+/// The app a Home widget opens (None: the widget is only to look at).
+pub fn widget_app(k: &str) -> Option<&'static str> {
+    Some(match k {
+        "panchang" => "panchang",
         "calendar" => "calapp",
         "weather" => "weather",
-        "battery" | "storage" => "batteryapp",
-        "world" | "analog" | "clockapp" => "clockapp",
-        "notes" => "notes",
-        _ => "panchang",
+        "battery" | "storage" | "status" | "system" => "batteryapp",
+        "world" | "analog" | "clock" | "glass" | "clockapp" => "clockapp",
+        "notes" | "memos" => "notes",
+        "calc" => "calc",
+        "claude" => "claude",
+        "torch" => "torch",
+        "tv" => "homeapp",
+        _ => return None,
+    })
+}
+
+/// Put a widget into Home's row (from the Widgets page): it takes the last widget's box,
+/// or nothing changes when it is already there. Returns whether it was added.
+pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> bool {
+    if row(cfg).iter().any(|x| x.0 == k) {
+        return false;
     }
+    if let Some(last) = row(cfg).iter_mut().rev().find(|x| x.0 != "music") {
+        last.0 = k.to_string();
+    }
+    // the one you just put there must show: big ones get small to make room
+    let at = row(cfg).iter().position(|x| x.0 == k).unwrap_or(0);
+    if !row_layout(cfg).iter().any(|p| p.0 == at) {
+        for x in row(cfg).iter_mut() {
+            x.1 = false;
+        }
+    }
+    sync_row(cfg);
+    true
+}
+
+pub fn on_home(cfg: &crate::Cfg, k: &str) -> bool {
+    row_of(cfg).iter().any(|x| x.0 == k)
 }
