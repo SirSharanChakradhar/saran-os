@@ -1260,30 +1260,39 @@ impl Stock {
             let size = if label.len() > 2 { 26.0 } else { 38.0 };
             g.text(F::Med, size, label, cx, cy + size * 0.36, ink, Align::Center);
         }
-        // the display on the left: the answer big, the sum above it, and the tape
-        let dx1 = kx0 - 36.0;
-        let dw = dx1 - 48.0;
+        // the display on the left, as one card: the sum, the answer big under it, then the
+        // history (the tape) filling the rest
+        let (px, py) = (48.0f32, ky0 + 6.0);
+        let pw = kx0 - 36.0 - px;
+        let ph = ky0 + rows * pitch_y - 6.0 - py;
+        g.pill(px, py, pw, ph, 32.0, color::FILL2);
+        let (ix0, ix1) = (px + 28.0, px + pw - 28.0);
+        let dw = ix1 - ix0;
         let big = c.result.clone().unwrap_or_else(|| if c.expr.is_empty() { "0".into() } else { c.expr.clone() });
-        let mut size = 110.0;
-        while size > 36.0 && g.fonts.width(F::Med, size, &big) > dw {
-            size -= 4.0;
+        let mut fs = 96.0;
+        while fs > 40.0 && g.fonts.width(F::Med, fs, &big) > dw {
+            fs -= 4.0;
         }
-        let shown = g.fit(F::Med, size, &big, dw);
+        let shown = g.fit(F::Med, fs, &big, dw);
         if c.result.is_some() {
-            let e = g.fit(F::Med, 30.0, &format!("{} =", c.expr), dw);
-            g.text(F::Med, 30.0, &e, dx1, 196.0, GREY_TXT, Align::Right);
+            let e = g.fit(F::Med, saranpod_ui::design::size::BODY, &format!("{} =", c.expr), dw);
+            g.text(F::Med, saranpod_ui::design::size::BODY, &e, ix1, py + 56.0, GREY_TXT, Align::Right);
         }
-        g.text(F::Med, size, &shown, dx1, 300.0, color::WHITE, Align::Right);
-        if !c.hist.is_empty() {
-            g.text(F::Semi, 16.0, "HISTORY", 48.0, 382.0, GREY_TXT, Align::Left);
-            g.rect(48.0, 394.0, dw, 1.0, HAIR);
-            for (i, (e, r)) in c.hist.iter().take(5).enumerate() {
-                let y = 432.0 + i as f32 * 56.0;
-                let ef = g.fit(F::Med, 20.0, e, dw * 0.55);
-                g.text(F::Med, 20.0, &ef, 48.0, y, GREY_TXT, Align::Left);
-                let rf = g.fit(F::Semi, 26.0, r, dw * 0.45);
-                g.text(F::Semi, 26.0, &rf, dx1, y, color::WHITE, Align::Right);
-            }
+        g.text(F::Med, fs, &shown, ix1, py + 160.0, color::WHITE, Align::Right);
+        let hy = py + 200.0;
+        g.rect(ix0, hy, dw, 1.0, HAIR);
+        g.text(F::Semi, saranpod_ui::design::size::CAPTION, "History", ix0, hy + 40.0, GREY_TXT, Align::Left);
+        if c.hist.is_empty() {
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, "No calculations yet", ix0 + dw / 2.0, hy + (py + ph - hy) / 2.0 + 20.0, color::TEXT3, Align::Center);
+        }
+        let row = 52.0;
+        let fit_rows = ((py + ph - 20.0 - (hy + 56.0)) / row).max(0.0) as usize;
+        for (i, (e, r)) in c.hist.iter().take(fit_rows).enumerate() {
+            let y = hy + 92.0 + i as f32 * row;
+            let ef = g.fit(F::Med, saranpod_ui::design::size::CAPTION, e, dw * 0.55);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &ef, ix0, y, GREY_TXT, Align::Left);
+            let rf = g.fit(F::Semi, saranpod_ui::design::size::BODY, r, dw * 0.42);
+            g.text(F::Semi, saranpod_ui::design::size::BODY, &rf, ix1, y, color::WHITE, Align::Right);
         }
     }
 
