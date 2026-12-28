@@ -132,6 +132,9 @@ fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
     let r = radius(w, h, r);
     g.focus(x, y, w, h, r);
+    // a crisp white rim just outside the edge: readable on any wallpaper (the glow alone
+    // was lost on busy photos)
+    g.outline(x - 2.5, y - 2.5, w + 5.0, h + 5.0, r + 2.5, 3.5, color::WHITE);
 }
 
 // ---------------------------------------------------------------- grid sizes
@@ -168,7 +171,7 @@ pub const TITLE: f32 = size::BODY;
 /// Inside padding of a widget or folder.
 pub const PAD: f32 = 28.0;
 /// How much a focused tile grows.
-pub const LIFT: f32 = 1.06;
+pub const LIFT: f32 = 1.01;
 /// How big an app's picture is on its tile.
 pub const ICON_ART: f32 = 0.69;
 
@@ -356,26 +359,19 @@ pub fn remove_mark(g: &mut Gfx, cx: f32, cy: f32) {
 
 /// The status icon (iPhone Duo style): the battery as a ring with its percentage inside,
 /// and Wi-Fi beside it (drawn to the left of `cx`; returns where it starts). The ring is
-/// a solid curve for the charge left, centred on the top, and a row of round dots for the
-/// rest, across the bottom; red at 20% or less, green while charging.
+/// Apple's capacity gauge: the fill runs clockwise from the top to the charge left over a
+/// faint track; red at 20% or less, green while charging.
 pub fn status_orb(g: &mut Gfx, cx: f32, cy: f32, wifi: bool, pct: u32, charging: bool, ink: u32) -> f32 {
-    use std::f32::consts::{FRAC_PI_2, PI};
+    use std::f32::consts::FRAC_PI_2;
     let r = 19.0;
     let stroke = 2.4;
     let p = (pct.min(100) as f32 / 100.0).max(0.03);
     let ring = if charging { color::GREEN } else if pct <= 20 { color::RED } else { ink };
-    // the solid part grows from the top both ways (top = -π/2); the gap is at the bottom
-    let half = PI * p;
-    g.arc(cx, cy, r, -FRAC_PI_2 - half, -FRAC_PI_2 + half, stroke, ring);
-    // the empty part: round dots as thick as the ring, close together
-    let gap = 2.0 * PI - 2.0 * half;
-    let step = 8.5 / r; // wide apart, as in the concept
-    let n = ((gap / step).round() as i32).max(1);
-    let from = -FRAC_PI_2 + half;
-    for k in 0..n {
-        let a = from + gap * (k as f32 + 0.5) / n as f32;
-        g.circle(cx + r * a.cos(), cy + r * a.sin(), stroke * 0.85, ink);
-    }
+    // Apple's capacity gauge: a faint full-circle track, and the fill from the top,
+    // clockwise, stopping at the value. (The iPhone Duo's bottom dots are cellular
+    // signal; the Brick has no cellular, so no dots.)
+    g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, stroke, fade(ink, 0.25));
+    g.arc(cx, cy, r, -FRAC_PI_2, -FRAC_PI_2 + std::f32::consts::TAU * p, stroke, ring);
     // the percentage inside the ring, in its colour; Wi-Fi sits beside it (dim when off)
     let t = format!("{}", pct.min(100));
     g.text(F::Bold, size::BADGE, &t, cx, cy + 7.0, ring, Align::Center);

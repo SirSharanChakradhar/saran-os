@@ -1187,12 +1187,22 @@ impl Gfx {
         self.layered(3, x, y, w, h, r, 22.0, Self::focus_raw);
     }
 
+    /// A rounded rectangle's outline, `width` thick, centred on its edge.
+    pub fn outline(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: u32) {
+        if let Some(p) = rrect(x, y, w, h, r) {
+            let st = Stroke { width, ..Default::default() };
+            let mut pt = paint(c);
+            pt.anti_alias = true;
+            self.px.stroke_path(&p, &pt, &st, Transform::identity(), None);
+        }
+    }
+
     fn focus_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let n = 16;
         for i in 0..n {
             let k = 1.0 + i as f32 * 1.1; // distance out from the edge
             let t = 1.0 - i as f32 / n as f32;
-            let a = (0x46 as f32 * t * t) as u32;
+            let a = (0x70 as f32 * t * t) as u32;
             if a == 0 {
                 continue;
             }

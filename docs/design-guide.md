@@ -72,7 +72,7 @@ animation are the primary ways." Every focusable thing has five states:
 | State | Look |
 |---|---|
 | Unfocused | flat, no rim, label at 85 % |
-| Focused | grows 1.06–1.10×, brighter rim, soft shadow, slight shine on the top edge |
+| Focused | grows only 1.01× (user: no visible growing), a crisp white rim, soft shadow, slight shine on the top edge |
 | Pressed (A down) | back to 1.0× for ~60 ms, then settles |
 | Selected / on | filled glyph (heart, toggle fill) at normal size |
 | Unavailable | flat, 35 % label, focus skips it |
