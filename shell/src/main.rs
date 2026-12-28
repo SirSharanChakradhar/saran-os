@@ -3484,6 +3484,8 @@ fn main() {
             Some(("zone", "dock")) if !app.cfg.dock_list().is_empty() => app.zone = Zone::Dock,
             Some(("menu", v)) => app.menu_sel = v.parse().unwrap_or(0).min(if app.cfg.tiles { MENU.len() - 1 } else { 3 }),
             Some(("dock", v)) => app.dock_sel = v.parse().unwrap_or(0).min(app.cfg.dock_list().len().saturating_sub(1)),
+            Some(("grid", v)) => app.grid_sel = v.parse::<usize>().unwrap_or(0).min(alive::apps(&app.cfg).len().max(app.cfg.pins.len()).saturating_sub(1)),
+            Some(("pin", v)) => app.pin_sel = v.parse().unwrap_or(0),
             Some(("page", "widgets")) => app.widgets = Some(wslots(app.cfg.clocks)[0].0),
             Some(("wsel", v)) => app.widgets = v.parse().ok(),
             Some(("cc", "1")) => app.cc = Some(0),
@@ -3989,7 +3991,7 @@ fn main() {
                                         }
                                     }
                                     Zone::Dock => app.activate_dock(),
-                                    Zone::Grid => {
+                                    Zone::Grid if app.cfg.layout != 1 => {
                                         if let Some(launch) = app.cfg.pins.get(app.grid_sel).cloned() {
                                             match launch.strip_prefix("app:") {
                                                 Some(k) => app.apps.open(k),
@@ -3998,7 +4000,7 @@ fn main() {
                                         }
                                     }
                                     Zone::Pin if app.cfg.layout == 1 => app.apps.open(if app.pin_sel == 1 { "calapp" } else { "panchang" }),
-                                    Zone::Grid if app.cfg.layout == 1 => {
+                                    Zone::Grid => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
                                         match launch.strip_prefix("app:") {
                                             Some("settings") => app.set = Some(settings::SetUi::default()),
@@ -4606,7 +4608,8 @@ fn main() {
         },
         None => String::new(),
     };
-    let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nmenu={}\ndock={}\n{lib}", app.menu_sel, app.dock_sel));
+    // where you were, so coming back from an app puts the highlight on it again
+    let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
     app.sys.backlight(true);
     saranpod_ui::sys::boost_end();
     log("SaranPod theme exit");
