@@ -72,7 +72,8 @@ struct Cfg {
     datefmt: usize,     // which of DATE_FORMATS Home shows
     pins: Vec<String>,  // apps pinned to the dock (their launch.sh), at most MAX_PINS
     home_apps: Vec<String>, // Album Alive's apps in order, once edited (else pins and defaults)
-    home_widgets: [String; 2], // Album Alive's 2nd and 3rd widgets (edit mode: A changes them)
+    home_widgets: [String; 2], // the row's widgets other than Music, in order (from home_row)
+    home_row: Vec<(String, bool)>, // Home's widget row, in order: "music" or a widget, and big (2 cells)
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
@@ -116,7 +117,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), home_widgets: { let v: Vec<String> = raw("home_widgets").unwrap_or_default().split(',').filter(|k| alive::WIDGET_CHOICES.contains(k)).map(String::from).collect(); [v.first().cloned().unwrap_or_else(|| "panchang".into()), v.get(1).cloned().unwrap_or_else(|| "calendar".into())] }, recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), home_widgets: { let v: Vec<String> = raw("home_widgets").unwrap_or_default().split(',').filter(|k| alive::WIDGET_CHOICES.contains(k)).map(String::from).collect(); [v.first().cloned().unwrap_or_else(|| "panchang".into()), v.get(1).cloned().unwrap_or_else(|| "calendar".into())] }, home_row: raw("home_row").map(|v| v.split(',').filter_map(|t| { let (k, big) = t.strip_suffix(":big").map(|k| (k, true)).unwrap_or((t, false)); (k == "music" || alive::WIDGET_CHOICES.contains(&k)).then(|| (k.to_string(), big)) }).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
@@ -127,7 +128,7 @@ impl Cfg {
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(",")),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\nhome_row={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(","), self.home_row.iter().map(|(k, b)| if *b { format!("{k}:big") } else { k.clone() }).collect::<Vec<_>>().join(",")),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -189,10 +190,35 @@ const WLAYOUT: [(&str, usize); 21] = [
 const CLOCKS: [&str; 4] = ["clock", "world", "analog", "glass"];
 
 /// (widget index, row, column, span) of every widget shown on the Widgets page.
+/// The Widgets page's order and sizes: the person's (edited there with X and L1/R1), else
+/// WLAYOUT; widgets added to Saran later join at the end.
+fn wlayout() -> Vec<(String, usize)> {
+    let mut v: Vec<(String, usize)> = stock::app_cfg("wlayout")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|t| {
+            let (k, sp) = t.split_once(':')?;
+            WLAYOUT.iter().any(|w| w.0 == k).then(|| (k.to_string(), if sp == "2" { 2 } else { 1 }))
+        })
+        .collect();
+    for (k, sp) in WLAYOUT {
+        if !v.iter().any(|x| x.0 == k) {
+            v.push((k.to_string(), sp));
+        }
+    }
+    v
+}
+
+fn wlayout_save(v: &[(String, usize)]) {
+    let t: Vec<String> = v.iter().map(|(k, sp)| format!("{k}:{sp}")).collect();
+    settings::cfg_set(settings::APPS_CFG, "wlayout", &t.join(","));
+}
+
 fn wslots(clocks: bool) -> Vec<(usize, usize, usize, usize)> {
     // in list order, but a row with room left takes the next widget that fits it (a wide
     // one and a small one share a row): no holes in the three columns
-    let mut left: Vec<(&str, usize)> = WLAYOUT.iter().copied().filter(|(k, _)| clocks || !CLOCKS.contains(k)).collect();
+    let lay = wlayout();
+    let mut left: Vec<(&str, usize)> = lay.iter().map(|(k, sp)| (k.as_str(), *sp)).filter(|(k, _)| clocks || !CLOCKS.contains(k)).collect();
     let (mut out, mut row, mut col) = (Vec::new(), 0, 0);
     while !left.is_empty() {
         match left.iter().position(|(_, span)| col + span <= WCOLS) {
@@ -1039,6 +1065,7 @@ struct App {
     spot: Option<spotlight::Spot>, // Spotlight open (X on Home)
     home_edit: bool,          // Album Alive's edit mode (hold A): move, remove, add apps
     carry: Option<usize>,     // the app being moved (its place in alive::apps)
+    wcarry: bool,             // edit mode: the focused widget is being moved (← →)
     a_down: Option<Instant>,  // A held on Home: a long hold starts edit mode
     replay: Vec<Event>,       // a short A press, handed back to the loop on release
     cc_return: Option<(usize, &'static str)>, // a screen opened from Control Centre (tile, screen): B goes back
@@ -2948,7 +2975,8 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     }
     // the dock, like every screen: the green check shows what is on Home
     let on_home = WIDGETS.get(sel).map(|w| app.cfg.home.iter().any(|h| h == w.0)).unwrap_or(false);
-    wd::rail_hints_side(g, &[], &[("B", "Home"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
+    // no dock: what the buttons do here, along the bottom
+    wd::hints(g, &[], &[("X", "Small / Big"), ("L1R1", "Move"), ("A", if on_home { "Remove" } else { "Add to Home" })]);
 }
 
 // ---------------------------------------------------------------- Control Centre (iOS 27)
@@ -3289,6 +3317,7 @@ fn start_edit(app: &mut App) {
     }
     app.home_edit = true;
     app.carry = None;
+    app.wcarry = false;
 }
 
 /// A button in edit mode. Settings (the last app) stays where it is.
@@ -3297,7 +3326,9 @@ fn edit_button(app: &mut App, b: u8) {
     let movable = app.zone == Zone::Grid && app.grid_sel + 1 < n;
     match b {
         B_B | B_MENU => {
-            if app.carry.take().is_none() {
+            if app.wcarry {
+                app.wcarry = false;
+            } else if app.carry.take().is_none() {
                 app.home_edit = false;
             }
             app.cfg.save();
@@ -3308,18 +3339,34 @@ fn edit_button(app: &mut App, b: u8) {
         }
         B_A if movable => app.carry = Some(app.grid_sel),
         B_A if app.zone == Zone::Grid => app.toast("Settings stays at the end"),
-        B_A if app.zone == Zone::Pin => {
-            // the next widget for this box (never the one the other box shows)
-            let slot = app.pin_sel.min(1);
-            let other = app.cfg.home_widgets[1 - slot].clone();
+        // the widget row: A picks a widget up (← → move it, A or B puts it down), X small ↔ big,
+        // Y the next widget for this box (Music stays Music)
+        B_A if app.wcarry => app.wcarry = false,
+        B_A if matches!(app.zone, Zone::Pin | Zone::Music) => app.wcarry = true,
+        B_X if matches!(app.zone, Zone::Pin | Zone::Music) => {
+            let r = alive::focused_row(app);
+            let big = {
+                let row = alive::row(&mut app.cfg);
+                row[r].1 = !row[r].1;
+                row[r].1
+            };
+            alive::sync_row(&mut app.cfg);
+            app.cfg.save();
+            app.toast(if big { "Big" } else { "Small" });
+        }
+        B_Y if app.zone == Zone::Pin => {
+            let r = alive::focused_row(app);
+            let row = alive::row(&mut app.cfg).clone();
             let ch = alive::WIDGET_CHOICES;
-            let at = ch.iter().position(|k| *k == app.cfg.home_widgets[slot]).unwrap_or(0);
-            let next = (1..=ch.len()).map(|d| ch[(at + d) % ch.len()]).find(|k| *k != other).unwrap_or(ch[0]);
-            app.cfg.home_widgets[slot] = next.to_string();
+            let at = ch.iter().position(|k| *k == row[r].0).unwrap_or(0);
+            let next = (1..=ch.len()).map(|d| ch[(at + d) % ch.len()]).find(|k| !row.iter().any(|x| x.0 == *k)).unwrap_or(ch[0]);
+            alive::row(&mut app.cfg)[r].0 = next.to_string();
+            alive::sync_row(&mut app.cfg);
             app.cfg.save();
             app.toast(&alive::widget_name(next));
         }
-        B_A => app.toast("Music stays first"),
+        B_Y if app.zone == Zone::Music => app.toast("Music stays Music: move it or make it big"),
+        B_A => {}
         B_X if movable && app.carry.is_none() => {
             let gone = app.cfg.home_apps.remove(app.grid_sel);
             app.cfg.save();
@@ -3486,6 +3533,7 @@ fn main() {
         spot: None,
         home_edit: false,
         carry: None,
+        wcarry: false,
         a_down: None,
         replay: Vec::new(),
         cc_return: None,
@@ -3843,6 +3891,27 @@ fn main() {
                                 }
                                 app.cfg.save();
                             }
+                            // X: small ↔ big
+                            B_X if sel < NW => {
+                                let mut lay = wlayout();
+                                if let Some(e) = lay.iter_mut().find(|e| e.0 == WIDGETS[sel].0) {
+                                    e.1 = if e.1 == 2 { 1 } else { 2 };
+                                    let big = e.1 == 2;
+                                    wlayout_save(&lay);
+                                    app.toast(if big { "Big" } else { "Small" });
+                                }
+                            }
+                            // L1 / R1: earlier / later on the page
+                            B_L1 | B_R1 if sel < NW => {
+                                let mut lay = wlayout();
+                                if let Some(i) = lay.iter().position(|e| e.0 == WIDGETS[sel].0) {
+                                    let j = if button_idx == B_L1 { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < lay.len()) };
+                                    if let Some(j) = j {
+                                        lay.swap(i, j);
+                                        wlayout_save(&lay);
+                                    }
+                                }
+                            }
                             B_B | B_MENU => app.widgets = None,
                             B_SELECT => app.cc = Some(0),
                             B_START => {
@@ -4168,6 +4237,14 @@ fn main() {
                             }
                         }
                         continue;
+                    }
+                    if app.wcarry && app.home_edit && dx != 0 {
+                        alive::move_widget(&mut app, dx);
+                        app.cfg.save();
+                        continue;
+                    }
+                    if app.wcarry && dy != 0 {
+                        continue; // a carried widget only goes left or right
                     }
                     if app.stack.is_empty() {
                         // free movement across Home; off an edge goes to the next page

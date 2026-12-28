@@ -99,9 +99,80 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     v
 }
 
-/// Where everything sits, for moving focus: the music widget, the Panchang widget, the apps.
+// ---- the widget row: Music and two widgets, each small (1 cell) or big (2 cells), in the
+// person's order. Three cells across: a widget that no longer fits waits off the row until
+// another gets small again.
+
+/// The row as saved (made from the old two-widget setting the first time).
+pub fn row(cfg: &mut crate::Cfg) -> &mut Vec<(String, bool)> {
+    if cfg.home_row.len() != 3 {
+        cfg.home_row = vec![("music".into(), false), (cfg.home_widgets[0].clone(), false), (cfg.home_widgets[1].clone(), false)];
+    }
+    &mut cfg.home_row
+}
+
+fn row_of(cfg: &crate::Cfg) -> Vec<(String, bool)> {
+    if cfg.home_row.len() == 3 {
+        cfg.home_row.clone()
+    } else {
+        vec![("music".into(), false), (cfg.home_widgets[0].clone(), false), (cfg.home_widgets[1].clone(), false)]
+    }
+}
+
+/// home_widgets follows the row (the widgets other than Music, in order).
+pub fn sync_row(cfg: &mut crate::Cfg) {
+    let w: Vec<String> = row(cfg).iter().filter(|x| x.0 != "music").map(|x| x.0.clone()).collect();
+    if w.len() == 2 {
+        cfg.home_widgets = [w[0].clone(), w[1].clone()];
+    }
+}
+
+/// What the row shows: (place in the row, its zone, its zone index, x, width).
+pub fn row_layout(cfg: &crate::Cfg) -> Vec<(usize, Zone, usize, f32, f32)> {
+    let (mut col, mut pin, mut out) = (0usize, 0usize, vec![]);
+    for (i, (k, big)) in row_of(cfg).iter().enumerate() {
+        let (zone, zi) = if k == "music" { (Zone::Music, 0) } else { (Zone::Pin, pin) };
+        if k != "music" {
+            pin += 1;
+        }
+        let cells = if *big { 2 } else { 1 };
+        if col + cells <= 3 {
+            let w = WS * cells as f32 + design::WGAP * (cells as f32 - 1.0);
+            out.push((i, zone, zi, design::widget_x(col), w));
+            col += cells;
+        }
+    }
+    out
+}
+
+/// The focused widget's place in the row.
+pub fn focused_row(app: &App) -> usize {
+    let lay = row_layout(&app.cfg);
+    lay.iter().find(|p| p.1 == app.zone && (app.zone == Zone::Music || p.2 == app.pin_sel)).map(|p| p.0).unwrap_or(0)
+}
+
+/// Edit mode, a widget picked up: ← → swap it with its neighbour; focus stays on it.
+pub fn move_widget(app: &mut App, dx: i32) {
+    let r = focused_row(app);
+    let to = r as i32 + dx.signum();
+    if !(0..3).contains(&to) {
+        return;
+    }
+    row(&mut app.cfg).swap(r, to as usize);
+    sync_row(&mut app.cfg);
+    // focus follows the widget to its new place
+    let k = app.cfg.home_row[to as usize].0.clone();
+    if k == "music" {
+        app.zone = Zone::Music;
+    } else {
+        app.zone = Zone::Pin;
+        app.pin_sel = app.cfg.home_row.iter().filter(|x| x.0 != "music").position(|x| x.0 == k).unwrap_or(0);
+    }
+}
+
+/// Where everything sits, for moving focus: the widget row, then the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t = vec![(Zone::Music, 0, (M, WY, WS, WS)), (Zone::Pin, 0, (design::widget_x(1), WY, WS, WS)), (Zone::Pin, 1, (design::widget_x(2), WY, WS, WS))];
+    let mut t: Vec<(Zone, usize, Rect4)> = row_layout(&app.cfg).into_iter().map(|(_, z, i, x, w)| (z, i, (x, WY, w, WS))).collect();
     for k in 0..apps(&app.cfg).len() {
         let (x, y) = design::cell(k, IY);
         t.push((Zone::Grid, k, (x, y, IS, IS)));
@@ -318,7 +389,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &app.cfg.home_widgets.join(",");
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{:?}{}", app.cfg.home_row, app.wcarry);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
@@ -340,21 +411,42 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 
 fn foreground(g: &mut Gfx, app: &mut App) {
     home_dock(g, app);
-    music_widget(g, app);
-    for slot in 0..2 {
-        let key = app.cfg.home_widgets[slot].clone();
+    let row = row_of(&app.cfg);
+    for (i, zone, zi, x0, w0) in row_layout(&app.cfg) {
+        let (key, big) = row[i].clone();
+        let lk = (zkey(zone), zi);
         match key.as_str() {
-            "panchang" => panchang_widget(g, app, slot + 1),
-            "calendar" => calendar_widget(g, app, slot + 1),
+            "music" => music_widget(g, app, x0, w0, lift(lk)),
+            "panchang" if !big => panchang_widget(g, app, x0, lift(lk)),
+            "calendar" if !big => calendar_widget(g, app, x0, lift(lk)),
             k => {
-                // any other widget: the Widgets page's own drawing, in this box
-                let (x, y, w, h) = design::lifted(design::widget_x(slot + 1), WY, WS, WS, lift((1, slot)));
+                // any other widget, or a big one: the Widgets page's own drawing, in this box
+                let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift(lk));
                 crate::draw_widget(g, app, k, x, y, w, h);
-                if lift((1, slot)) > 0.5 {
+                if lift(lk) > 0.5 {
                     design::focus(g, x, y, w, h, 0.0);
                 }
             }
         }
+        // edit mode: the widget in your hand is marked, so you know ← → moves it
+        if app.home_edit && app.wcarry && focused(app, zone, zi) {
+            g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, 0xe60a84ff);
+            g.text(F::Semi, design::size::CAPTION, "← →", x0 + w0 / 2.0, WY + WS + 4.0, color::WHITE, Align::Center);
+        }
+    }
+    if app.home_edit {
+        // no dock: what the buttons do, along the bottom (over the page dots)
+        let on_widget = matches!(app.zone, Zone::Pin | Zone::Music);
+        let h: &[(&str, &str)] = if app.wcarry {
+            &[("←→", "Move"), ("A", "Put down")]
+        } else if on_widget {
+            &[("A", "Move"), ("X", "Small / Big"), ("Y", "Change"), ("B", "Done")]
+        } else if app.carry.is_some() {
+            &[("A", "Put down")]
+        } else {
+            &[("A", "Move"), ("X", "Remove"), ("Y", "Add app"), ("B", "Done")]
+        };
+        wd::hints(g, &[], h);
     }
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
@@ -378,12 +470,43 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn music_widget(g: &mut Gfx, app: &mut App) {
+fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
     let tint = (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000;
-    let (x, y, w, h) = design::tile(g, M, WY, WS, WS, tint, lift((0, 0)));
+    let (x, y, w, h) = design::tile(g, x0, WY, w0, WS, tint, lf);
+    if w0 > WS * 1.5 {
+        // big: the cover fills the height on the left, the song beside it
+        let k2 = h / WS;
+        let pad = 28.0 * k2;
+        let cs = h - 2.0 * pad;
+        match art.as_ref() {
+            Some(img) => {
+                g.shadow(x + pad, y + pad, cs, cs, 20.0 * k2, 0.6);
+                g.image(img, x + pad, y + pad, cs, cs, 20.0 * k2, 1.0);
+            }
+            None => {
+                g.pill(x + pad, y + pad, cs, cs, 20.0 * k2, color::FILL2);
+                g.note(x + pad + cs / 2.0, y + pad + cs / 2.0, 80.0 * k2, 0xccffffff);
+            }
+        }
+        let (title, artist) = match song.as_ref() {
+            Some(s) => (s.title.clone(), s.artist.clone()),
+            None => ("Not Playing".to_string(), "Press A for Music".to_string()),
+        };
+        let tx = x + pad + cs + 24.0 * k2;
+        let tw = x + w - pad - tx;
+        let lines = wd::wrap(g, F::Bold, TITLE * k2, &title, tw, 3);
+        let mut ty = y + h - pad - 40.0 * k2 - (lines.len() as f32 - 1.0) * 36.0 * k2;
+        for l in &lines {
+            g.text(F::Bold, TITLE * k2, l, tx, ty, color::WHITE, Align::Left);
+            ty += 36.0 * k2;
+        }
+        let artist = g.fit(F::Med, SUB * k2, &artist, tw);
+        g.text(F::Med, SUB * k2, &artist, tx, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
+        return;
+    }
     let k = w / BASE; // everything inside follows the widget's size
     let pad = 40.0 * k;
     let cs = 170.0 * k;
@@ -452,8 +575,8 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn panchang_widget(g: &mut Gfx, _app: &mut App, col: usize) {
-    let (x, y, w, h) = design::tile(g, design::widget_x(col), WY, WS, WS, 0xa60e1640, lift((1, col - 1)));
+fn panchang_widget(g: &mut Gfx, _app: &mut App, x0: f32, lf: f32) {
+    let (x, y, w, h) = design::tile(g, x0, WY, WS, WS, 0xa60e1640, lf);
     let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -515,8 +638,8 @@ fn tile_tint(app: &App) -> u32 {
     }
 }
 
-fn calendar_widget(g: &mut Gfx, _app: &mut App, col: usize) {
-    let (x, y, w, h) = design::tile(g, design::widget_x(col), WY, WS, WS, 0x40000000, lift((1, col - 1)));
+fn calendar_widget(g: &mut Gfx, _app: &mut App, x0: f32, lf: f32) {
+    let (x, y, w, h) = design::tile(g, x0, WY, WS, WS, 0x40000000, lf);
     let k2 = w / WS;
     let pad = design::PAD * k2;
     let (wd, d, mo) = saranpod_ui::date();
