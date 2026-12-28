@@ -1810,15 +1810,20 @@ impl NpUi {
             };
             rows.push((d.name.clone(), sub.into(), if d.airplay { "airplay" } else { "tv" }, np.st.route == d.name && np.st.route_air == d.airplay));
         }
-        let (w, row) = (540.0f32, 74.0f32);
-        let extra = if devs.as_ref().is_none_or(|v| v.is_empty()) { 74.0 } else { 0.0 };
+        // as wide as its longest line needs (within the screen), rows with room between lines
+        const SUB: &str = "AirScreen, smart TVs and speakers on your Wi-Fi";
+        const HELP: &str = "Open AirScreen or the TV's DLNA / casting app";
+        let longest = [SUB, HELP].iter().map(|t| g.fonts.width(F::Med, size::CAPTION, t)).fold(0.0f32, f32::max);
+        let w = (longest + 60.0).clamp(540.0, W as f32 - 96.0);
+        let row = 84.0f32;
+        let extra = if devs.as_ref().is_none_or(|v| v.is_empty()) { 84.0 } else { 0.0 };
         let h = 104.0 + row * rows.len() as f32 + extra + 18.0;
         let (x, y) = (W as f32 / 2.0 - w / 2.0, (H as f32 / 2.0 - h / 2.0).max(20.0));
         g.shadow(x, y, w, h, 36.0, 2.5);
         g.glass(x, y, w, h, 36.0);
         g.pill(x, y, w, h, 36.0, 0x40000000);
         g.text(F::Bold, size::BODY, "Play on", x + 30.0, y + 54.0, color::WHITE, Align::Left);
-        g.text(F::Med, size::CAPTION, "AirScreen, smart TVs and speakers on your Wi-Fi", x + 30.0, y + 84.0, color::TEXT2, Align::Left);
+        g.text(F::Med, size::CAPTION, SUB, x + 30.0, y + 86.0, color::TEXT2, Align::Left);
         for (k, (name, sub, gl, on)) in rows.iter().enumerate() {
             let ry = y + 104.0 + k as f32 * row;
             if k == self.osel {
@@ -1827,9 +1832,9 @@ impl NpUi {
             g.circle(x + 54.0, ry + row / 2.0 - 3.0, 24.0, if *on { np.accent | color::BLACK } else { color::FILL });
             g.glyph(gl, x + 54.0, ry + row / 2.0 - 3.0, 24.0, color::WHITE);
             let t = g.fit(F::Semi, size::CAPTION, name, w - 180.0);
-            g.text(F::Semi, size::CAPTION, &t, x + 92.0, ry + 32.0, color::WHITE, Align::Left);
+            g.text(F::Semi, size::CAPTION, &t, x + 96.0, ry + 36.0, color::WHITE, Align::Left);
             let s = g.fit(F::Med, size::CAPTION, sub, w - 180.0);
-            g.text(F::Med, size::CAPTION, &s, x + 92.0, ry + 56.0, color::TEXT2, Align::Left);
+            g.text(F::Med, size::CAPTION, &s, x + 96.0, ry + 66.0, color::TEXT2, Align::Left);
             if *on {
                 g.glyph("check", x + w - 44.0, ry + row / 2.0 - 3.0, 26.0, color::WHITE);
             }
@@ -1841,8 +1846,8 @@ impl NpUi {
                 g.text(F::Med, size::CAPTION, &format!("Looking for TVs and speakers{dots}"), x + 30.0, fy + 40.0, 0xb3ffffff, Align::Left);
             }
             Some(v) if v.is_empty() => {
-                g.text(F::Semi, size::CAPTION, "No TVs or speakers found", x + 30.0, fy + 32.0, 0xccffffff, Align::Left);
-                g.text(F::Med, size::CAPTION, "Open AirScreen or the TV's DLNA / casting app", x + 30.0, fy + 58.0, 0x8cffffff, Align::Left);
+                g.text(F::Semi, size::CAPTION, "No TVs or speakers found", x + 30.0, fy + 36.0, color::GLYPH_DIM, Align::Left);
+                g.text(F::Med, size::CAPTION, HELP, x + 30.0, fy + 68.0, color::TEXT2, Align::Left);
             }
             _ => {}
         }

@@ -104,6 +104,15 @@ pub fn status(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32) {
 
 /// The status bar; `time` false leaves the clock out (Home shows a big one instead).
 pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
+    status_bar_with(g, sys, x0, x1, time, true)
+}
+
+/// The status bar without the headphones pill in the middle (something else is there).
+pub fn status_side(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32) {
+    status_bar_with(g, sys, x0, x1, true, false)
+}
+
+fn status_bar_with(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool, pill: bool) {
     // iOS status bar: semibold time on the left; Wi-Fi + battery (with % inside) on the right
     // black over a bright background, white otherwise (each side looks at what is behind it)
     let left = g.ink_behind(x0, 26.0, 150.0, 36.0);
@@ -122,7 +131,7 @@ pub fn status_bar(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool) {
         right -= 34.0;
     }
     // the headphones in use: a pill in the middle with the icon and name
-    if kind == "headphones" || kind == "bluetooth" {
+    if pill && (kind == "headphones" || kind == "bluetooth") {
         let edge = (x0 + w + 16.0).max(W as f32 - right + 16.0); // clear of the time and the icons
         let max = (W as f32 - 2.0 * edge).max(120.0);
         let t = g.fit(F::Med, size::CAPTION, &name, max - 58.0);

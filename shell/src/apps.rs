@@ -23,7 +23,7 @@ fn green() -> u32 {
 
 
 /// Widget keys that open a pop-up app.
-pub const APPS: [&str; 19] = ["claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp", "fitapp", "notifs", "homeapp", "gallery"];
+pub const APPS: [&str; 20] = ["water", "claude", "speed", "lan", "memos", "tv", "clockapp", "calc", "weather", "notes", "panchang", "torch", "calapp", "batteryapp", "files", "storeapp", "fitapp", "notifs", "homeapp", "gallery"];
 
 pub fn is_app(key: &str) -> bool {
     APPS.contains(&key)
@@ -319,6 +319,12 @@ impl Apps {
             }
             return;
         }
+        if k == "water" {
+            if matches!(b, B_B | B_MENU) {
+                self.open = None;
+            }
+            return;
+        }
         if k == "tv" {
             // the Brick becomes the TV remote; MENU closes it
             match b {
@@ -375,6 +381,11 @@ impl Apps {
     pub fn hat(&mut self, dx: i32, dy: i32) {
         if let Some(k) = self.open.filter(|k| crate::stock::is_stock(k)) {
             self.stock.hat(k, dx, dy);
+            return;
+        }
+        if self.open == Some("water") {
+            let n = crate::water::rows().len();
+            self.sel = (self.sel as i32 + dy + dx * 5).clamp(0, n.saturating_sub(1) as i32) as usize;
             return;
         }
         if self.open == Some("tv") {
@@ -443,6 +454,10 @@ impl Apps {
         }
         if k == "claude" && !self.chat_usage {
             self.draw_chat(g, sys);
+            return;
+        }
+        if k == "water" {
+            crate::water::draw_page(g, self.sel);
             return;
         }
         g.frost_behind();
@@ -1045,13 +1060,12 @@ impl Apps {
             self.stock.tile(g, key, x, y, _w, h);
             return;
         }
-        let pad = 22.0;
+        let pad = saranpod_ui::design::WPAD;
         match key {
+            "water" => crate::water::draw(g, x, y, _w, h),
             "speed" => {
                 let s = &self.speed;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, green());
-                g.glyph("bolt", x + pad + 16.0, y + pad + 16.0, 17.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, "Speed", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
+                saranpod_ui::design::widget_head(g, x, y, _w, "bolt", "Speed", green());
                 let v = if s.running { Some(s.live) } else { s.down };
                 match v {
                     Some(n) => {
@@ -1074,9 +1088,7 @@ impl Apps {
             }
             "memos" => {
                 let m = &self.memos;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, color::ORANGE);
-                g.glyph("memo", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, "Memos", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
+                saranpod_ui::design::widget_head(g, x, y, _w, "memo", "Memos", color::ORANGE);
                 match m.list.first() {
                     Some(memo) => {
                         g.text(F::Semi, size::CAPTION, &rel_time(unix_now() - memo.created), x + _w - pad, y + pad + 22.0, color::TEXT2, Align::Right);
@@ -1094,9 +1106,7 @@ impl Apps {
             }
             "claude" => {
                 let c = &self.claude();
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, 0xffd97757);
-                g.glyph("sparkle", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, "Claude", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
+                saranpod_ui::design::widget_head(g, x, y, _w, "sparkle", "Claude", 0xffd97757);
                 if !c.pending.is_empty() {
                     let t = format!("{} waiting", c.pending.len());
                     let tw = g.fonts.width(F::Bold, size::CAPTION, &t) + 22.0;
@@ -1120,9 +1130,7 @@ impl Apps {
             }
             "tv" => {
                 let t = &self.tv;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, if t.connected { green() } else { 0xff5e5ce6 });
-                g.glyph("remote", x + pad + 16.0, y + pad + 16.0, 18.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, "TV Remote", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
+                saranpod_ui::design::widget_head(g, x, y, _w, "remote", "TV Remote", if t.connected { green() } else { 0xff5e5ce6 });
                 let name = if t.name.is_empty() { self.cfg.get("tv").map(|_| "Android TV".to_string()).unwrap_or("Not set up".into()) } else { t.name.clone() };
                 // wide: the little d-pad on the right, the name beside it; narrow (a tall
                 // half-width widget): the name across the top, the d-pad centred under it
@@ -1156,9 +1164,7 @@ impl Apps {
             }
             "lan" => {
                 let l = &self.lan;
-                g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, color::BLUE);
-                g.glyph("wifi", x + pad + 16.0, y + pad + 16.0, 16.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, "Network", x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
+                saranpod_ui::design::widget_head(g, x, y, _w, "wifi", "Network", color::BLUE);
                 if l.devices.is_empty() {
                     g.text(F::Semi, size::CAPTION, "See who's", x + pad, y + h * 0.58, 0xccffffff, Align::Left);
                     g.text(F::Semi, size::CAPTION, "on your Wi-Fi", x + pad, y + h * 0.58 + 28.0, 0xccffffff, Align::Left);

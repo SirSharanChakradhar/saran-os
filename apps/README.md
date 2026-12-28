@@ -1,5 +1,8 @@
 # Making a Saran app
 
+The full guide, with the API reference and rules for AI assistants, is the
+[Saran SDK](../docs/sdk.md).
+
 Saran apps are small Rust programs that share Saran's look: glass cards, the status bar,
 button hints and the same buttons everywhere. You write what is new; the kit draws the rest.
 An app goes from idea to the Store in four steps.

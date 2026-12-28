@@ -1,0 +1,12 @@
+[package]
+name = "saran-sandbox"
+version = "0.1.0"
+edition = "2021"
+description = "Runs a Store app in its own jail: its own user, its own data, nothing else of yours"
+
+[[bin]]
+name = "saran-sandbox"
+path = "src/main.rs"
+
+[dependencies]
+libc = { workspace = true }

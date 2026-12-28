@@ -4,6 +4,8 @@
 mod api;
 pub use saranpod_ui::cast;
 mod flow;
+mod look;
+use look::View;
 mod player;
 mod service;
 
@@ -38,6 +40,33 @@ const B_LED2: u8 = 10;
 /// Both light buttons within this long count as pressed together (as on Home).
 const LED_CHORD_MS: u64 = 400;
 
+/// The person's Music choices (Music Settings), kept on the Brick.
+const PREFS: &str = "music-prefs";
+pub const ART_NAMES: [&str; 3] = ["Album wall: Off", "Album wall: Moving across", "Album wall: Moving up and down"];
+pub const START_NAMES: [&str; 4] = ["Opens on: Listen Now", "Opens on: Albums", "Opens on: Artists", "Opens on: Playlists"];
+#[derive(Clone, Copy, Default)]
+pub struct Prefs {
+    pub art: u8,       // album wall behind the pages: 0 off, 1 across, 2 up and down
+    pub start: usize,  // the tab Music opens on
+}
+fn prefs() -> Prefs {
+    let t = std::fs::read_to_string(saranpod_ui::conf::cache(PREFS)).unwrap_or_default();
+    let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<usize>().ok());
+    Prefs { art: get("art=").unwrap_or(1).min(2) as u8, start: get("start=").unwrap_or(0).min(3) }
+}
+fn save_prefs(p: Prefs) {
+    let _ = std::fs::write(saranpod_ui::conf::cache(PREFS), format!("art={}\nstart={}\n", p.art, p.start));
+}
+
+/// Seconds the album wall keeps moving after the last press (then it rests: no idle work).
+const WALL_IDLE: u64 = 60;
+
+/// The Songs page's order (api::SORT_*), kept on the Brick.
+const SONG_ORDER: &str = "music-song-order";
+fn song_order() -> u8 {
+    std::fs::read_to_string(saranpod_ui::conf::cache(SONG_ORDER)).ok().and_then(|t| t.trim().parse().ok()).filter(|&o: &u8| (o as usize) < api::SORT_NAMES.len()).unwrap_or(api::SORT_NEWEST)
+}
+
 #[derive(Clone)]
 enum Row {
     Menu(&'static str, &'static str, &'static str), // title, action, glyph
@@ -71,6 +100,12 @@ struct Page {
     /// Album Flow: covers in 3D, and where the glide is now (follows st.sel)
     flow: bool,
     pos: f32,
+    /// how it is drawn: a list, a cover grid, or Listen Now's shelf
+    view: View,
+    /// Listen Now: the album to go back to
+    hero: Option<Entry>,
+    /// albums and artists: names cleaned and sorted letters first when they arrive
+    tidy: bool,
 }
 
 impl Page {
@@ -83,6 +118,10 @@ enum Msg {
     Loaded(u64, Result<Vec<Entry>, String>),
     Cover(String, Option<Pixmap>),
     PlayNow(Result<Vec<Entry>, String>),
+    /// Listen Now's hero album (serial of its page)
+    Hero(u64, Option<Entry>),
+    /// an album's songs to play (true: shuffled)
+    PlayAlbum(Result<Vec<Entry>, String>, bool),
     /// a download's progress for the toast; true when it is all done
     Dl(String, bool),
 }
@@ -101,6 +140,10 @@ struct App {
     art_key: String,
     backdrop: Option<Pixmap>,
     wall: Option<Pixmap>, // the person's wallpaper, behind the lists
+    prefs: Prefs,
+    art_ids: Vec<String>, // the newest albums' covers, for the album wall
+    art_t: Instant,       // when the album wall started moving
+    last_input: Instant,  // the album wall rests a minute after the last press
     serial: u64,
     toast: Option<(String, Instant)>,
     state: State,
@@ -115,6 +158,15 @@ struct App {
     y_down: Option<Instant>,    // Y held: a tap loves, a hold downloads
     dl_busy: bool,
     dl_stop: std::sync::Arc<std::sync::atomic::AtomicBool>, // B sets it: the download stops
+    tab: usize, // the library's tab (look::TABS), L1/R1 at the top level
+}
+
+/// A page of ready rows (no loading).
+fn page(title: String, rows: Vec<Row>) -> Page {
+    let mut p = music_home();
+    p.title = title;
+    p.rows = rows;
+    p
 }
 
 fn music_home() -> Page {
@@ -140,6 +192,9 @@ fn music_home() -> Page {
         serial: 0,
         flow: false,
         pos: 0.0,
+        view: View::List,
+        hero: None,
+        tidy: false,
     }
 }
 
@@ -147,14 +202,19 @@ impl App {
     fn open(&mut self, title: String, cover: String, what: Load, collection: bool) {
         self.serial += 1;
         let serial = self.serial;
-        self.stack.push(Page { title, cover, rows: vec![], st: ListState::new(), loading: true, error: None, collection, serial, flow: false, pos: 0.0 });
+        let (view, tidy) = match what {
+            Load::Albums | Load::Artist(_) => (View::Grid, true),
+            Load::Artists => (View::List, true),
+            _ => (View::List, false),
+        };
+        self.stack.push(Page { title, cover, rows: vec![], st: ListState::new(), loading: true, error: None, collection, serial, flow: false, pos: 0.0, view, hero: None, tidy });
         let (srv, tx) = (self.srv.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let r = match what {
                 Load::Playlists => srv.playlists(),
                 Load::Artists => srv.artists(),
                 Load::Albums => srv.album_list("alphabeticalByName", 500),
-                Load::Songs => srv.all_songs(),
+                Load::Songs => srv.all_songs_by(song_order()),
                 Load::Recent => srv.album_list("newest", 100),
                 Load::Starred => srv.starred(),
                 Load::Downloaded => Ok(api::local::songs()),
@@ -187,7 +247,72 @@ impl App {
         self.now = true;
     }
 
+    /// The library's top level: one of look::TABS, replacing whatever was open.
+    fn open_tab(&mut self, t: usize) {
+        self.tab = t;
+        self.stack.clear();
+        match t {
+            0 => {
+                self.open("Listen Now".into(), String::new(), Load::Recent, false);
+                let p = self.stack.last_mut().unwrap();
+                p.view = View::Shelf;
+                let serial = p.serial;
+                let (srv, tx) = (self.srv.clone(), self.tx.clone());
+                std::thread::spawn(move || {
+                    // the album played last, else the newest
+                    let h = srv.album_list("recent", 1).ok().and_then(|v| v.into_iter().next()).or_else(|| srv.album_list("newest", 1).ok().and_then(|v| v.into_iter().next()));
+                    let _ = tx.send(Msg::Hero(serial, h));
+                });
+            }
+            1 => self.open("Albums".into(), String::new(), Load::Albums, false),
+            2 => self.open("Artists".into(), String::new(), Load::Artists, false),
+            _ => {
+                self.open("Playlists".into(), String::new(), Load::Playlists, false);
+                let m = |t, a, g| Row::Menu(t, a, g);
+                self.stack.last_mut().unwrap().rows = vec![
+                    m("Favourites", "starred", "heart"),
+                    m("Downloaded", "downloaded", "down"),
+                    m("Songs", "songs", "note"),
+                    m("Album Flow", "flow", "album"),
+                    m("Shuffle All", "shuffle", "shuffle"),
+                    m("Music Settings", "settings", "gear"),
+                ];
+            }
+        }
+    }
+
+    /// Music Settings: each row shows its choice; A steps to the next one.
+    fn open_settings(&mut self, sel: usize) {
+        let mut p = page("Music Settings".into(), vec![
+            Row::Menu(ART_NAMES[self.prefs.art as usize], "set_art", "album"),
+            Row::Menu(START_NAMES[self.prefs.start], "set_start", "playlist"),
+            Row::Menu(api::SORT_NAMES[song_order() as usize], "set_sort", "note"),
+        ]);
+        p.st.sel = sel;
+        self.stack.push(p);
+    }
+
     fn activate(&mut self) {
+        // Listen Now: Play / Shuffle the hero album, or open a shelf album
+        if let Some(p) = self.stack.last().filter(|p| p.view == View::Shelf) {
+            match p.st.sel {
+                0 | 1 => {
+                    if let Some(h) = p.hero.clone() {
+                        let shuffle = p.st.sel == 1;
+                        let (srv, tx) = (self.srv.clone(), self.tx.clone());
+                        std::thread::spawn(move || {
+                            let _ = tx.send(Msg::PlayAlbum(srv.album(&h.id), shuffle));
+                        });
+                    }
+                }
+                i => {
+                    if let Some(Row::E(e)) = p.rows.get(i - 2).cloned() {
+                        self.open(e.title, e.cover, Load::Album(e.id), true);
+                    }
+                }
+            }
+            return;
+        }
         let Some(p) = self.stack.last() else { return };
         let Some(row) = p.rows.get(p.st.sel).cloned() else { return };
         match row {
@@ -202,6 +327,39 @@ impl App {
                     }
                 }
                 "songs" => self.open(t.into(), String::new(), Load::Songs, false),
+                "settings" => self.open_settings(0),
+                "set_art" | "set_start" | "set_sort" => {
+                    let sel = self.stack.last().map(|p| p.st.sel).unwrap_or(0);
+                    match a {
+                        "set_art" => self.prefs.art = (self.prefs.art + 1) % 3,
+                        "set_start" => self.prefs.start = (self.prefs.start + 1) % 4,
+                        _ => {
+                            let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
+                            let _ = std::fs::write(saranpod_ui::conf::cache(SONG_ORDER), o.to_string());
+                        }
+                    }
+                    save_prefs(self.prefs);
+                    self.art_t = Instant::now();
+                    self.stack.pop();
+                    self.open_settings(sel);
+                }
+                // A on "Sorted by …": the next order, remembered
+                "sort" => {
+                    let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
+                    let _ = std::fs::write(saranpod_ui::conf::cache(SONG_ORDER), o.to_string());
+                    self.stack.pop();
+                    self.open("Songs".into(), String::new(), Load::Songs, false);
+                    self.toast(api::SORT_NAMES[o as usize]);
+                }
+                // every song on the page, shuffled
+                "shuffle_recent" => {
+                    let mut songs = p.songs();
+                    saranpod_ui::shuffle(&mut songs);
+                    if !songs.is_empty() {
+                        self.toast(&format!("Shuffling all {} songs", songs.len()));
+                        self.play(songs, 0);
+                    }
+                }
                 "recent" => self.open(t.into(), String::new(), Load::Recent, false),
                 "starred" => self.open(t.into(), String::new(), Load::Starred, true),
                 "downloaded" => self.open(t.into(), String::new(), Load::Downloaded, true),
@@ -895,6 +1053,10 @@ fn main() {
         art_key: String::new(),
         backdrop: None,
         wall: saranpod_ui::widgets::app_wallpaper(),
+        prefs: prefs(),
+        art_ids: vec![],
+        art_t: Instant::now(),
+        last_input: Instant::now(),
         serial: 0,
         toast: None,
         state: State::default(),
@@ -909,7 +1071,9 @@ fn main() {
         y_down: None,
         dl_busy: false,
         dl_stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        tab: 0,
     };
+    app.open_tab(app.prefs.start);
     if let Some((id, album)) = goto_album.as_deref().and_then(|g| g.trim_end().split_once('\t')) {
         app.go_album(id, album);
     }
@@ -943,6 +1107,7 @@ fn main() {
         pass_start = std::time::Instant::now();
         for e in evs {
             dirty = true;
+            app.last_input = Instant::now();
             // a face button: the dock comes back
             if let Event::JoyButtonDown { .. } = e {
                 saranpod_ui::widgets::rail_show();
@@ -1038,6 +1203,12 @@ fn main() {
                             app.now = true;
                         }
                     }
+                    // the top level: L1/R1 change tab; deeper, they skip songs
+                    B_L1 | B_R1 if app.stack.len() == 1 && !app.now => {
+                        let n = look::TABS.len();
+                        let t = if button_idx == B_L1 { (app.tab + n - 1) % n } else { (app.tab + 1) % n };
+                        app.open_tab(t);
+                    }
                     B_L1 => {
                         ipc::send("prev");
                     }
@@ -1071,6 +1242,11 @@ fn main() {
                             let st = app.state.clone();
                             app.npui.hat(dx, dy, &app.sys, &st);
                         }
+                        held = None;
+                    } else if app.stack.last().is_some_and(|p| matches!(p.view, View::Grid | View::Shelf) && !p.flow) {
+                        let p = app.stack.last_mut().unwrap();
+                        let n = p.rows.len();
+                        p.st.sel = if p.view == View::Grid { look::grid_move(p.st.sel, n, dx, dy) } else { look::shelf_move(p.st.sel, n, dx, dy) };
                         held = None;
                     } else if app.stack.last().is_some_and(|p| p.flow) {
                         held = if dx != 0 { Some((dx, Instant::now(), Instant::now())) } else { None };
@@ -1125,9 +1301,26 @@ fn main() {
                         p.loading = false;
                         match r {
                             Ok(es) => {
+                                // Listen Now's albums give the album wall its covers
+                                if p.view == View::Shelf && app.art_ids.is_empty() {
+                                    {
+                                    // spread over the list, so one artist doesn't fill the wall
+                                    let covers: Vec<String> = es.iter().map(|e| e.cover.clone()).filter(|c| !c.is_empty()).collect();
+                                    let step = (covers.len() / 40).max(1);
+                                    app.art_ids = covers.into_iter().step_by(step).take(40).collect();
+                                }
+                                }
+                                if p.title == "Songs" {
+                                    p.rows.push(Row::Menu(api::SORT_NAMES[song_order() as usize], "sort", "recent"));
+                                    p.rows.push(Row::Menu("Shuffle all songs", "shuffle_recent", "shuffle"));
+                                }
                                 if p.collection && es.iter().any(|e| matches!(e.kind, Kind::Song(_))) {
                                     p.rows.push(Row::Play);
                                     p.rows.push(Row::Shuffle);
+                                }
+                                let mut es = es;
+                                if p.tidy {
+                                    look::tidy(&mut es);
                                 }
                                 p.rows.extend(es.into_iter().map(Row::E));
                             }
@@ -1153,6 +1346,23 @@ fn main() {
                         app.dl = api::local::downloaded();
                     }
                 }
+                Msg::Hero(serial, h) => {
+                    if let Some(p) = app.stack.iter_mut().find(|p| p.serial == serial) {
+                        p.hero = h;
+                    }
+                }
+                Msg::PlayAlbum(r, shuffle) => match r {
+                    Ok(es) => {
+                        let mut songs: Vec<Song> = es.into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
+                        if shuffle {
+                            saranpod_ui::shuffle(&mut songs);
+                        }
+                        if !songs.is_empty() {
+                            app.play(songs, 0);
+                        }
+                    }
+                    Err(e) => app.toast(&e),
+                },
                 Msg::PlayNow(r) => match r {
                     Ok(es) => {
                         let songs: Vec<Song> = es.into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect();
@@ -1217,7 +1427,7 @@ fn main() {
             dirty = true;
         }
         // a scrolling title: about 30 frames a second
-        let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
+        let marquee = (Gfx::marquee_live() || (look::wall_on(&app) && app.last_input.elapsed() < Duration::from_secs(WALL_IDLE))) && last_draw.elapsed() > Duration::from_millis(66);
         let full = dirty || animating || toast_live || marquee || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         fast = dirty || animating || toast_live || Gfx::marquee_live() || saranpod_ui::widgets::rail_busy() || saranpod_ui::motion::due();
         // a moving album cover, and nothing else to draw: only the cover changes
@@ -1249,7 +1459,12 @@ fn main() {
                 log(&format!("flow frame {:.1} ms", t.elapsed().as_secs_f32() * 1000.0));
             }
         } else {
-            draw_list(&mut g, &mut app);
+            match app.stack.last().map(|p| (p.view, p.collection)) {
+                Some((View::Shelf, _)) => look::draw_shelf(&mut g, &mut app),
+                Some((View::Grid, _)) => look::draw_grid(&mut g, &mut app),
+                Some((_, true)) => draw_list(&mut g, &mut app), // an album page
+                _ => look::draw_rows(&mut g, &mut app),
+            }
         }
         if let Some((s, _)) = app.toast.clone() {
             wd::toast(&mut g, &s);

@@ -17,6 +17,7 @@ mod alive;
 mod gallery;
 mod tasks;
 mod wallpick;
+mod water;
 
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
@@ -138,7 +139,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-pub const WIDGETS: [(&str, &str); 21] = [
+pub const WIDGETS: [(&str, &str); 22] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -160,11 +161,13 @@ pub const WIDGETS: [(&str, &str); 21] = [
     ("panchang", "Panchang"),
     ("notes", "Notes"),
     ("torch", "Flashlight"),
+    ("water", "Water"),
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 3; // the Widgets page: small widgets three across, as on Home
-const WLAYOUT: [(&str, usize); 21] = [
+const WLAYOUT: [(&str, usize); 22] = [
+    ("water", 2),
     ("weather", 2),
     ("panchang", 2),
     ("notes", 2),
@@ -198,7 +201,12 @@ fn wlayout() -> Vec<(String, usize)> {
         .split(',')
         .filter_map(|t| {
             let (k, sp) = t.split_once(':')?;
-            WLAYOUT.iter().any(|w| w.0 == k).then(|| (k.to_string(), if sp == "2" { 2 } else { 1 }))
+            let sp = match sp {
+                "2" => 2,
+                "0" if XS_OK.contains(&k) => 0,
+                _ => 1,
+            };
+            WLAYOUT.iter().any(|w| w.0 == k).then(|| (k.to_string(), sp))
         })
         .collect();
     for (k, sp) in WLAYOUT {
@@ -214,19 +222,40 @@ fn wlayout_save(v: &[(String, usize)]) {
     settings::cfg_set(settings::APPS_CFG, "wlayout", &t.join(","));
 }
 
-fn wslots(clocks: bool) -> Vec<(usize, usize, usize, usize)> {
+/// Widgets that also come extra small (half a small one's height; two share a cell).
+const XS_OK: [&str; 1] = ["torch"];
+
+/// Where each widget sits on the Widgets page: (widget, row, column, span, half), half 0 for
+/// a whole cell, 1 and 2 for an extra-small one's top and bottom.
+fn wslots(clocks: bool) -> Vec<(usize, usize, usize, usize, u8)> {
     // in list order, but a row with room left takes the next widget that fits it (a wide
     // one and a small one share a row): no holes in the three columns
     let lay = wlayout();
     let mut left: Vec<(&str, usize)> = lay.iter().map(|(k, sp)| (k.as_str(), *sp)).filter(|(k, _)| clocks || !CLOCKS.contains(k)).collect();
     let (mut out, mut row, mut col) = (Vec::new(), 0, 0);
+    let mut half_free: Option<(usize, usize)> = None; // an extra small's cell with its bottom empty
     while !left.is_empty() {
-        match left.iter().position(|(_, span)| col + span <= WCOLS) {
+        // two extra-small widgets in a row share one cell
+        if let (Some((hr, hc)), Some(&(key, 0))) = (half_free, left.first()) {
+            left.remove(0);
+            let idx = WIDGETS.iter().position(|w| w.0 == key).unwrap_or(0);
+            out.push((idx, hr, hc, 1, 2));
+            half_free = None;
+            continue;
+        }
+        half_free = None;
+        match left.iter().position(|(_, span)| col + span.max(&1) <= WCOLS) {
             Some(i) => {
                 let (key, span) = left.remove(i);
                 let idx = WIDGETS.iter().position(|w| w.0 == key).unwrap_or(0);
-                out.push((idx, row, col, span));
-                col += span;
+                if span == 0 {
+                    out.push((idx, row, col, 1, 1));
+                    half_free = Some((row, col));
+                    col += 1;
+                } else {
+                    out.push((idx, row, col, span, 0));
+                    col += span;
+                }
             }
             None => {
                 row += 1;
@@ -478,6 +507,17 @@ const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
 /// config.json (label, icontop, launch, description, and Saran's own "saran" section: id,
 /// version, category, developer, exec), launch.sh and icon.png. The stock menu lists them too.
 pub const STORE_APPS: &str = "/mnt/SDCARD/Apps";
+/// How long the Widgets page's button hints stay after the last press.
+const HINTS_SECS: u64 = 4;
+/// Runs a Store app in its own jail (sandbox/).
+const SANDBOX: &str = "/usr/saranpod/bin/saran-sandbox";
+
+/// The folder to jail a launch.sh in: Store apps (in Apps/) only, while the jail is
+/// installed.
+fn jail_for(launch_sh: &str) -> Option<String> {
+    let dir = launch_sh.strip_prefix(STORE_APPS)?.trim_start_matches('/').split('/').next()?.to_string();
+    (!dir.is_empty() && std::path::Path::new(SANDBOX).exists()).then(|| format!("{STORE_APPS}/{dir}"))
+}
 
 /// The firmware's own apps (built into the Brick): the ones worth having in the App Library,
 /// as (folder, shown name, Cuscon icon). Left out on purpose: the SD card formatter (one press
@@ -1162,6 +1202,11 @@ impl App {
         // Saran's own apps and the firmware's run as they are; .pak apps go through saranpod-paks
         let store_app = launch_sh.starts_with(STORE_APPS) || launch_sh.starts_with(FIRMWARE_APPS);
         let run = if std::path::Path::new(PAKS).exists() && !store_app { format!("{PAKS} run ") } else { String::new() };
+        // a Store app runs in its own jail: its own user and data, nothing else of yours
+        let run = match jail_for(launch_sh) {
+            Some(dir) => format!("{SANDBOX} '{}' sh ", dir.replace('\'', "'\\''")),
+            None => run,
+        };
         // a music or video app: first stop music apps left playing in the background
         // (other music apps), or two songs play at once
         let media = CATS[1].1.contains(&display_name_of(&pak_name(launch_sh)).as_str());
@@ -1810,7 +1855,8 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
 /// A widget's card: glass, or in Colour mode (Settings › Home Screen) its own colours, like iOS.
 fn widget_bg(g: &mut Gfx, app: &App, kind: &str, x: f32, y: f32, w: f32, h: f32, rr: f32) {
     if !app.cfg.widget_colour || gfx::noir() {
-        g.glass(x, y, w, h, rr);
+        let _ = rr;
+        saranpod_ui::design::widget_card(g, x, y, w, h);
         return;
     }
     let (top, bottom) = match kind {
@@ -2701,7 +2747,6 @@ fn month_grid(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
 
 /// One widget, drawn to fit the rect (used on Home and on the Widgets page).
 pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h: f32) {
-    let accent = app.theme.accent;
     let rr = wradius(w, h);
     let noir = gfx::noir();
     // Noir keeps colour only for warnings: everything else is white
@@ -2737,16 +2782,14 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
             g.text(F::Bold, size::TITLE3, &format!("{pct}%"), cx, bcy + 12.0, color::WHITE, Align::Center);
             g.text(F::Med, size::CAPTION, if chg { "Charging" } else { "Battery" }, cx, y + h - 18.0, color::TEXT2, Align::Center);
         }
-        "calendar" if h >= 200.0 && w >= 200.0 => {
-            if w > h * 1.6 {
+        "calendar" if w > h * 1.6 && !app.cfg.widget_colour => {
+            {
                 // medium: big date on the left, the month on the right
                 let (wd_, d, _) = saranpod_ui::date();
                 let lw = w * 0.38;
                 g.text(F::Bold, size::CAPTION, &DAYS[wd_ as usize % 7].to_uppercase(), x + 26.0, y + 44.0, c(0xffff3b30), Align::Left);
                 g.text(F::Bold, h * 0.42, &d.to_string(), x + 22.0, y + h * 0.62, color::WHITE, Align::Left);
                 month_grid(g, x + lw - 10.0, y, w - lw + 10.0, h);
-            } else {
-                month_grid(g, x, y, w, h);
             }
         }
         "glass" => {
@@ -2770,12 +2813,7 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
             g.text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, 0xff111111, Align::Center);
             g.text(F::Med, size::CAPTION, MONTHS[mo as usize % 12], cx, y + h - 18.0, color::GRAY, Align::Center);
         }
-        "calendar" => {
-            let (wd_, d, mo) = saranpod_ui::date();
-            g.text(F::Semi, size::CAPTION, &DAYS[wd_ as usize % 7].to_uppercase(), cx, y + 44.0, accent, Align::Center);
-            g.glass_text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.74, color::WHITE, Align::Center);
-            g.text(F::Med, size::CAPTION, MONTHS[mo as usize % 12], cx, y + h - 18.0, color::TEXT2, Align::Center);
-        }
+        "calendar" => alive::calendar_face(g, x, y, w, h),
         "clock" => {
             let t = saranpod_ui::clock();
             let ap = saranpod_ui::ampm();
@@ -2897,7 +2935,8 @@ fn draw_standby(g: &mut Gfx, app: &mut App) {
 }
 
 fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
-    g.glass(x, y, w, h, rr);
+    let _ = rr;
+    saranpod_ui::design::widget_card(g, x, y, w, h);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     // ticks on a rounded square (a superellipse), pointing at the centre
     let (a, b) = (w / 2.0 - 14.0, h / 2.0 - 14.0);
@@ -2927,7 +2966,12 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     let accent = app.theme.accent;
     let wp = wallpaper(app, None);
     wd::backdrop(g, wp.as_deref(), accent, 0x66000000);
-    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
+    // while the button hints show, they take the middle of the status bar
+    if app.last_input.elapsed() > Duration::from_secs(HINTS_SECS) {
+        wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
+    } else {
+        wd::status_side(g, &app.sys, 48.0, W as f32 - 48.0);
+    }
     page_dots(g, 0);
     // square cells, 4 a row, two rows on screen; the page scrolls a row at a time
     let slots = wslots(app.cfg.clocks);
@@ -2944,21 +2988,19 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     // the same widget size, gap and margin as Home (saranpod_ui::design)
     use saranpod_ui::design::{self, MARGIN as m, WGAP as gap, WIDGET as cell};
     let top = 84.0;
-    let mut glow: Option<(f32, f32, f32)> = None; // drawn last: see the App Library
-    for &(i, r, c, span) in &slots {
+    let mut glow: Option<(f32, f32, f32, f32)> = None;
+    for &(i, r, c, span, half) in &slots {
         if r < app.wscroll || r > app.wscroll + 1 {
             continue;
         }
         let key = WIDGETS[i].0;
         let x = m + c as f32 * (cell + gap);
-        let y = top + (r - app.wscroll) as f32 * (cell + gap);
+        let (hy, ch) = xs_part(cell, gap, half);
+        let y = top + (r - app.wscroll) as f32 * (cell + gap) + hy;
         let cw = cell * span as f32 + gap * (span as f32 - 1.0);
-        // the chosen one lifts, as on Home
-        let (x, y, cw, ch) = if sel == i { design::lifted(x, y, cw, cell, 1.0) } else { (x, y, cw, cell) };
-        let _ = ch;
-        draw_widget(g, app, key, x, y, cw, cell * if sel == i { design::LIFT } else { 1.0 });
+        draw_widget(g, app, key, x, y, cw, ch);
         if sel == i {
-            glow = Some((x, y, cw));
+            glow = Some((x, y, cw, ch));
         }
         if (app.cfg.layout == 1 && alive::on_home(&app.cfg, key)) || (app.cfg.layout != 1 && app.cfg.home.iter().any(|h| h == key)) {
             // small green check badge on the corner, like iOS selection
@@ -2968,8 +3010,8 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
             g.text(F::Bold, size::CAPTION, "✓", bx, by + 6.0, color::WHITE, Align::Center);
         }
     }
-    if let Some((x, y, cw)) = glow {
-        design::focus(g, x, y, cw, cell * design::LIFT, 0.0);
+    if let Some((x, y, cw, ch)) = glow {
+        design::focus(g, x, y, cw, ch, 0.0);
     }
     // scroll position: small dots on the right edge (only when there is more to see)
     if rows > 2 {
@@ -2983,6 +3025,10 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     // no dock: what the buttons do here, at the top between the time and the status icons
     let a = if app.cfg.layout == 1 { if on_home { "On Home" } else { "Add to Home" } } else if on_home { "Remove" } else { "Add to Home" };
     let opens = WIDGETS.get(sel).is_some_and(|w| apps::is_app(w.0));
+    // the hints show when you arrive or move, then step aside for the time and the widgets
+    if app.last_input.elapsed() > Duration::from_secs(HINTS_SECS) {
+        return;
+    }
     if app.cfg.layout == 1 && opens {
         wd::hints_center(g, 42.0, &[("A", "Open"), ("Y", a), ("X", "Size"), ("L1R1", "Move")]);
     } else {
@@ -3100,13 +3146,24 @@ fn home_targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
 
 /// Widgets page targets in page space (unscrolled): the widget tiles.
 fn widget_targets(clocks: bool) -> Vec<(usize, Rect4)> {
-    let slots = wslots(clocks);
-    let (m, gap) = (28.0f32, 22.0f32);
-    let cell = (W as f32 - 2.0 * m - 20.0 - gap * (WCOLS as f32 - 1.0)) / WCOLS as f32; // as draw_widgets_page: the whole width
-    slots
+    use saranpod_ui::design::{MARGIN as m, WGAP as gap, WIDGET as cell};
+    wslots(clocks)
         .iter()
-        .map(|&(i, r, c, span)| (i, (m + c as f32 * (cell + gap), r as f32 * (cell + gap), cell * span as f32 + gap * (span as f32 - 1.0), cell)))
+        .map(|&(i, r, c, span, half)| {
+            let (hy, ch) = xs_part(cell, gap, half);
+            (i, (m + c as f32 * (cell + gap), r as f32 * (cell + gap) + hy, cell * span as f32 + gap * (span as f32 - 1.0), ch))
+        })
         .collect()
+}
+
+/// An extra-small widget's part of its cell: (top offset, height); a whole cell for half 0.
+fn xs_part(cell: f32, gap: f32, half: u8) -> (f32, f32) {
+    let h = (cell - gap) / 2.0;
+    match half {
+        1 => (0.0, h),
+        2 => (h + gap, h),
+        _ => (0.0, cell),
+    }
 }
 
 fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
@@ -3650,6 +3707,9 @@ fn main() {
                 }
                 let sp = app.spot.as_mut().unwrap();
                 sp.set_query(&q.replace('_', " "));
+            } else if let Some(id) = k.strip_prefix("store:") {
+                // a Store app, started the way the App Library starts it (jailed)
+                app.launch_pak(&format!("{STORE_APPS}/{id}/launch.sh"));
             } else if k == "library" {
                 app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
             } else {
@@ -3916,10 +3976,15 @@ fn main() {
                             B_X if sel < NW => {
                                 let mut lay = wlayout();
                                 if let Some(e) = lay.iter_mut().find(|e| e.0 == WIDGETS[sel].0) {
-                                    e.1 = if e.1 == 2 { 1 } else { 2 };
-                                    let big = e.1 == 2;
+                                    // Small → Big → (Extra small, where it comes in one) → Small
+                                    e.1 = match e.1 {
+                                        1 => 2,
+                                        2 if XS_OK.contains(&e.0.as_str()) => 0,
+                                        _ => 1,
+                                    };
+                                    let t = ["Extra small", "Small", "Big"][e.1];
                                     wlayout_save(&lay);
-                                    app.toast(if big { "Big" } else { "Small" });
+                                    app.toast(t);
                                 }
                             }
                             // L1 / R1: earlier / later on the page

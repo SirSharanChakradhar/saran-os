@@ -413,12 +413,10 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     home_dock(g, app);
     let row = row_of(&app.cfg);
     for (i, zone, zi, x0, w0) in row_layout(&app.cfg) {
-        let (key, big) = row[i].clone();
+        let (key, _big) = row[i].clone();
         let lk = (zkey(zone), zi);
         match key.as_str() {
             "music" => music_widget(g, app, x0, w0, lift(lk)),
-            "panchang" if !big => panchang_widget(g, app, x0, lift(lk)),
-            "calendar" if !big => calendar_widget(g, app, x0, lift(lk)),
             k => {
                 // any other widget, or a big one: the Widgets page's own drawing, in this box
                 let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift(lk));
@@ -474,7 +472,8 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
-    let tint = (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000;
+    // the song's colour while one is loaded; otherwise the same card as every widget
+    let tint = if art.is_some() { (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000 } else { design::WIDGET_TINT };
     let (x, y, w, h) = design::tile(g, x0, WY, w0, WS, tint, lf);
     if w0 > WS * 1.5 {
         // big: the cover fills the height on the left, the song beside it
@@ -575,8 +574,8 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn panchang_widget(g: &mut Gfx, _app: &mut App, x0: f32, lf: f32) {
-    let (x, y, w, h) = design::tile(g, x0, WY, WS, WS, 0xa60e1640, lf);
+/// The small Panchang widget's face (its card is drawn first): the moon, the tithi, Rahu Kalam.
+pub fn panchang_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
     let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -600,7 +599,7 @@ fn panchang_widget(g: &mut Gfx, _app: &mut App, x0: f32, lf: f32) {
     // the fortnight as a small saffron word beside the moon (full and new moon need none)
     if tithi != "Purnima" && tithi != "Amavasya" {
         let k2 = w / WS;
-        g.text(F::Bold, 22.0 * k2, &pk.to_uppercase(), x + w - pad, y + pad + 22.0 * k2, color::SAFFRON, Align::Right);
+        g.text(F::Bold, design::size::CAPTION * k2, &pk.to_uppercase(), x + w - pad, y + pad + 22.0 * k2, color::SAFFRON, Align::Right);
     }
     let tw = w - 2.0 * pad;
     // a long name gets smaller before it is cut
@@ -638,8 +637,8 @@ fn tile_tint(app: &App) -> u32 {
     }
 }
 
-fn calendar_widget(g: &mut Gfx, _app: &mut App, x0: f32, lf: f32) {
-    let (x, y, w, h) = design::tile(g, x0, WY, WS, WS, 0x40000000, lf);
+/// The small Calendar widget's face: the weekday in red, the date big, the month.
+pub fn calendar_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
     let k2 = w / WS;
     let pad = design::PAD * k2;
     let (wd, d, mo) = saranpod_ui::date();
@@ -719,7 +718,7 @@ fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> Str
 
 /// Widgets Home's row can show: every widget on the Widgets page (Y on Home goes through them
 /// in this order; the Widgets page's A puts one in the row).
-pub const WIDGET_CHOICES: [&str; 21] = ["panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch"];
+pub const WIDGET_CHOICES: [&str; 22] = ["panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch", "water"];
 
 pub fn widget_name(k: &str) -> String {
     crate::WIDGETS.iter().find(|w| w.0 == k).map(|w| w.1.to_string()).unwrap_or_else(|| k.to_string())
@@ -738,6 +737,7 @@ pub fn widget_app(k: &str) -> Option<&'static str> {
         "claude" => "claude",
         "torch" => "torch",
         "tv" => "homeapp",
+        "water" => "water",
         _ => return None,
     })
 }

@@ -134,7 +134,7 @@ the catalog's SHA-256 and swapped in only once it is complete; X twice removes a
 The lists in these apps leave out anything with a word, phrase or web site you put in
 `Saran/Data/hidden.txt` on the SD card, one a line.
 
-**Make your own:** [apps/README.md](apps/README.md) shows how, with two templates to copy.
+**Make your own:** the [Saran SDK](docs/sdk.md) (for people and AI assistants) covers both kinds of app, the drawing kit, the design system, the rules and the Store. [apps/README.md](apps/README.md) is the short version.
 The Store's format is in [store/README.md](store/README.md).
 
 ## Build

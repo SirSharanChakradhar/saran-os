@@ -19,6 +19,8 @@ pub mod color {
     pub const TEXT3: u32 = 0x4dffffff;
     pub const TEXT4: u32 = 0x2effffff;
     pub const BLACK: u32 = 0xff000000;
+    /// The colour bits without alpha (a mask).
+    pub const RGB: u32 = 0x00ffffff;
     /// See-through white fills: a highlight (FILL) and a softer one (FILL2).
     pub const FILL: u32 = 0x33ffffff;
     pub const FILL2: u32 = 0x26ffffff;
@@ -47,6 +49,32 @@ pub mod color {
     pub const ON_ART2: u32 = 0xb3ffffff;
     /// A placeholder glyph (the note when nothing plays).
     pub const GLYPH_DIM: u32 = 0xccffffff;
+    /// Music's own colour (Apple Music pink).
+    pub const MUSIC: u32 = 0xffff6482;
+    /// The selected tab or pill: near-white, and the ink on it.
+    pub const SELECTED: u32 = 0xf0ffffff;
+    pub const ON_SELECTED: u32 = 0xff111114;
+    /// Text a step under white, a dim line, a faint row, behind-artwork dimming.
+    pub const TEXT_SOFT: u32 = 0xe6ffffff;
+    pub const TEXT_DIM: u32 = 0xa6ffffff;
+    pub const GLYPH_FAINT: u32 = 0x80ffffff;
+    pub const CHEVRON: u32 = 0x73ffffff;
+    pub const ROW_LINE: u32 = 0x1fffffff;
+    pub const DIM_ART: u32 = 0xc8000000;
+    /// Over the moving album wall: dark enough for text in front.
+    pub const WALL_DIM: u32 = 0xd0000000;
+    pub const NIGHT: u32 = 0xff0b0b0d;
+    /// Deep water blue, the top of the Water page.
+    pub const WATER: u32 = 0xff06223a;
+    /// A colour's soft background (20% of it), for status pills.
+    pub const fn soft(c: u32) -> u32 {
+        (c & RGB) | 0x33000000
+    }
+    /// A glass tint of a colour (40%), e.g. an album's colour on its card.
+    pub const fn tint(c: u32) -> u32 {
+        (c & RGB) | 0x66000000
+    }
+    pub const NO_ART: u32 = 0xff2a2440;
 }
 
 // ---------------------------------------------------------------- type
@@ -129,6 +157,29 @@ fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     g.pill(x, y, w, h, r, if tint == NONE { 0x1fffffff } else { tint });
     g.pill_gradient(x, y, w, h, r, color::FILL2, 0x26000000);
     g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
+}
+
+// ---------------------------------------------------------------- widgets
+
+/// Every widget's card, on Home and on the Widgets page: one dark glass with a thin rim
+/// (the design direction: black, dark cards, bright rims). Nothing else draws a widget card.
+pub const WIDGET_TINT: u32 = 0x8c000000;
+/// Inside a widget: the padding all round.
+pub const WPAD: f32 = 26.0;
+
+pub fn widget_card(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
+    glass(g, x, y, w, h, 0.0, WIDGET_TINT);
+}
+
+/// A widget's header: the app's round coloured badge and its name, top left. Returns the
+/// baseline under it where the content may start.
+pub fn widget_head(g: &mut Gfx, x: f32, y: f32, w: f32, glyph: &str, name: &str, c: u32) -> f32 {
+    let (cx, cy) = (x + WPAD + 18.0, y + WPAD + 18.0);
+    g.circle(cx, cy, 18.0, c);
+    g.glyph(glyph, cx, cy, 20.0, color::WHITE);
+    let t = g.fit(F::Semi, size::CAPTION, name, w - 2.0 * WPAD - 48.0);
+    g.text(F::Semi, size::CAPTION, &t, x + WPAD + 48.0, cy + 9.0, color::WHITE, Align::Left);
+    y + WPAD + 36.0
 }
 
 // ---------------------------------------------------------------- focus

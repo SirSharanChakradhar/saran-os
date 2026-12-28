@@ -2483,6 +2483,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "saran-sandbox"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "saran-video"
 version = "0.1.0"
 dependencies = [
@@ -2556,6 +2563,7 @@ version = "0.2.0"
 dependencies = [
  "libc",
  "md5",
+ "miniz_oxide 0.8.9",
  "rand 0.8.8",
  "rsa 0.9.10",
  "saranpod-hw",

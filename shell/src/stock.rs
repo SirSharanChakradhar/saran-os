@@ -2,7 +2,7 @@
 //! Weather. They open as pop-up sheets like the other small apps (apps.rs) and are listed
 //! in the App Library under "Saran". Weather asks Open-Meteo (free, no account) on a worker
 //! thread; nothing here blocks the screen.
-use saranpod_ui::design::color;
+use saranpod_ui::design::{color, size};
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
@@ -780,7 +780,7 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
     // Home mode works out Rahu Kalam for the same place
     if let Some((a, b)) = coords {
         let _ = std::fs::create_dir_all(saranpod_ui::conf::CACHE);
-        let _ = std::fs::write(saranpod_ui::conf::cache(saranpod_ui::conf::PLACE), format!("coords={a:.4},{b:.4}\n"));
+        let _ = std::fs::write(saranpod_ui::conf::cache(saranpod_ui::conf::PLACE), format!("coords={a:.4},{b:.4}\nname={}\n", place.replace('\n', " ")));
     }
     Ok(Weather { place, now, days, hours, day, sun, uv, coords, ..Default::default() })
 }
@@ -879,30 +879,47 @@ pub fn app_cfg(key: &str) -> Option<String> {
 impl Stock {
     /// The apps' widgets (Home and the Widgets page). A opens the app.
     pub fn tile(&self, g: &mut Gfx, key: &str, x: f32, y: f32, w: f32, h: f32) {
-        let pad = 22.0;
-        let head = |g: &mut Gfx, glyph: &str, name: &str, c: u32| {
-            g.circle(x + pad + 16.0, y + pad + 16.0, 16.0, c);
-            g.glyph(glyph, x + pad + 16.0, y + pad + 16.0, 17.0, color::WHITE);
-            g.text(F::Semi, 20.0, name, x + pad + 42.0, y + pad + 23.0, color::WHITE, Align::Left);
-        };
+        use saranpod_ui::design::{size::CAPTION, widget_head, WPAD as pad};
+        let wide = w > h * 1.5;
+        let xs = h < 200.0; // the extra-small capsule
         match key {
             "weather" => {
                 let wt = &self.weather;
                 match wt.now {
                     Some((t, _, code, _, _)) => {
-                        let place = g.fit(F::Semi, 20.0, &wt.place, w * 0.5);
-                        g.text(F::Semi, 20.0, &place, x + pad, y + pad + 20.0, color::WHITE, Align::Left);
-                        g.text(F::Bold, (h * 0.34).min(64.0), &format!("{}°", t.round() as i32), x + pad, y + h * 0.62, color::WHITE, Align::Left);
+                        // left: where, the temperature, today's high and low, and UV
+                        let lw = if wide { w * 0.5 } else { w };
+                        let s = (h * 0.34).min(lw * 0.36);
+                        weather_icon(g, code, x + lw - pad - s * 0.5, y + pad + s * 0.5, s);
+                        let place = g.fit(F::Semi, CAPTION, &wt.place, lw - 2.0 * pad - s);
+                        g.text(F::Semi, CAPTION, &place, x + pad, y + pad + 24.0, color::WHITE, Align::Left);
+                        g.text(F::Bold, (h * 0.3).min(88.0), &format!("{}°", t.round() as i32), x + pad - 4.0, y + h * 0.53, color::WHITE, Align::Left);
                         let today = wt.days.first().map(|d| format!("H {}°  L {}°", d.2.round() as i32, d.3.round() as i32)).unwrap_or_default();
-                        g.text(F::Med, 18.0, describe(code), x + pad, y + h - 44.0, 0xccffffff, Align::Left);
-                        g.text(F::Med, 18.0, &today, x + pad, y + h - 20.0, color::TEXT2, Align::Left);
-                        let s = (h * 0.5).min(w * 0.3);
-                        weather_icon(g, code, x + w - pad - s * 0.55, y + h * 0.42, s);
+                        g.text(F::Semi, CAPTION, &today, x + pad, y + h - pad - 42.0, color::GLYPH_DIM, Align::Left);
+                        // UV: the number, its word in its own colour
+                        let uv = format!("UV {:.0}", wt.uv);
+                        g.text(F::Semi, CAPTION, &uv, x + pad, y + h - pad, color::GLYPH_DIM, Align::Left);
+                        let ux = x + pad + g.fonts.width(F::Semi, CAPTION, &uv) + 10.0;
+                        let word = g.fit(F::Bold, CAPTION, uv_word(wt.uv), x + lw - pad - ux);
+                        g.text(F::Bold, CAPTION, &word, ux, y + h - pad, uv_colour(wt.uv), Align::Left);
+                        if wide {
+                            // right: the next hours, each its time, picture and temperature
+                            let rx = x + lw;
+                            g.rect(rx, y + pad, 1.0, h - 2.0 * pad, color::TEXT4);
+                            let n = wt.hours.len().min(4);
+                            let cw = (w - lw - pad) / 4.0;
+                            for (i, (when, c, tt, _)) in wt.hours.iter().take(n).enumerate() {
+                                let cx = rx + pad / 2.0 + cw * (i as f32 + 0.5);
+                                g.text(F::Semi, CAPTION, when, cx, y + pad + 24.0, color::TEXT2, Align::Center);
+                                weather_icon(g, *c, cx, y + h / 2.0, cw * 0.5);
+                                g.text(F::Bold, CAPTION, &format!("{}°", tt.round() as i32), cx, y + h - pad, color::WHITE, Align::Center);
+                            }
+                        }
                     }
                     None => {
-                        head(g, "sun", "Weather", color::BLUE);
+                        widget_head(g, x, y, w, "sun", "Weather", color::BLUE);
                         let msg = if wt.loading { "Updating…" } else if wt.error.is_some() { "No connection" } else { "Open to look" };
-                        g.text(F::Med, 19.0, msg, x + pad, y + h - 24.0, color::TEXT2, Align::Left);
+                        g.text(F::Semi, CAPTION, msg, x + pad, y + h - pad, color::TEXT2, Align::Left);
                     }
                 }
             }
@@ -920,25 +937,26 @@ impl Stock {
                 } else {
                     ("Timer", format!("{:02}:00", c.t_set / 60))
                 };
-                head(g, "recent", label, color::ORANGE);
-                g.text(F::Bold, (h * 0.26).min(w * 0.24), &value, x + w / 2.0, y + h * 0.68, color::WHITE, Align::Center);
-                let sub = if c.t_end.is_some() || c.sw_start.is_some() { "Running" } else { "Ready" };
-                g.text(F::Med, 18.0, sub, x + w / 2.0, y + h - 20.0, color::TEXT2, Align::Center);
+                widget_head(g, x, y, w, "recent", label, color::ORANGE);
+                g.text(F::Bold, (h * 0.28).min(w * 0.26), &value, x + w / 2.0, y + h * 0.66, color::WHITE, Align::Center);
+                let sub = if c.t_end.is_some() || c.sw_start.is_some() { "Running" } else { "A to start" };
+                g.text(F::Semi, CAPTION, sub, x + w / 2.0, y + h - pad, color::TEXT2, Align::Center);
             }
             "notes" => {
-                head(g, "memo", "Notes", 0xffffb300);
-                let rows = if h > 300.0 { 4 } else { 2 };
+                let top = widget_head(g, x, y, w, "memo", "Notes", color::YELLOW);
+                let rows = ((y + h - pad - top) / 72.0).max(1.0) as usize;
                 for (i, m) in self.notes.list.iter().take(rows).enumerate() {
                     let (t, _, _) = note_parts(&m.content);
-                    let ry = y + pad + 66.0 + i as f32 * 52.0;
-                    let tf = g.fit(F::Semi, 20.0, &t, w - 2.0 * pad);
-                    g.text(F::Semi, 20.0, &tf, x + pad, ry, color::WHITE, Align::Left);
-                    g.text(F::Med, 16.0, &note_date(m.created), x + pad, ry + 22.0, color::TEXT2, Align::Left);
+                    let ry = top + 42.0 + i as f32 * 72.0;
+                    let tf = g.fit(F::Semi, CAPTION, &t, w - 2.0 * pad);
+                    g.text(F::Semi, CAPTION, &tf, x + pad, ry, color::WHITE, Align::Left);
+                    g.text(F::Med, CAPTION, &note_date(m.created), x + pad, ry + 30.0, color::TEXT2, Align::Left);
                 }
                 if self.notes.list.is_empty() {
-                    g.text(F::Med, 18.0, "Open to read", x + pad, y + h - 24.0, color::TEXT2, Align::Left);
+                    g.text(F::Semi, CAPTION, "No notes yet", x + pad, y + h - pad, color::TEXT2, Align::Left);
                 }
             }
+            "panchang" if !wide => crate::alive::panchang_face(g, x, y, w, h),
             "panchang" => {
                 // tithi and nakshatra, and the next Rahu Kalam
                 let d = match &self.pan {
@@ -949,61 +967,71 @@ impl Stock {
                         crate::panchang::compute(now, off, self.weather.coords)
                     }
                 };
-                // the moon top right, sized to the widget; the words fit the room beside it
-                let s = (h * 0.32).min(w * 0.26).min(56.0);
+                let s = (h * 0.34).min(w * 0.26).min(64.0);
                 moon_phase(g, x + w - pad - s * 0.6, y + pad + s * 0.6, s * 0.5, d.lit, d.waxing ^ self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false));
                 let tw = w - 2.0 * pad - s * 1.2 - 8.0;
-                let pk = g.fit(F::Semi, 16.0, &d.paksha.to_uppercase(), tw);
-                g.text(F::Semi, 16.0, &pk, x + pad, y + pad + 16.0, 0xffffa53d, Align::Left);
-                let mut ts = 30.0;
-                while ts > 20.0 && g.fonts.width(F::Bold, ts, &d.tithi.0) > tw {
+                let pk = g.fit(F::Bold, CAPTION, &d.paksha.to_uppercase(), tw);
+                g.text(F::Bold, CAPTION, &pk, x + pad, y + pad + 22.0, color::SAFFRON, Align::Left);
+                let mut ts = 52.0;
+                while ts > 30.0 && g.fonts.width(F::Bold, ts, &d.tithi.0) > tw {
                     ts -= 2.0;
                 }
                 let tt = g.fit(F::Bold, ts, &d.tithi.0, tw);
-                g.text(F::Bold, ts, &tt, x + pad, y + pad + 54.0, color::WHITE, Align::Left);
-                let nw = if pad + 82.0 > pad + s * 1.15 { w - 2.0 * pad } else { tw };
-                let nf = g.fit(F::Med, 18.0, &format!("{} · {}", d.nakshatra.0, d.vara), nw);
-                g.text(F::Med, 18.0, &nf, x + pad, y + pad + 82.0, 0xccffffff, Align::Left);
+                g.text(F::Bold, ts, &tt, x + pad, y + pad + 22.0 + ts * 1.25, color::WHITE, Align::Left);
+                let nf = g.fit(F::Semi, CAPTION, &format!("{} · {}", d.nakshatra.0, d.vara), w - 2.0 * pad);
+                g.text(F::Semi, CAPTION, &nf, x + pad, y + h - pad - 40.0, color::GLYPH_DIM, Align::Left);
                 if let Some(k) = d.kalam.iter().find(|k| k.0 == "Rahu Kalam") {
-                    // the full line, or shorter when the widget is narrow
-                    let full = format!("Rahu Kalam {} – {}", at(k.1), at(k.2));
-                    let line = if g.fonts.width(F::Semi, 17.0, &full) <= w - 2.0 * pad { full } else {
-                        // "10:03–11:47 AM": the AM/PM once when both share it
-                        let (a, b) = (at(k.1), at(k.2));
-                        let a = match (a.rsplit_once(' '), b.rsplit_once(' ')) {
-                            (Some((t, sa)), Some((_, sb))) if sa == sb => t.to_string(),
-                            _ => a,
-                        };
-                        format!("Rahu {a}–{b}")
-                    };
-                    let line = g.fit(F::Semi, 17.0, &line, w - 2.0 * pad);
-                    g.text(F::Semi, 17.0, &line, x + pad, y + h - 22.0, 0xffff6961, Align::Left);
+                    let line = g.fit(F::Semi, CAPTION, &format!("Rahu Kalam {} – {}", at(k.1), at(k.2)), w - 2.0 * pad);
+                    g.text(F::Semi, CAPTION, &line, x + pad, y + h - pad, color::RED, Align::Left);
                 }
             }
+            "torch" if xs => {
+                // extra small: a round switch and the name, like a Control Centre button
+                let r = (h * 0.32).min(40.0);
+                let (cx, cy) = (x + pad + r, y + h / 2.0);
+                g.circle(cx, cy, r, color::FILL);
+                g.glyph("power", cx, cy, r * 0.9, color::WHITE);
+                let t = g.fit(F::Semi, CAPTION, "Flashlight", w - 3.0 * pad - 2.0 * r);
+                g.text(F::Semi, CAPTION, &t, cx + r + 18.0, cy + 9.0, color::WHITE, Align::Left);
+            }
             "torch" => {
-                head(g, "sun", "Flashlight", color::PRESSED);
-                g.circle(x + w / 2.0, y + h * 0.6, h * 0.18, color::FILL);
-                g.glyph("power", x + w / 2.0, y + h * 0.6, h * 0.16, color::WHITE);
+                widget_head(g, x, y, w, "sparkle", "Flashlight", color::PRESSED);
+                let r = (h * 0.2).min(w * 0.2);
+                g.circle(x + w / 2.0, y + h * 0.58, r, color::FILL);
+                g.glyph("power", x + w / 2.0, y + h * 0.58, r * 0.9, color::WHITE);
+                g.text(F::Semi, CAPTION, "A to light", x + w / 2.0, y + h - pad, color::TEXT2, Align::Center);
             }
             "calc" => {
-                head(g, "plus", "Calculator", color::GRAY);
+                widget_head(g, x, y, w, "plus", "Calculator", color::GRAY);
                 match &self.calc.last {
                     Some((e, r)) => {
-                        let ef = g.fit(F::Med, 18.0, &format!("{e} ="), w - 2.0 * pad);
-                        g.text(F::Med, 18.0, &ef, x + w - pad, y + h - 66.0, color::TEXT2, Align::Right);
-                        let mut size = (h * 0.24).min(48.0);
-                        while size > 20.0 && g.fonts.width(F::Bold, size, r) > w - 2.0 * pad {
+                        let ef = g.fit(F::Med, CAPTION, &format!("{e} ="), w - 2.0 * pad);
+                        g.text(F::Med, CAPTION, &ef, x + w - pad, y + h - pad - 64.0, color::TEXT2, Align::Right);
+                        let mut size = (h * 0.24).min(60.0);
+                        while size > 30.0 && g.fonts.width(F::Bold, size, r) > w - 2.0 * pad {
                             size -= 2.0;
                         }
-                        g.text(F::Bold, size, r, x + w - pad, y + h - 22.0, color::WHITE, Align::Right);
+                        let rf = g.fit(F::Bold, size, r, w - 2.0 * pad);
+                        g.text(F::Bold, size, &rf, x + w - pad, y + h - pad, color::WHITE, Align::Right);
                     }
                     None => {
-                        g.text(F::Bold, (h * 0.28).min(52.0), "0", x + w - pad, y + h - 22.0, 0x66ffffff, Align::Right);
+                        g.text(F::Bold, (h * 0.28).min(60.0), "0", x + w - pad, y + h - pad, color::TEXT3, Align::Right);
                     }
                 }
             }
             _ => {}
         }
+    }
+}
+
+/// A UV index's colour: green, yellow, orange, red, purple (WHO).
+fn uv_colour(uv: f32) -> u32 {
+    match uv.round() as i32 {
+        ..=2 => color::GREEN,
+        3..=5 => color::YELLOW,
+        6..=7 => color::ORANGE,
+        8..=10 => color::RED,
+        _ => color::PURPLE,
     }
 }
 
@@ -1086,7 +1114,7 @@ impl Stock {
             let cx = tx0 + tw * (i as f32 + 0.5);
             let col = if on { ORANGE } else { GREY_TXT };
             g.glyph(ICONS[i], cx, tb + 28.0, 28.0, col);
-            g.text(F::Semi, 16.0, TABS[i], cx, tb + 66.0, col, Align::Center);
+            g.text(F::Semi, size::CAPTION, TABS[i], cx, tb + 72.0, col, Align::Center);
         }
         if c.ringing.is_some() {
             let pulse = c.ringing.map(|t| (t.elapsed().as_secs_f32() * 3.0).sin() * 0.5 + 0.5).unwrap_or(1.0);
@@ -1094,7 +1122,7 @@ impl Stock {
             g.circle(w / 2.0, h * 0.4, 110.0, ORANGE);
             g.glyph("bolt", w / 2.0, h * 0.4, 90.0, color::WHITE);
             g.text(F::Bold, 54.0, "Timer", w / 2.0, h * 0.4 + 190.0, color::WHITE, Align::Center);
-            g.text(F::Med, 24.0, "Press A to stop", w / 2.0, h * 0.4 + 230.0, GREY_TXT, Align::Center);
+            g.text(F::Med, size::BODY, "Press A to stop", w / 2.0, h * 0.4 + 230.0, GREY_TXT, Align::Center);
             return;
         }
         if let Some(p) = c.picking {
@@ -1109,8 +1137,8 @@ impl Stock {
                 if k == p {
                     g.pill(cx - 8.0, cy, cw - 16.0, 48.0, 12.0, color::RAISED);
                 }
-                let l = g.fit(F::Med, 23.0, z.1, cw - 40.0);
-                g.text(F::Med, 23.0, &l, cx + 10.0, cy + 32.0, if k == p { ORANGE } else { color::WHITE }, Align::Left);
+                let l = g.fit(F::Med, size::CAPTION, z.1, cw - 40.0);
+                g.text(F::Med, size::CAPTION, &l, cx + 10.0, cy + 32.0, if k == p { ORANGE } else { color::WHITE }, Align::Left);
             }
             return;
         }
@@ -1145,7 +1173,7 @@ impl Stock {
                     };
                     let daytime = (6..18).contains(&hh);
                     mini_clock(g, 84.0, ry + rh / 2.0, 30.0, hh, mm, daytime);
-                    g.text(F::Med, 18.0, &sub, 134.0, ry + 40.0, GREY_TXT, Align::Left);
+                    g.text(F::Med, size::CAPTION, &sub, 134.0, ry + 38.0, GREY_TXT, Align::Left);
                     g.text(F::Semi, 32.0, &name, 134.0, ry + 76.0, color::WHITE, Align::Left);
                     let (t, ap) = hm(hh, mm);
                     let apw = if ap.is_empty() { 0.0 } else { g.fonts.width(F::Med, 26.0, ap) + 8.0 };
@@ -1164,9 +1192,9 @@ impl Stock {
                 let running = c.sw_start.is_some();
                 let by = 380.0;
                 let (ll, lf, li) = if running || t.is_zero() { ("Lap", 0xff333333, if t.is_zero() { color::GRAY } else { color::WHITE }) } else { ("Reset", 0xff333333, color::WHITE) };
-                round_button(g, 140.0, by, 52.0, lf, ll, li, 22.0, false);
+                round_button(g, 140.0, by, 56.0, lf, ll, li, size::CAPTION, false);
                 let (rl, rf, ri) = if running { ("Stop", 0xff3a0f0d, color::RED) } else { ("Start", 0xff0b2a12, color::GREEN) };
-                round_button(g, w - 140.0, by, 52.0, rf, rl, ri, 22.0, false);
+                round_button(g, w - 140.0, by, 56.0, rf, rl, ri, size::CAPTION, false);
                 // laps: each lap's own time; fastest green, slowest red (like iOS)
                 let mut splits: Vec<Duration> = vec![];
                 let mut prev = Duration::ZERO;
@@ -1187,8 +1215,8 @@ impl Stock {
                 for (i, (name, d, col)) in rows.iter().take(3).enumerate() {
                     let ly = 470.0 + i as f32 * 54.0;
                     g.rect(220.0, ly - 36.0, w - 440.0, 1.0, HAIR);
-                    g.text(F::Med, 24.0, name, 230.0, ly, *col, Align::Left);
-                    g.text(F::Med, 24.0, &stopwatch(*d), w - 230.0, ly, *col, Align::Right);
+                    g.text(F::Med, size::BODY, name, 230.0, ly, *col, Align::Left);
+                    g.text(F::Med, size::BODY, &stopwatch(*d), w - 230.0, ly, *col, Align::Right);
                 }
             }
             _ => {
@@ -1218,12 +1246,12 @@ impl Stock {
                     let here = crate::zone_offset(&crate::settings::zone_now()).unwrap_or(0);
                     let lt = (secs + here).rem_euclid(86400);
                     let (t, ap) = hm((lt / 3600) as i32, (lt / 60 % 60) as i32);
-                    g.text(F::Med, 24.0, &format!("Ends {t} {ap}").trim().to_string(), cx, cy + 80.0, GREY_TXT, Align::Center);
+                    g.text(F::Med, size::BODY, &format!("Ends {t} {ap}").trim().to_string(), cx, cy + 80.0, GREY_TXT, Align::Center);
                 }
                 let by = cy;
-                round_button(g, 120.0, by, 52.0, 0xff333333, "Cancel", if set { color::GRAY } else { color::WHITE }, 20.0, false);
+                round_button(g, 120.0, by, 56.0, 0xff333333, "Cancel", if set { color::GRAY } else { color::WHITE }, size::CAPTION, false);
                 let (rl, rf, ri) = if c.t_end.is_some() { ("Pause", 0xff3a2600, ORANGE) } else if c.t_left.is_some() { ("Resume", 0xff0b2a12, color::GREEN) } else { ("Start", 0xff0b2a12, color::GREEN) };
-                round_button(g, w - 120.0, by, 52.0, rf, rl, ri, 20.0, false);
+                round_button(g, w - 120.0, by, 56.0, rf, rl, ri, size::CAPTION, false);
             }
         }
     }
@@ -2019,7 +2047,7 @@ impl Stock {
         g.text(F::Bold, 44.0, &y.to_string(), 52.0 + mw, 130.0, RED, Align::Left);
         let (gx, gy, cw, ch) = (32.0, 186.0, 92.0, 78.0);
         for (i, dn) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
-            g.text(F::Semi, 17.0, dn, gx + cw * (i as f32 + 0.5), gy - 14.0, GREY_TXT, Align::Center);
+            g.text(F::Semi, size::CAPTION, dn, gx + cw * (i as f32 + 0.5), gy - 14.0, GREY_TXT, Align::Center);
         }
         g.rect(gx, gy - 4.0, cw * 7.0, 1.0, HAIR);
         for i in 0..42i64 {
@@ -2028,12 +2056,12 @@ impl Stock {
             let (cx, cy) = (gx + cw * ((i % 7) as f32 + 0.5), gy + ch * (i / 7) as f32 + 30.0);
             let inmonth = dm == m;
             if day == sel {
-                g.circle(cx, cy, 24.0, if day == today { RED } else { color::WHITE });
+                g.circle(cx, cy, 29.0, if day == today { RED } else { color::WHITE });
             } else if day == today {
-                g.circle(cx, cy, 24.0, 0x33ff453a);
+                g.circle(cx, cy, 29.0, 0x33ff453a);
             }
             let ink = if day == sel { if day == today { color::WHITE } else { color::BLACK } } else if day == today { RED } else if inmonth { color::WHITE } else { 0x55ffffff };
-            g.text(F::Semi, 24.0, &dd.to_string(), cx, cy + 9.0, ink, Align::Center);
+            g.text(F::Semi, size::BODY, &dd.to_string(), cx, cy + 11.0, ink, Align::Center);
             let t = tithis[i as usize];
             // Ekadashi, Purnima and Amavasya marked under the date
             let (mark, col) = match t {
@@ -2043,19 +2071,19 @@ impl Stock {
                 _ => ("", 0),
             };
             if !mark.is_empty() && inmonth {
-                g.circle(cx, cy + 34.0, 3.5, col);
+                g.circle(cx, cy + 36.0, 4.0, col);
             }
         }
         // the day panel on the right
         let (px, pw) = (700.0, w - 700.0 - 32.0);
-        let card_end = h - 128.0; // clear of the dock
+        let card_end = h - 32.0;
         g.pill(px, 96.0, pw, card_end - 96.0, 26.0, color::BG);
         let (yy, mm, dd) = civil(sel);
         let wd = ((sel + 4).rem_euclid(7)) as usize;
         let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
-        g.text(F::Semi, 18.0, &wname.to_uppercase(), px + 24.0, 138.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
-        g.text(F::Bold, 40.0, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 184.0, color::WHITE, Align::Left);
-        g.text(F::Med, 18.0, &yy.to_string(), px + 24.0, 212.0, GREY_TXT, Align::Left);
+        g.text(F::Semi, size::CAPTION, &wname.to_uppercase(), px + 24.0, 140.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
+        g.text(F::Bold, size::TITLE2, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 192.0, color::WHITE, Align::Left);
+        g.text(F::Med, size::CAPTION, &yy.to_string(), px + 24.0, 228.0, GREY_TXT, Align::Left);
         // that day's panchang at sunrise
         let d = crate::panchang::compute(sel * 86400 - off + 6 * 3600, off, coords);
         let rows: [(&str, String); 4] = [
@@ -2065,11 +2093,13 @@ impl Stock {
             ("Rahu Kalam", d.kalam.iter().find(|k| k.0 == "Rahu Kalam").map(|k| format!("{} – {}", at(k.1), at(k.2))).unwrap_or_else(|| "—".into())),
         ];
         for (i, (k, v)) in rows.iter().enumerate() {
-            let ry = 262.0 + i as f32 * 76.0;
-            g.rect(px + 24.0, ry - 30.0, pw - 48.0, 1.0, HAIR);
-            g.text(F::Semi, 15.0, &k.to_uppercase(), px + 24.0, ry, GREY_TXT, Align::Left);
-            let vf = g.fit(F::Semi, 23.0, v, pw - 48.0);
-            g.text(F::Semi, 23.0, &vf, px + 24.0, ry + 30.0, color::WHITE, Align::Left);
+            let ry = 300.0 + i as f32 * 92.0;
+            g.rect(px + 24.0, ry - 36.0, pw - 48.0, 1.0, HAIR);
+            g.text(F::Semi, size::CAPTION, k, px + 24.0, ry, GREY_TXT, Align::Left);
+            // as big as fits: reading size, else the smallest size
+            let vs = if g.fonts.width(F::Semi, size::BODY, v) <= pw - 48.0 { size::BODY } else { size::CAPTION };
+            let vf = g.fit(F::Semi, vs, v, pw - 48.0);
+            g.text(F::Semi, vs, &vf, px + 24.0, ry + 38.0, color::WHITE, Align::Left);
         }
         let t = tithis[(sel - start).clamp(0, 41) as usize];
         let note = match t {
@@ -2079,8 +2109,8 @@ impl Stock {
             _ => "",
         };
         if !note.is_empty() {
-            g.pill(px + 24.0, card_end - 68.0, pw - 48.0, 44.0, 22.0, 0x26ffa53d);
-            g.text(F::Semi, 19.0, note, px + pw / 2.0, card_end - 39.0, 0xffffa53d, Align::Center);
+            g.pill(px + 24.0, card_end - 76.0, pw - 48.0, 52.0, 26.0, 0x26ffa53d);
+            g.text(F::Semi, size::CAPTION, note, px + pw / 2.0, card_end - 41.0, 0xffffa53d, Align::Center);
         }
     }
 
@@ -2191,14 +2221,14 @@ impl Stock {
             _ => None,
         };
         let state = if chg { "Charging" } else { "On battery" };
-        g.text(F::Bold, 30.0, state, rx, ry + rr + 76.0, color::WHITE, Align::Center);
-        g.text(F::Med, 20.0, est.as_deref().unwrap_or("Learning how you use it…"), rx, ry + rr + 108.0, 0xb3ffffff, Align::Center);
+        g.text(F::Bold, size::HEADLINE, state, rx, ry + rr + 78.0, color::WHITE, Align::Center);
+        g.text(F::Med, size::BODY, est.as_deref().unwrap_or("Learning how you use it…"), rx, ry + rr + 120.0, 0xb3ffffff, Align::Center);
         // the day: a filled curve, plug-ins marked
         let (cx, cy, cw2, ch) = (440.0, 86.0, w - 440.0 - 36.0, 300.0);
         g.pill(cx, cy, cw2, ch, 30.0, 0x0fffffff);
-        g.text(F::Semi, 22.0, "Today's energy", cx + 26.0, cy + 42.0, color::WHITE, Align::Left);
-        g.text(F::Med, 16.0, "last 24 hours", cx + cw2 - 26.0, cy + 42.0, 0x80ffffff, Align::Right);
-        let (gx0, gy0, gw, gh) = (cx + 26.0, cy + 70.0, cw2 - 52.0, ch - 120.0);
+        g.text(F::Semi, size::HEADLINE, "Today's energy", cx + 26.0, cy + 48.0, color::WHITE, Align::Left);
+        g.text(F::Med, size::CAPTION, "last 24 hours", cx + cw2 - 26.0, cy + 48.0, 0x80ffffff, Align::Right);
+        let (gx0, gy0, gw, gh) = (cx + 26.0, cy + 80.0, cw2 - 52.0, ch - 136.0);
         let xy = |p: &(i64, i32, bool)| (gx0 + gw * ((p.0 - (now - 86400)) as f32 / 86400.0), gy0 + gh * (1.0 - p.1.clamp(0, 100) as f32 / 100.0));
         if pts.len() >= 2 {
             let line: Vec<(f32, f32)> = pts.iter().map(xy).collect();
@@ -2217,11 +2247,11 @@ impl Stock {
             let (lx, ly) = *line.last().unwrap();
             g.circle(lx, ly, 7.0, color::WHITE);
         } else {
-            g.text(F::Med, 19.0, "Your day appears here as you use the Brick", gx0 + gw / 2.0, gy0 + gh / 2.0, 0x80ffffff, Align::Center);
+            g.text(F::Med, size::CAPTION, "Your day shows here as you use it", gx0 + gw / 2.0, gy0 + gh / 2.0, 0x80ffffff, Align::Center);
         }
         g.rect(gx0, gy0 + gh, gw, 1.0, color::FILL);
-        g.text(F::Med, 15.0, "yesterday", gx0, gy0 + gh + 46.0, 0x66ffffff, Align::Left);
-        g.text(F::Med, 15.0, "now", gx0 + gw, gy0 + gh + 46.0, 0x66ffffff, Align::Right);
+        g.text(F::Med, size::CAPTION, "yesterday", gx0, gy0 + gh + 40.0, 0x66ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, "now", gx0 + gw, gy0 + gh + 40.0, 0x66ffffff, Align::Right);
         // recent moments: plugged in / unplugged
         let mut evs: Vec<String> = vec![];
         for win in pts.windows(2).rev() {
@@ -2232,14 +2262,14 @@ impl Stock {
                 break;
             }
         }
-        let ey = cy + ch + 20.0;
+        let ey = cy + ch + 22.0;
         for (i, e) in evs.iter().enumerate() {
-            g.circle(cx + 14.0, ey + 16.0 + i as f32 * 34.0, 5.0, if e.starts_with("Plugged") { color::GREEN } else { color::TEXT2 });
-            g.text(F::Med, 19.0, e, cx + 30.0, ey + 23.0 + i as f32 * 34.0, 0xccffffff, Align::Left);
+            g.circle(cx + 14.0, ey + 18.0 + i as f32 * 42.0, 6.0, if e.starts_with("Plugged") { color::GREEN } else { color::TEXT2 });
+            g.text(F::Med, size::CAPTION, e, cx + 32.0, ey + 27.0 + i as f32 * 42.0, 0xccffffff, Align::Left);
         }
         // health, one strip
-        let hy = h - 168.0;
-        g.pill(cx, hy, cw2, 92.0, 24.0, 0x0fffffff);
+        let hy = h - 140.0;
+        g.pill(cx, hy, cw2, 108.0, 26.0, 0x0fffffff);
         let cycles = std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::BATTERY_CYCLES)).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("percent=")).and_then(|v| v.trim().parse::<f32>().ok())).map(|p| format!("{:.1}", p / 100.0)).unwrap_or_else(|| "—".into());
         let cells = [
             ("Health", if health.is_empty() { "—".to_string() } else { health }),
@@ -2250,10 +2280,10 @@ impl Stock {
         let cwid = cw2 / 4.0;
         for (i, (k, v)) in cells.iter().enumerate() {
             let x = cx + cwid * (i as f32 + 0.5);
-            g.text(F::Bold, 26.0, v, x, hy + 46.0, color::WHITE, Align::Center);
-            g.text(F::Med, 15.0, k, x, hy + 72.0, 0x80ffffff, Align::Center);
+            g.text(F::Bold, size::HEADLINE, v, x, hy + 50.0, color::WHITE, Align::Center);
+            g.text(F::Med, size::CAPTION, k, x, hy + 86.0, 0x80ffffff, Align::Center);
             if i > 0 {
-                g.rect(cx + cwid * i as f32, hy + 22.0, 1.0, 48.0, 0x22ffffff);
+                g.rect(cx + cwid * i as f32, hy + 24.0, 1.0, 60.0, 0x22ffffff);
             }
         }
     }

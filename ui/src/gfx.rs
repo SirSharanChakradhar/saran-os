@@ -1494,6 +1494,19 @@ impl Gfx {
                 }
             }
             "wifi" => self.wifi(cx, cy + s * 0.12, true, c),
+            "drop" => {
+                // a water drop: a point at the top, round at the bottom
+                let r = s * 0.3;
+                let by = cy + s * 0.14;
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx, cy - s * 0.46);
+                pb.cubic_to(cx + r * 0.5, by - r * 1.6, cx + r, by - r * 0.9, cx + r, by);
+                pb.cubic_to(cx + r, by + r * 0.56, cx + r * 0.56, by + r, cx, by + r);
+                pb.cubic_to(cx - r * 0.56, by + r, cx - r, by + r * 0.56, cx - r, by);
+                pb.cubic_to(cx - r, by - r * 0.9, cx - r * 0.5, by - r * 1.6, cx, cy - s * 0.46);
+                pb.close();
+                self.fill_path(pb, c);
+            }
             "bolt" => {
                 let mut pb = PathBuilder::new();
                 pb.move_to(cx + s * 0.08, cy - s * 0.46);
