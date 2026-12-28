@@ -1640,8 +1640,8 @@ impl Stock {
         let n = &self.notes;
         if let Some(scroll) = n.view {
             let Some(m) = n.list.get(n.sel) else { return };
-            g.text(F::Semi, 24.0, "‹ Notes", 40.0, 120.0, YELLOW, Align::Left);
-            g.text(F::Med, 18.0, &note_date(m.created), w / 2.0, 120.0, GREY_TXT, Align::Center);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, "‹ Notes", 40.0, 120.0, YELLOW, Align::Left);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &note_date(m.created), w / 2.0, 120.0, GREY_TXT, Align::Center);
             let (title, _, tags) = note_parts(&m.content);
             // the body: wrapped, scrolled by lines
             let body: String = m.content.lines().map(|l| l.split_whitespace().filter(|w| !(w.starts_with('#') && w.len() > 1)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
@@ -1665,9 +1665,9 @@ impl Stock {
                 }
                 let mut x = 60.0;
                 for t in &tags {
-                    let tw = g.fonts.width(F::Semi, 17.0, t) + 24.0;
+                    let tw = g.fonts.width(F::Semi, saranpod_ui::design::size::CAPTION, t) + 24.0;
                     g.pill(x, y - 18.0, tw, 30.0, 15.0, 0x33ffd60a);
-                    g.text(F::Semi, 17.0, t, x + 12.0, y + 3.0, YELLOW, Align::Left);
+                    g.text(F::Semi, saranpod_ui::design::size::CAPTION, t, x + 12.0, y + 3.0, YELLOW, Align::Left);
                     x += tw + 8.0;
                 }
                 y += if tags.is_empty() { 10.0 } else { 46.0 };
@@ -1695,9 +1695,9 @@ impl Stock {
             Some((s, t)) if t.elapsed() < Duration::from_secs(4) => s.clone(),
             _ => sub,
         };
-        g.text(F::Med, 20.0, &sub, w - 48.0, 140.0, GREY_TXT, Align::Right);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &sub, w - 48.0, 140.0, GREY_TXT, Align::Right);
         // the list: a rounded card of rows
-        let (x0, y0, cw, rh) = (40.0, 168.0, w - 80.0, 88.0);
+        let (x0, y0, cw, rh) = (40.0, 168.0, w - 80.0, 104.0);
         let fit = ((h - 76.0 - y0) / rh) as usize;
         let first = n.sel.saturating_sub(fit.saturating_sub(1));
         let shown = n.list.len().saturating_sub(first).min(fit);
@@ -1711,25 +1711,25 @@ impl Stock {
             }
             let (title, rest, tags) = note_parts(&m.content);
             let pin = if m.pinned { "• " } else { "" };
-            let tf = g.fit(F::Semi, 25.0, &format!("{pin}{title}"), cw - 60.0);
-            g.text(F::Semi, 25.0, &tf, x0 + 26.0, y + 38.0, color::WHITE, Align::Left);
+            let tf = g.fit(F::Semi, saranpod_ui::design::size::BODY, &format!("{pin}{title}"), cw - 60.0);
+            g.text(F::Semi, saranpod_ui::design::size::BODY, &tf, x0 + 26.0, y + 44.0, color::WHITE, Align::Left);
             let date = note_date(m.created);
-            let dw = g.text(F::Semi, 19.0, &date, x0 + 26.0, y + 68.0, 0xccffffff, Align::Left);
+            let dw = g.text(F::Semi, saranpod_ui::design::size::CAPTION, &date, x0 + 26.0, y + 82.0, 0xccffffff, Align::Left);
             let mut tx = x0 + 26.0 + dw + 14.0;
             for t in tags.iter().take(2) {
-                let w2 = g.fonts.width(F::Semi, 15.0, t) + 18.0;
-                g.pill(tx, y + 52.0, w2, 24.0, 12.0, 0x33ffd60a);
-                g.text(F::Semi, 15.0, t, tx + 9.0, y + 69.0, YELLOW, Align::Left);
+                let w2 = g.fonts.width(F::Semi, saranpod_ui::design::size::CAPTION, t) + 22.0;
+                g.pill(tx, y + 60.0, w2, 32.0, 16.0, 0x33ffd60a);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, t, tx + 11.0, y + 85.0, YELLOW, Align::Left);
                 tx += w2 + 6.0;
             }
-            let pf = g.fit(F::Med, 19.0, if rest.is_empty() { "No additional text" } else { &rest }, x0 + cw - 30.0 - tx);
-            g.text(F::Med, 19.0, &pf, tx + 4.0, y + 68.0, GREY_TXT, Align::Left);
+            let pf = g.fit(F::Med, saranpod_ui::design::size::CAPTION, if rest.is_empty() { "No additional text" } else { &rest }, x0 + cw - 30.0 - tx);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &pf, tx + 4.0, y + 82.0, GREY_TXT, Align::Left);
             if i + 1 < first + shown && i != n.sel && i + 1 != n.sel {
                 g.rect(x0 + 26.0, y + rh - 1.0, cw - 52.0, 1.0, HAIR);
             }
         }
         if n.list.is_empty() && !n.loading && n.error.is_none() {
-            g.text(F::Med, 24.0, "No notes yet · X writes one", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, "No notes yet · X writes one", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
         }
     }
 
