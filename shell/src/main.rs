@@ -72,6 +72,7 @@ struct Cfg {
     datefmt: usize,     // which of DATE_FORMATS Home shows
     pins: Vec<String>,  // apps pinned to the dock (their launch.sh), at most MAX_PINS
     home_apps: Vec<String>, // Album Alive's apps in order, once edited (else pins and defaults)
+    home_widgets: [String; 2], // Album Alive's 2nd and 3rd widgets (edit mode: A changes them)
     recents: Vec<String>, // apps opened lately, newest first (the dock shows them after the pins)
     led: [usize; 2],      // what the two light buttons do: indexes into LED_ACTIONS
     home: Vec<String>,  // widgets shown on the Home screen (up to 2)
@@ -115,7 +116,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), home_widgets: { let v: Vec<String> = raw("home_widgets").unwrap_or_default().split(',').filter(|k| alive::WIDGET_CHOICES.contains(k)).map(String::from).collect(); [v.first().cloned().unwrap_or_else(|| "panchang".into()), v.get(1).cloned().unwrap_or_else(|| "calendar".into())] }, recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
@@ -126,7 +127,7 @@ impl Cfg {
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";")),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(",")),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -2664,7 +2665,7 @@ fn month_grid(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
 }
 
 /// One widget, drawn to fit the rect (used on Home and on the Widgets page).
-fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h: f32) {
+pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f32, h: f32) {
     let accent = app.theme.accent;
     let rr = wradius(w, h);
     let noir = gfx::noir();
@@ -3304,7 +3305,18 @@ fn edit_button(app: &mut App, b: u8) {
         }
         B_A if movable => app.carry = Some(app.grid_sel),
         B_A if app.zone == Zone::Grid => app.toast("Settings stays at the end"),
-        B_A => app.toast("Widgets can be changed soon"),
+        B_A if app.zone == Zone::Pin => {
+            // the next widget for this box (never the one the other box shows)
+            let slot = app.pin_sel.min(1);
+            let other = app.cfg.home_widgets[1 - slot].clone();
+            let ch = alive::WIDGET_CHOICES;
+            let at = ch.iter().position(|k| *k == app.cfg.home_widgets[slot]).unwrap_or(0);
+            let next = (1..=ch.len()).map(|d| ch[(at + d) % ch.len()]).find(|k| *k != other).unwrap_or(ch[0]);
+            app.cfg.home_widgets[slot] = next.to_string();
+            app.cfg.save();
+            app.toast(&alive::widget_name(next));
+        }
+        B_A => app.toast("Music stays first"),
         B_X if movable && app.carry.is_none() => {
             let gone = app.cfg.home_apps.remove(app.grid_sel);
             app.cfg.save();
@@ -3999,7 +4011,7 @@ fn main() {
                                             }
                                         }
                                     }
-                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open(if app.pin_sel == 1 { "calapp" } else { "panchang" }),
+                                    Zone::Pin if app.cfg.layout == 1 => app.apps.open(alive::widget_app(&app.cfg.home_widgets[app.pin_sel.min(1)])),
                                     Zone::Grid => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
                                         match launch.strip_prefix("app:") {

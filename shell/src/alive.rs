@@ -318,7 +318,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry);
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &app.cfg.home_widgets.join(",");
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
@@ -341,8 +341,21 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 fn foreground(g: &mut Gfx, app: &mut App) {
     home_dock(g, app);
     music_widget(g, app);
-    panchang_widget(g, app);
-    calendar_widget(g, app);
+    for slot in 0..2 {
+        let key = app.cfg.home_widgets[slot].clone();
+        match key.as_str() {
+            "panchang" => panchang_widget(g, app, slot + 1),
+            "calendar" => calendar_widget(g, app, slot + 1),
+            k => {
+                // any other widget: the Widgets page's own drawing, in this box
+                let (x, y, w, h) = design::lifted(design::widget_x(slot + 1), WY, WS, WS, lift((1, slot)));
+                crate::draw_widget(g, app, k, x, y, w, h);
+                if lift((1, slot)) > 0.5 {
+                    design::focus(g, x, y, w, h, 0.0);
+                }
+            }
+        }
+    }
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
         let (cx0, cy0) = design::cell(k, IY);
@@ -439,8 +452,8 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn panchang_widget(g: &mut Gfx, _app: &mut App) {
-    let (x, y, w, h) = design::tile(g, design::widget_x(1), WY, WS, WS, 0xa60e1640, lift((1, 0)));
+fn panchang_widget(g: &mut Gfx, _app: &mut App, col: usize) {
+    let (x, y, w, h) = design::tile(g, design::widget_x(col), WY, WS, WS, 0xa60e1640, lift((1, col - 1)));
     let k = w / BASE;
     let pad = 40.0 * k;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -502,8 +515,8 @@ fn tile_tint(app: &App) -> u32 {
     }
 }
 
-fn calendar_widget(g: &mut Gfx, _app: &mut App) {
-    let (x, y, w, h) = design::tile(g, design::widget_x(2), WY, WS, WS, 0x40000000, lift((1, 1)));
+fn calendar_widget(g: &mut Gfx, _app: &mut App, col: usize) {
+    let (x, y, w, h) = design::tile(g, design::widget_x(col), WY, WS, WS, 0x40000000, lift((1, col - 1)));
     let k2 = w / WS;
     let pad = design::PAD * k2;
     let (wd, d, mo) = saranpod_ui::date();
@@ -545,11 +558,21 @@ fn home_dock(g: &mut Gfx, app: &App) {
         let carrying = app.carry.is_some();
         let items = [
             wd::RailItem { glyph: "txt:Done", key: "B", name: if carrying { "Put down" } else { "Done" }, tint: false },
-            wd::RailItem { glyph: if carrying { "txt:Drop" } else { "txt:Move" }, key: "A", name: if carrying { "Drop here" } else { "Move" }, tint: true },
+            if app.zone == Zone::Pin {
+                wd::RailItem { glyph: "txt:Swap", key: "A", name: "Change widget", tint: true }
+            } else {
+                wd::RailItem { glyph: if carrying { "txt:Drop" } else { "txt:Move" }, key: "A", name: if carrying { "Drop here" } else { "Move" }, tint: true }
+            },
             wd::RailItem { glyph: "xmark", key: "X", name: "Remove", tint: false },
             wd::RailItem { glyph: "plus", key: "Y", name: "Add app", tint: false },
         ];
-        wd::home_dock(g, &items);
+        // on a widget only Done and Change mean anything; on Music only Done
+        let n = match app.zone {
+            Zone::Pin => 2,
+            Zone::Music => 1,
+            _ => items.len(),
+        };
+        wd::home_dock(g, &items[..n]);
         return;
     }
     let on_song = app.zone == Zone::Music && app.music.song.is_some();
@@ -569,4 +592,35 @@ fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> Str
         }
     }
     g.fit(f, size, options.last().map(|s| s.as_str()).unwrap_or(""), room)
+}
+
+/// Widgets the 2nd and 3rd boxes on Home can show (edit mode: A on a box goes to the next).
+pub const WIDGET_CHOICES: [&str; 9] = ["panchang", "calendar", "weather", "battery", "world", "analog", "notes", "clockapp", "storage"];
+
+pub fn widget_name(k: &str) -> String {
+    match k {
+        "panchang" => "Panchang",
+        "calendar" => "Calendar",
+        "weather" => "Weather",
+        "battery" => "Battery",
+        "world" => "World Clock",
+        "analog" => "Clock",
+        "notes" => "Notes",
+        "clockapp" => "Timer",
+        "storage" => "Storage",
+        _ => k,
+    }
+    .to_string()
+}
+
+/// The app a Home widget opens.
+pub fn widget_app(k: &str) -> &'static str {
+    match k {
+        "calendar" => "calapp",
+        "weather" => "weather",
+        "battery" | "storage" => "batteryapp",
+        "world" | "analog" | "clockapp" => "clockapp",
+        "notes" => "notes",
+        _ => "panchang",
+    }
 }
