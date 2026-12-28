@@ -2396,16 +2396,19 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
             // folders are small-widget size, three across (saranpod_ui::design); the row
             // under the chosen one peeks in from the bottom
             use saranpod_ui::design::{self, PAD, WIDGET};
-            let rowh = WIDGET + 60.0;
+            // two rows of folders fill the height; three across, spread over the full width
+            let fs = ((H as f32 - 96.0 - 104.0) / 2.0).min(WIDGET);
+            let fgap = (design::CONTENT_R - design::MARGIN - 3.0 * fs) / 2.0;
+            let rowh = fs + 60.0;
             let first_row = sel / LIB_COLS;
             for (i, (name, list)) in cats.iter().enumerate() {
                 let (r, c) = (i / LIB_COLS, i % LIB_COLS);
                 if r < first_row || r > first_row + 1 {
                     continue;
                 }
-                let (x0, y0) = (design::widget_x(c), 96.0 + (r - first_row) as f32 * rowh);
+                let (x0, y0) = (design::MARGIN + c as f32 * (fs + fgap), 96.0 + (r - first_row) as f32 * rowh);
                 let on = i == sel;
-                let (x, y, w, _) = design::tile(g, x0, y0, WIDGET, WIDGET, design::NONE, on as u8 as f32);
+                let (x, y, w, _) = design::tile(g, x0, y0, fs, fs, design::NONE, on as u8 as f32);
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
                 let k = w / WIDGET;
                 let (pad, gap) = (PAD * k, PAD * 0.7 * k);
@@ -2423,7 +2426,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                         draw_launch_icon(g, app, &e.1, ix + (j % 2) as f32 * (m + 8.0), iy + (j / 2) as f32 * (m + 8.0), m);
                     }
                 }
-                design::name(g, name, x0, y0, WIDGET, WIDGET + 20.0, on);
+                design::name(g, name, x0, y0, fs, fs + 20.0, on);
             }
         }
         Some((ci, ai)) => {
@@ -2956,7 +2959,7 @@ const CC_GAP: f32 = 24.0;
 /// Control Centre tiles: (id, x, y, w, h) on a 6-column grid of 120 px units.
 fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
     // centred in the room left of the side rail
-    let x0 = (saranpod_ui::design::CONTENT_R + 26.0 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
+    let x0 = (W as f32 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
     let y0 = 96.0;
     let col = |c: f32| x0 + c * (CC_U + CC_GAP);
     let big = 2.0 * CC_U + CC_GAP;

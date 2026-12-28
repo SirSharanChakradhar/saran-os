@@ -2384,12 +2384,12 @@ impl Stock {
         let f = &self.files;
         if let Some((lines, sc)) = &f.view {
             let name = f.list.get(f.sel).map(|e| e.0.clone()).unwrap_or_default();
-            g.text(F::Semi, 22.0, "‹ Back", 40.0, 120.0, BLUE, Align::Left);
-            let nf = g.fit(F::Semi, 22.0, &name, w * 0.6);
-            g.text(F::Semi, 22.0, &nf, w / 2.0, 120.0, color::WHITE, Align::Center);
-            for (i, l) in lines.iter().skip(*sc).take(17).enumerate() {
-                let lf = g.fit(F::Med, 20.0, l, w - 100.0);
-                g.text(F::Med, 20.0, &lf, 50.0, 168.0 + i as f32 * 31.0, 0xe6ffffff, Align::Left);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, "‹ Back", 40.0, 120.0, BLUE, Align::Left);
+            let nf = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, &name, w * 0.6);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &nf, w / 2.0, 120.0, color::WHITE, Align::Center);
+            for (i, l) in lines.iter().skip(*sc).take(15).enumerate() {
+                let lf = g.fit(F::Med, saranpod_ui::design::size::CAPTION, l, w - 100.0);
+                g.text(F::Med, saranpod_ui::design::size::CAPTION, &lf, 50.0, 172.0 + i as f32 * 34.0, 0xe6ffffff, Align::Left);
             }
             return;
         }
@@ -2407,19 +2407,19 @@ impl Stock {
             _ if f.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) => "Press X again to delete".into(),
             _ => f.dir.as_ref().map(|_| format!("{} items", f.list.len())).unwrap_or_default(),
         };
-        g.text(F::Med, 20.0, &sub, w - 40.0, 130.0, if f.confirm.is_some() { RED } else { GREY_TXT }, Align::Right);
-        let (x0, y0, cw, rh) = (40.0, 160.0, w - 80.0, 76.0);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &sub, w - 40.0, 130.0, if f.confirm.is_some() { RED } else { GREY_TXT }, Align::Right);
+        let (x0, y0, cw, rh) = (40.0, 160.0, w - 80.0, 90.0);
         if f.dir.is_none() {
-            g.text(F::Semi, 17.0, "LOCATIONS", x0 + 8.0, y0 + 6.0, GREY_TXT, Align::Left);
-            g.pill(x0, y0 + 20.0, cw, rh * 2.0, 22.0, color::BG);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, "Locations", x0 + 8.0, y0 + 14.0, GREY_TXT, Align::Left);
+            g.pill(x0, y0 + 28.0, cw, rh * 2.0, 22.0, color::BG);
             for (i, (name, path)) in LOCATIONS.iter().enumerate() {
-                let y = y0 + 20.0 + i as f32 * rh;
+                let y = y0 + 28.0 + i as f32 * rh;
                 if i == f.sel {
                     g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, color::PRESSED);
                 }
-                g.pill(x0 + 22.0, y + 16.0, 44.0, 44.0, 11.0, BLUE);
-                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 38.0, 26.0, color::WHITE);
-                g.text(F::Semi, 25.0, name, x0 + 84.0, y + 46.0, color::WHITE, Align::Left);
+                g.pill(x0 + 22.0, y + 23.0, 44.0, 44.0, 11.0, BLUE);
+                g.glyph(if i == 0 { "server" } else { "phone" }, x0 + 44.0, y + 45.0, 26.0, color::WHITE);
+                g.text(F::Semi, saranpod_ui::design::size::BODY, name, x0 + 84.0, y + 56.0, color::WHITE, Align::Left);
                 // free space, as a thin bar
                 let st = unsafe {
                     let c = std::ffi::CString::new(*path).unwrap();
@@ -2428,10 +2428,10 @@ impl Stock {
                 };
                 if let Some((tot, free)) = st.filter(|s| s.0 > 0.0) {
                     let txt = format!("{:.1} GB free of {:.0} GB", free / 1e9, tot / 1e9);
-                    g.text(F::Med, 19.0, &txt, x0 + cw - 70.0, y + 36.0, GREY_TXT, Align::Right);
+                    g.text(F::Med, saranpod_ui::design::size::CAPTION, &txt, x0 + cw - 70.0, y + 40.0, GREY_TXT, Align::Right);
                     let (bx, bw) = (x0 + cw - 330.0, 260.0);
-                    g.pill(bx, y + 48.0, bw, 6.0, 3.0, color::PRESSED);
-                    g.pill(bx, y + 48.0, bw * ((tot - free) / tot) as f32, 6.0, 3.0, BLUE);
+                    g.pill(bx, y + 56.0, bw, 6.0, 3.0, color::PRESSED);
+                    g.pill(bx, y + 56.0, bw * ((tot - free) / tot) as f32, 6.0, 3.0, BLUE);
                 }
                 g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
             }
@@ -2443,7 +2443,7 @@ impl Stock {
         if shown > 0 {
             g.pill(x0, y0, cw, shown as f32 * rh, 22.0, color::BG);
         } else {
-            g.text(F::Med, 22.0, "Empty folder", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, "Empty folder", w / 2.0, h / 2.0, GREY_TXT, Align::Center);
         }
         for (i, (name, folder, size, mt)) in f.list.iter().enumerate().skip(first).take(fit) {
             let y = y0 + (i - first) as f32 * rh;
@@ -2452,17 +2452,18 @@ impl Stock {
                 g.pill(x0 + 6.0, y + 5.0, cw - 12.0, rh - 10.0, 18.0, col);
             }
             if *folder {
-                g.pill(x0 + 22.0, y + 22.0, 44.0, 34.0, 7.0, 0xff4aa3ff);
-                g.pill(x0 + 22.0, y + 17.0, 20.0, 10.0, 4.0, 0xff4aa3ff);
+                g.pill(x0 + 22.0, y + 29.0, 44.0, 34.0, 7.0, 0xff4aa3ff);
+                g.pill(x0 + 22.0, y + 24.0, 20.0, 10.0, 4.0, 0xff4aa3ff);
             } else {
                 let (lab, col) = file_kind(name);
-                g.pill(x0 + 26.0, y + 14.0, 36.0, 48.0, 7.0, col);
-                g.text(F::Bold, 12.0, lab, x0 + 44.0, y + 46.0, color::WHITE, Align::Center);
+                g.pill(x0 + 20.0, y + 19.0, 48.0, 52.0, 8.0, col);
+                let lf = g.fit(F::Bold, saranpod_ui::design::size::BADGE, lab, 44.0);
+                g.text(F::Bold, saranpod_ui::design::size::BADGE, &lf, x0 + 44.0, y + 52.0, color::WHITE, Align::Center);
             }
-            let nf = g.fit(F::Semi, 23.0, name, cw - 360.0);
-            g.text(F::Semi, 23.0, &nf, x0 + 84.0, y + 34.0, color::WHITE, Align::Left);
+            let nf = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, name, cw - 150.0);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &nf, x0 + 84.0, y + 40.0, color::WHITE, Align::Left);
             let meta = format!("{}{}", note_date(*mt), if *folder { String::new() } else { format!(" · {}", human(*size)) });
-            g.text(F::Med, 17.0, &meta, x0 + 84.0, y + 60.0, GREY_TXT, Align::Left);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &meta, x0 + 84.0, y + 72.0, GREY_TXT, Align::Left);
             if *folder {
                 g.chevron(x0 + cw - 30.0, y + rh / 2.0, 0x66ffffff);
             }

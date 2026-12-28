@@ -378,8 +378,10 @@ pub struct RailItem<'a> {
 
 pub const RAIL_W: f32 = design::DOCK_W;
 pub const RAIL_X: f32 = design::DOCK_X;
-/// Content stops here, left of the side dock (the same edge as Home's grid).
+/// Apps have no dock (user, 28 Dec): their content runs to the right margin.
 pub const RAIL_EDGE: f32 = design::CONTENT_R;
+/// Docks inside apps are off (user, 28 Dec: "remove docks in every app"); only Home keeps its own.
+pub const APP_DOCKS: bool = false;
 
 /// An app's controls on the right edge, as on iPhone Duo: Back first, then the main action,
 /// then the rest, each with its button letter, in one glass capsule centred in the height;
@@ -479,6 +481,9 @@ fn home_button(g: &mut Gfx) {
 /// The side rail folding away into its Home button: `fold` 0 is open, 1 is folded (only Home
 /// shows, in the bottom corner). The buttons slide down into Home, shrinking and fading.
 pub fn side_rail_fold(g: &mut Gfx, items: &[RailItem], fold: f32) {
+    if !APP_DOCKS {
+        return;
+    }
     let f = fold.clamp(0.0, 1.0);
     if f <= 0.001 {
         return rail_plain(g, items, None, None);
@@ -528,6 +533,9 @@ pub fn side_dock(g: &mut Gfx, items: &[RailItem], focus: Option<usize>) {
 /// Home's own dock: its buttons, and Control Centre (SELECT) in the corner where other
 /// screens have Home.
 pub fn home_dock(g: &mut Gfx, items: &[RailItem]) {
+    if !APP_DOCKS {
+        return; // Home has no dock either (user, 28 Dec)
+    }
     rail_core(g, items, None, None, false);
     let (cx, cy, d) = home_spot();
     design::dock_corner(g, cx, cy, d, "sliders", "SELECT");
@@ -538,6 +546,17 @@ fn rail_plain(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<
 }
 
 fn rail_core(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>, home: bool) {
+    if home && !APP_DOCKS {
+        // no dock in apps: a message the dock used to carry ("Press X again", "40%") shows
+        // as a small capsule at the bottom instead
+        if let Some(t) = focus.and_then(|i| items.get(i)) {
+            let w = g.fonts.width(F::Semi, size::CAPTION, t.name) + 48.0;
+            let (x, y) = ((W as f32 - w) / 2.0, H as f32 - 24.0 - 52.0);
+            design::glass(g, x, y, w, 52.0, 26.0, 0xb31c1c1e);
+            g.text(F::Semi, size::CAPTION, t.name, x + w / 2.0, y + 35.0, color::WHITE, Align::Center);
+        }
+        return;
+    }
     let step = design::DOCK_STEP;
     let cx = RAIL_X + RAIL_W / 2.0;
     let cap = (items.len() + np.is_some() as usize) as f32 * step + 16.0;
@@ -618,6 +637,9 @@ pub fn bottom_dock(g: &mut Gfx, items: &[RailItem]) {
 /// lists, the playing song's cover first with a ring showing how far it is.
 pub fn bottom_dock_np(g: &mut Gfx, items: &[RailItem], focus: Option<usize>, np: Option<(&Pixmap, f32)>) {
     let immersive = RAIL_IMMERSIVE.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if !APP_DOCKS {
+        return rail_core(g, items, focus, None, true);
+    }
     let f = if focus.is_none() && immersive { rail_fold_now() } else { 0.0 };
     let e = f * f * (3.0 - 2.0 * f);
     let (item, step, home) = (66.0f32, 80.0f32, 80.0f32);

@@ -144,7 +144,8 @@ pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
 pub const MARGIN: f32 = 48.0;
 /// Where every screen's dock sits (its left edge), and where content stops, left of it.
 pub const DOCK_X: f32 = W as f32 - 18.0 - DOCK_W;
-pub const CONTENT_R: f32 = DOCK_X - 26.0;
+/// No docks anywhere now (user, 28 Dec): content runs to the right margin, as on the left.
+pub const CONTENT_R: f32 = W as f32 - MARGIN;
 /// Space between widgets.
 pub const WGAP: f32 = 26.0;
 /// A small widget (and an App Library folder): three across between the margin and the
