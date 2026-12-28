@@ -1321,7 +1321,7 @@ impl Stock {
             return;
         };
         // the big hero on the left
-        let lx = 230.0;
+        let lx = 253.0; // the middle of the tiles under it
         g.text(F::Semi, 40.0, &wt.place, lx, 160.0, color::WHITE, Align::Center);
         g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, color::WHITE, Align::Center);
         g.text(F::Semi, 26.0, describe(code), lx, 336.0, 0xe6ffffff, Align::Center);
@@ -1330,25 +1330,42 @@ impl Stock {
         }
         // detail tiles under it (2 × 2)
         let tiles = [
-            ("FEELS LIKE", format!("{}°", feels.round() as i32)),
-            ("HUMIDITY", format!("{hum}%")),
-            ("WIND", format!("{} km/h", wind.round() as i32)),
-            (if wt.day { "SUNSET" } else { "SUNRISE" }, if wt.day { wt.sun.1.clone() } else { wt.sun.0.clone() }),
+            ("Feels Like", format!("{}°", feels.round() as i32)),
+            ("Humidity", format!("{hum}%")),
+            ("Wind", format!("{} km/h", wind.round() as i32)),
+            ("UV Index", format!("{:.0}", wt.uv)),
         ];
-        let (tx0, ty0, tw, th) = (40.0, 410.0, 184.0, 118.0);
+        let (tx0, ty0, tw, th) = (40.0, 410.0, 206.0, 118.0);
         for (i, (k, v)) in tiles.iter().enumerate() {
             let (x, y) = (tx0 + (i % 2) as f32 * (tw + 14.0), ty0 + (i / 2) as f32 * (th + 14.0));
             g.pill(x, y, tw, th, 22.0, 0x2bffffff);
-            g.text(F::Semi, 15.0, k, x + 18.0, y + 32.0, color::TEXT2, Align::Left);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, k, x + 18.0, y + 38.0, color::TEXT2, Align::Left);
+            if i == 3 {
+                // today's highest UV: the number, its word, and where it sits on the scale
+                let vw = g.text(F::Semi, 32.0, v, x + 18.0, y + 80.0, color::WHITE, Align::Left);
+                let word = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, uv_word(wt.uv), tw - 46.0 - vw);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, &word, x + 28.0 + vw, y + 80.0, color::WHITE, Align::Left);
+                let (bx, bw, by) = (x + 18.0, tw - 36.0, y + 96.0);
+                let stops = [color::GREEN, color::YELLOW, color::ORANGE, color::RED, color::PURPLE];
+                let seg = bw / (stops.len() - 1) as f32;
+                for k in 0..stops.len() - 1 {
+                    g.hgradient(bx + k as f32 * seg, by, seg + 1.0, 6.0, stops[k], stops[k + 1]);
+                }
+                let dx = bx + bw * (wt.uv / 11.0).clamp(0.0, 1.0);
+                g.circle(dx, by + 3.0, 7.0, color::BLACK);
+                g.circle(dx, by + 3.0, 5.0, color::WHITE);
+                continue;
+            }
             let vf = g.fit(F::Semi, 32.0, v, tw - 36.0);
-            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 84.0, color::WHITE, Align::Left);
+            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 88.0, color::WHITE, Align::Left);
         }
         // right column: hourly card, then the week
-        let (cx0, cw) = (462.0, w - 462.0 - 40.0);
+        let (cx0, cw) = (506.0, w - 506.0 - 40.0);
         g.pill(cx0, 76.0, cw, 170.0, 24.0, 0x2bffffff);
-        let line = if wt.uv >= 6.0 { format!("UV index high today ({:.0}). Rain chance {}%.", wt.uv, wt.days.first().map(|d| d.4).unwrap_or(0)) } else { format!("{} now. Rain chance today {}%.", describe(code), wt.days.first().map(|d| d.4).unwrap_or(0)) };
-        let lf = g.fit(F::Med, 17.0, &line, cw - 40.0);
-        g.text(F::Med, 17.0, &lf, cx0 + 20.0, 106.0, 0xe6ffffff, Align::Left);
+        // the sun's times and the rain chance (Sunrise left the tiles for UV)
+        let line = format!("Sun {} – {} · Rain {}%", wt.sun.0, wt.sun.1, wt.days.first().map(|d| d.4).unwrap_or(0));
+        let lf = g.fit(F::Med, saranpod_ui::design::size::CAPTION, &line, cw - 40.0);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &lf, cx0 + 20.0, 108.0, 0xe6ffffff, Align::Left);
         g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, color::FILL);
         let n = wt.hours.len().min(7);
         for (i, (lab, hc, ht, _)) in wt.hours.iter().take(n).enumerate() {
@@ -1532,6 +1549,17 @@ fn until(end: i64) -> String {
 }
 
 /// "in 1 h 20 min" / "in 12 min".
+/// The WHO word for a UV index.
+fn uv_word(uv: f32) -> &'static str {
+    match uv.round() as i32 {
+        ..=2 => "Low",
+        3..=5 => "Moderate",
+        6..=7 => "High",
+        8..=10 => "Very High",
+        _ => "Extreme",
+    }
+}
+
 fn in_time(secs: i64) -> String {
     let m = (secs + 59) / 60;
     if m >= 60 { format!("in {} h {} min", m / 60, m % 60) } else { format!("in {m} min") }

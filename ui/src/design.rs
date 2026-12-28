@@ -33,6 +33,7 @@ pub mod color {
     pub const RED: u32 = 0xffff453a;
     pub const ORANGE: u32 = 0xffff9f0a;
     pub const YELLOW: u32 = 0xffffd60a;
+    pub const PURPLE: u32 = 0xffbf5af2;
     pub const GRAY: u32 = 0xff8e8e93;
     /// Saran's own: its red (the default accent) and Panchang's saffron.
     pub const SARAN_RED: u32 = 0xffc71432;
