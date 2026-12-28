@@ -14,7 +14,7 @@ use tiny_skia::Pixmap;
 use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, TITLE, WIDGET as WS};
 const SUB: f32 = NAME; // a widget's second line
 const WY: f32 = 84.0; // widgets' top
-const IY: f32 = WY + WS + 60.0; // first app row's top: under the widgets' names
+const IY: f32 = WY + WS + 34.0; // first app row's top (the widgets have no names)
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT_MS: f32 = 140.0;
 const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
@@ -44,7 +44,8 @@ fn minute_now() -> u64 {
 const GEAR_MS: f32 = 600.0;
 
 /// Icons drawn fresh every frame over the saved layer: they move.
-const LIVE: [&str; 2] = ["app:clockapp", "app:settings"];
+/// None now: Clock and Settings use their normal icons again (user, 28 Dec).
+const LIVE: [&str; 0] = [];
 static ANIM: Mutex<Option<Anim>> = Mutex::new(None);
 
 fn zkey(z: Zone) -> u8 {
@@ -70,8 +71,8 @@ pub fn busy(app: &App) -> bool {
         || a.fade.is_some()
         || a.mix != target
         || (app.music.playing && a.last.elapsed() >= FRAME)
-        || (gear_on && a.since.elapsed() < Duration::from_millis(GEAR_MS as u64 + 120)) // its one turn
-        || (shown.iter().any(|p| p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
+        || (gear_on && !LIVE.is_empty() && a.since.elapsed() < Duration::from_millis(GEAR_MS as u64 + 120)) // its one turn
+        || (shown.iter().any(|p| LIVE.contains(&"app:clockapp") && p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
 }
 
 /// The twelve apps: Home's pinned apps first, then Saran's own.
@@ -365,7 +366,6 @@ fn foreground(g: &mut Gfx, app: &mut App) {
 }
 
 fn music_widget(g: &mut Gfx, app: &mut App) {
-    let on = focused(app, Zone::Music, 0);
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
@@ -394,7 +394,6 @@ fn music_widget(g: &mut Gfx, app: &mut App) {
     let artist = if song.is_some() { g.fit(F::Med, SUB * k2, &artist, tw) } else { first_fit(g, F::Med, SUB * k2, &[artist, "Press A".to_string()], tw) };
     g.text(F::Bold, TITLE * k2, &title, x + pad, y + h - pad - 36.0 * k2, color::WHITE, Align::Left);
     g.text(F::Med, SUB * k2, &artist, x + pad, y + h - pad - 4.0 * k2, 0xb3ffffff, Align::Left);
-    design::name(g, "Music", M, WY, WS, WS, on);
 }
 
 /// Clock's and Settings' icons, drawn over the saved layer: the clock keeps time, the gear
@@ -440,8 +439,7 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn panchang_widget(g: &mut Gfx, app: &mut App) {
-    let on = focused(app, Zone::Pin, 0);
+fn panchang_widget(g: &mut Gfx, _app: &mut App) {
     let (x, y, w, h) = design::tile(g, design::widget_x(1), WY, WS, WS, 0xa60e1640, lift((1, 0)));
     let k = w / BASE;
     let pad = 40.0 * k;
@@ -492,7 +490,6 @@ fn panchang_widget(g: &mut Gfx, app: &mut App) {
     };
     let line = first_fit(g, F::Semi, SUB * k2, &lines, tw);
     g.text(F::Semi, SUB * k2, &line, x + pad, y + h - pad - 4.0 * k2, 0xffffb35c, Align::Left);
-    design::name(g, "Panchang", design::widget_x(1), WY, WS, WS, on);
 }
 
 /// Clear glass, or with Look › Tinted the song's own colour, for app tiles.
@@ -505,8 +502,7 @@ fn tile_tint(app: &App) -> u32 {
     }
 }
 
-fn calendar_widget(g: &mut Gfx, app: &mut App) {
-    let on = focused(app, Zone::Pin, 1);
+fn calendar_widget(g: &mut Gfx, _app: &mut App) {
     let (x, y, w, h) = design::tile(g, design::widget_x(2), WY, WS, WS, 0x40000000, lift((1, 1)));
     let k2 = w / WS;
     let pad = design::PAD * k2;
@@ -516,7 +512,6 @@ fn calendar_widget(g: &mut Gfx, app: &mut App) {
     g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, color::RED, Align::Left);
     g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, color::WHITE, Align::Left);
     g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, color::TEXT2, Align::Left);
-    design::name(g, "Calendar", design::widget_x(2), WY, WS, WS, on);
 }
 
 /// The moon as it looks tonight: lit fraction and side (flipped south of the equator).
