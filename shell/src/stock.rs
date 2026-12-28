@@ -1756,76 +1756,84 @@ impl Stock {
         g.vgradient(0.0, 0.0, W as f32, h, 0xff120a24, 0xff3a1424);
         const SAFFRON: u32 = 0xffffa53d;
         // left: the moon, the tithi, the year and month
-        let (lx, mx, my, r) = (48.0, 230.0, 236.0, 92.0);
+        let (lx, lw) = (40.0, 300.0);
+        let (mx, my, r) = (lx + lw / 2.0, 210.0, 80.0);
         moon_phase(g, mx, my, r, d.lit, d.waxing ^ south);
-        g.text(F::Semi, 17.0, &format!("{} · {}", d.vara.to_uppercase(), place.to_uppercase()).trim_end_matches(" · ").to_string(), mx, 116.0, color::TEXT2, Align::Center);
-        g.text(F::Bold, 44.0, &d.tithi.0, mx, my + r + 66.0, color::WHITE, Align::Center);
-        g.text(F::Semi, 21.0, &d.paksha, mx, my + r + 100.0, SAFFRON, Align::Center);
-        g.text(F::Med, 19.0, &until(d.tithi.1), mx, my + r + 128.0, 0xb3ffffff, Align::Center);
-        g.pill(lx, my + r + 152.0, 364.0, 106.0, 22.0, 0x1fffffff);
-        g.text(F::Semi, 15.0, "SAMVATSARA", lx + 20.0, my + r + 182.0, color::TEXT2, Align::Left);
-        g.text(F::Semi, 24.0, &d.samvatsara, lx + 20.0, my + r + 220.0, color::WHITE, Align::Left);
-        g.text(F::Semi, 15.0, "MASA", lx + 176.0, my + r + 182.0, color::TEXT2, Align::Left);
-        let mf = g.fit(F::Semi, 24.0, &d.masa, 180.0);
-        g.text(F::Semi, 24.0, &mf, lx + 176.0, my + r + 220.0, color::WHITE, Align::Left);
+        let day = format!("{} · {}", d.vara, place).trim_end_matches(" · ").to_string();
+        let day = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, &day, lw);
+        g.text(F::Semi, saranpod_ui::design::size::CAPTION, &day, mx, 106.0, color::TEXT2, Align::Center);
+        let tf = g.fit(F::Bold, 44.0, &d.tithi.0, lw);
+        g.text(F::Bold, 44.0, &tf, mx, my + r + 62.0, color::WHITE, Align::Center);
+        g.text(F::Semi, saranpod_ui::design::size::CAPTION, &d.paksha, mx, my + r + 98.0, SAFFRON, Align::Center);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &until(d.tithi.1), mx, my + r + 130.0, 0xb3ffffff, Align::Center);
+        // the year and the month, one over the other
+        let py = my + r + 154.0;
+        g.pill(lx, py, lw, 176.0, 22.0, 0x1fffffff);
+        for (k, (label, val)) in [("Samvatsara", &d.samvatsara), ("Masa", &d.masa)].iter().enumerate() {
+            let y = py + 36.0 + k as f32 * 82.0;
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, label, lx + 20.0, y, color::TEXT2, Align::Left);
+            let vf = g.fit(F::Semi, saranpod_ui::design::size::BODY, val, lw - 40.0);
+            g.text(F::Semi, saranpod_ui::design::size::BODY, &vf, lx + 20.0, y + 36.0, color::WHITE, Align::Left);
+        }
         // right: the other limbs
-        let (cx0, cw) = (440.0, w - 440.0 - 40.0);
-        g.pill(cx0, 76.0, cw, 196.0, 24.0, 0x1fffffff);
-        let cells = [("NAKSHATRA", &d.nakshatra), ("YOGA", &d.yoga), ("KARANA", &d.karana)];
+        let cx0 = lx + lw + 20.0;
+        let cw = w - cx0 - 40.0;
+        g.pill(cx0, 76.0, cw, 166.0, 24.0, 0x1fffffff);
+        let cells = [("Nakshatra", &d.nakshatra), ("Yoga", &d.yoga), ("Karana", &d.karana)];
         let colw = cw / 3.0;
         for (i, (k, (name, end))) in cells.iter().enumerate() {
             let x = cx0 + 22.0 + colw * i as f32;
-            g.text(F::Semi, 15.0, k, x, 110.0, color::TEXT2, Align::Left);
-            let lines = wd::wrap(g, F::Semi, 24.0, name, colw - 24.0, 2);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, k, x, 110.0, color::TEXT2, Align::Left);
+            let lines = wd::wrap(g, F::Semi, saranpod_ui::design::size::CAPTION, name, colw - 24.0, 2);
             for (j, l) in lines.iter().enumerate() {
-                g.text(F::Semi, 24.0, l, x, 148.0 + j as f32 * 30.0, color::WHITE, Align::Left);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, l, x, 148.0 + j as f32 * 30.0, color::WHITE, Align::Left);
             }
             let u = until(*end).replace("until ", "till ").replace(" tomorrow", " ›");
-            let uf = g.fit(F::Med, 17.0, &u, colw - 26.0);
-            g.text(F::Med, 17.0, &uf, x, 246.0, 0xb3ffffff, Align::Left);
+            let uf = g.fit(F::Med, saranpod_ui::design::size::CAPTION, &u, colw - 6.0);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &uf, x, 222.0, 0xb3ffffff, Align::Left);
         }
         // the sun's day: an arc from sunrise to sunset with the sun on it
-        let sy = 288.0;
-        g.pill(cx0, sy, cw, 130.0, 24.0, 0x1fffffff);
+        let sy = 254.0;
+        g.pill(cx0, sy, cw, 104.0, 24.0, 0x1fffffff);
         match d.sun {
             Some((rise, set)) => {
-                let (ax0, ax1, base) = (cx0 + 150.0, cx0 + cw - 150.0, sy + 104.0);
+                let (ax0, ax1, base) = (cx0 + 180.0, cx0 + cw - 180.0, sy + 84.0);
                 let (acx, ar) = ((ax0 + ax1) / 2.0, (ax1 - ax0) / 2.0);
-                g.rect(cx0 + 24.0, base, cw - 48.0, 1.0, color::FILL);
+                g.rect(ax0 - 12.0, base, ax1 - ax0 + 24.0, 1.0, color::FILL);
                 let mut pts = vec![];
                 for k in 0..=40 {
                     let a = std::f32::consts::PI * k as f32 / 40.0;
-                    pts.push((acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4));
+                    pts.push((acx - ar * a.cos(), base - 60.0 * a.sin()));
                 }
                 g.line(&pts, 2.0, 0x55ffffff);
                 let f = ((now - rise) as f32 / (set - rise).max(1) as f32).clamp(0.0, 1.0);
                 let a = std::f32::consts::PI * f;
-                let (sx, syy) = (acx - ar * a.cos(), base - ar * 0.32 * a.sin() * 2.4);
+                let (sx, syy) = (acx - ar * a.cos(), base - 60.0 * a.sin());
                 if now > rise && now < set {
                     g.circle(sx, syy, 16.0, 0x44ffd60a);
                     g.circle(sx, syy, 10.0, color::YELLOW);
                 }
-                g.text(F::Semi, 15.0, "SUNRISE", cx0 + 24.0, sy + 34.0, color::TEXT2, Align::Left);
-                g.text(F::Semi, 26.0, &at(rise), cx0 + 24.0, sy + 72.0, color::WHITE, Align::Left);
-                g.text(F::Semi, 15.0, "SUNSET", cx0 + cw - 24.0, sy + 34.0, color::TEXT2, Align::Right);
-                g.text(F::Semi, 26.0, &at(set), cx0 + cw - 24.0, sy + 72.0, color::WHITE, Align::Right);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, "Sunrise", cx0 + 24.0, sy + 38.0, color::TEXT2, Align::Left);
+                g.text(F::Semi, saranpod_ui::design::size::BODY, &at(rise), cx0 + 24.0, sy + 80.0, color::WHITE, Align::Left);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, "Sunset", cx0 + cw - 24.0, sy + 38.0, color::TEXT2, Align::Right);
+                g.text(F::Semi, saranpod_ui::design::size::BODY, &at(set), cx0 + cw - 24.0, sy + 80.0, color::WHITE, Align::Right);
             }
             None => {
-                g.text(F::Med, 20.0, "Sunrise needs your place: open Weather once", cx0 + cw / 2.0, sy + 72.0, 0xb3ffffff, Align::Center);
+                g.text(F::Med, saranpod_ui::design::size::CAPTION, "Open Weather once for sunrise", cx0 + cw / 2.0, sy + 62.0, 0xb3ffffff, Align::Center);
             }
         }
         // the day's times, with what's on now
-        let ky = sy + 146.0;
+        let ky = sy + 116.0;
         let rows = d.kalam.len().max(1);
-        let rh = 50.0;
+        let rh = 64.0;
         g.pill(cx0, ky, cw, 18.0 + rows as f32 * rh, 24.0, 0x1fffffff);
         for (i, (name, a, b, good)) in d.kalam.iter().enumerate() {
             let y = ky + 9.0 + i as f32 * rh;
             let dot = if *good { color::GREEN } else { color::RED };
             g.circle(cx0 + 30.0, y + rh / 2.0, 6.0, dot);
             // the name over its times: the column beside the rail is too narrow for both in a row
-            g.text(F::Semi, 20.0, name, cx0 + 48.0, y + 22.0, color::WHITE, Align::Left);
-            g.text(F::Med, 16.0, &format!("{} – {}", at(*a), at(*b)), cx0 + 48.0, y + 43.0, 0xb3ffffff, Align::Left);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, name, cx0 + 48.0, y + 28.0, color::WHITE, Align::Left);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &format!("{} – {}", at(*a), at(*b)), cx0 + 48.0, y + 56.0, 0xb3ffffff, Align::Left);
             let (chip, col) = if now >= *a && now < *b {
                 ("Now".to_string(), dot)
             } else if now < *a {
@@ -1833,7 +1841,7 @@ impl Stock {
             } else {
                 ("Done".to_string(), 0x55ffffff)
             };
-            g.text(F::Semi, 18.0, &chip, cx0 + cw - 24.0, y + 32.0, col, Align::Right);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &chip, cx0 + cw - 24.0, y + 42.0, col, Align::Right);
             if i + 1 < rows {
                 g.rect(cx0 + 48.0, y + rh, cw - 72.0, 1.0, 0x22ffffff);
             }
