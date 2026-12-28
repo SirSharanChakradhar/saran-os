@@ -132,9 +132,6 @@ fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
     let r = radius(w, h, r);
     g.focus(x, y, w, h, r);
-    // a crisp white rim just outside the edge: readable on any wallpaper (the glow alone
-    // was lost on busy photos)
-    g.outline(x - 2.5, y - 2.5, w + 5.0, h + 5.0, r + 2.5, 3.5, color::WHITE);
 }
 
 // ---------------------------------------------------------------- grid sizes

@@ -4350,6 +4350,8 @@ fn main() {
                 log(&format!("woke from deep sleep ({})", saranpod_hw::journal::battery()));
                 off_since = None;
                 woke_at = Some(Instant::now());
+                // the sleep itself is not a stall: presses made as it wakes count
+                pass_start = Instant::now();
                 screen_on = true;
                 app.standby = false;
                 app.last_input = Instant::now();
