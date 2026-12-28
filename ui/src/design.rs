@@ -168,7 +168,7 @@ pub const TITLE: f32 = size::BODY;
 /// Inside padding of a widget or folder.
 pub const PAD: f32 = 28.0;
 /// How much a focused tile grows.
-pub const LIFT: f32 = 1.01;
+pub const LIFT: f32 = 1.0; // nothing grows when focused: the glow alone shows it
 /// How big an app's picture is on its tile.
 pub const ICON_ART: f32 = 0.69;
 
