@@ -5,8 +5,11 @@
 //!   two words          the same, for a phrase
 //!   example.com        an entry with a dot is found anywhere, links included
 //! Words in scripts whose vowel signs aren't letters (Telugu, Hindi…) are found anywhere too.
-//! With no file, nothing is hidden.
+//! Adult words (ADULT) are always hidden, file or not: Saran is meant to be safe to hand to anyone.
 use crate::{DATA_DIR, Item};
+
+/// Always hidden, for everyone.
+const ADULT: [&str; 7] = ["nsfw", "porn", "xxx", "hentai", "nude", "nudes", "onlyfans"];
 
 struct Hidden {
     words: Vec<String>,    // whole words and phrases
@@ -17,7 +20,7 @@ fn hidden() -> &'static Hidden {
     static H: std::sync::OnceLock<Hidden> = std::sync::OnceLock::new();
     H.get_or_init(|| {
         let t = std::fs::read_to_string(format!("{DATA_DIR}/hidden.txt")).unwrap_or_default();
-        let mut h = Hidden { words: vec![], anywhere: vec![] };
+        let mut h = Hidden { words: ADULT.iter().map(|w| w.to_string()).collect(), anywhere: vec![] };
         for l in t.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             if l.contains('.') || !l.is_ascii() {
                 h.anywhere.push(l);
