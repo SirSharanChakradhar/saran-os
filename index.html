@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Saran OS for the TrimUI Brick</title>
+<meta name="description" content="A small operating system for the TrimUI Brick, written in Rust. Try it in your browser.">
+<meta property="og:title" content="Saran OS">
+<meta property="og:description" content="A small operating system for the TrimUI Brick. Press the buttons and try it.">
+<meta property="og:image" content="https://sirsharanchakradhar.github.io/saran-os/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.png">
+<style>
+@font-face{font-family:Figtree;src:url(f/medium.otf);font-weight:400 500;font-display:swap}
+@font-face{font-family:Figtree;src:url(f/bold.otf);font-weight:600 800;font-display:swap}
+:root{--bg:#f4f1ee;--ink:#1d1a19;--soft:#69615d;--card:#fff;--line:#0000001a;--red:#c8102e;--body1:#fbfaf9;--body2:#dedad6;--key1:#fff;--key2:#cfcac5;--keyink:#5b5450;--edge:#b9b3ad}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0b0c;--ink:#f6f1ee;--soft:#a69d98;--card:#1a1718;--line:#ffffff1f;--red:#ff5168;--body1:#4b4849;--body2:#2c2a2b;--key1:#5c595a;--key2:#2d2b2c;--keyink:#d8d2ce;--edge:#1c1a1b}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 18px/1.55 Figtree,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main,header,footer{max-width:1120px;margin:0 auto;padding:0 20px}
+a{color:var(--red)}
+h1,h2,h3{line-height:1.08;letter-spacing:-.025em;margin:0;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(44px,7vw,84px)}
+h2{font-size:clamp(32px,4.6vw,52px)}
+h3{font-size:22px;letter-spacing:-.01em}
+p{margin:.6em 0;max-width:62ch}
+.soft{color:var(--soft)}
+header{display:flex;gap:18px;align-items:center;padding-top:18px;padding-bottom:18px}
+header b{font-size:20px;margin-right:auto;display:flex;gap:10px;align-items:center}
+header img{width:32px;height:32px;border-radius:8px}
+header a{color:var(--ink);text-decoration:none;font-size:16px;padding:8px 0}
+header a:hover{text-decoration:underline}
+section{padding:72px 0 0}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:56px;align-items:center;padding-top:28px}
+.btn{display:inline-block;background:var(--red);color:#fff;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:999px}
+@media(prefers-color-scheme:dark){.btn{color:#1a0509}}
+.btn.two{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+/* the Brick */
+.brick{width:100%;max-width:430px;margin:0 auto;aspect-ratio:73.2/109.9;position:relative;border-radius:7% 7% 8% 8%/5% 5% 5.5% 5.5%;background:linear-gradient(170deg,var(--body1),var(--body2));box-shadow:0 0 0 1px var(--edge),inset 0 2px 1px #ffffff55,0 40px 60px -28px #0009;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.glass{position:absolute;left:0;right:0;top:0;height:53.6%;background:#050505;border-radius:7% 7% 0 0/9.3% 9.3% 0 0;padding:4.2% 4.6% 0}
+.scr{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:#000;border-radius:3px}
+.scr img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.k{position:absolute;border:0;padding:0;color:var(--keyink);background:linear-gradient(160deg,var(--key1),var(--key2));box-shadow:0 0 0 1px var(--edge),0 3px 5px #0004;font:700 15px Figtree,system-ui,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.k:active,.k.on{transform:translateY(2px);box-shadow:0 0 0 1px var(--edge),0 0 1px #0004;filter:brightness(.92)}
+.k:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.dot{border-radius:50%;width:12.4%;aspect-ratio:1}
+.sm{border-radius:50%;width:9%;aspect-ratio:1;font-size:10px}
+.pad{position:absolute;left:9%;top:58.5%;width:27%;aspect-ratio:1}
+.pad .k{width:34%;height:34%;box-shadow:0 0 0 1px var(--edge)}
+.led{position:absolute;width:9%;height:2.1%;top:58.6%;border-radius:99px;background:#48e0d4;box-shadow:0 0 12px #48e0d4aa}
+.shoulder{border-radius:10px;height:44px;width:64px;top:-34px;z-index:-1}
+.grille{position:absolute;width:11%;height:2.6%;background:radial-gradient(circle,var(--keyink) 32%,transparent 36%) 0 0/20% 50%;opacity:.55}
+.brand{position:absolute;left:9%;top:55.2%;font-size:9px;font-weight:700;letter-spacing:.06em;opacity:.45}
+.wrap{position:relative;padding-top:40px;z-index:0}
+#say{min-height:3.1em;text-align:center;margin:20px auto 0;max-width:430px;font-size:17px}
+#say b{font-weight:700}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 14px;scrollbar-width:thin}
+.chips button{flex:none;font:600 16px Figtree,system-ui,sans-serif;padding:10px 17px;min-height:44px;border-radius:99px;border:0;background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chips button:focus-visible,.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.big{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px;align-items:center;margin-top:28px}
+.big img,.shots img{width:100%;height:auto;display:block;border-radius:18px;background:#000}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px 20px;margin-top:32px}
+.shots figure{margin:0}
+.shots figcaption{margin-top:10px;color:var(--soft);font-size:17px}
+.shots b{color:var(--ink)}
+ol.steps{list-style:none;padding:0;margin:32px 0 0;counter-reset:s}
+ol.steps>li{counter-increment:s;display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 16px;padding:22px 0;border-top:1px solid var(--line)}
+ol.steps>li::before{content:counter(s);font-size:44px;font-weight:800;line-height:1;color:var(--red);grid-row:span 3}
+.note{background:var(--card);border-radius:18px;padding:18px 22px;box-shadow:inset 0 0 0 1px var(--line);margin-top:22px}
+.note p{margin:.2em 0}
+code{font:500 .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+details{border-top:1px solid var(--line);padding:16px 0}
+summary{font-weight:700;font-size:19px;cursor:pointer}
+.nums{display:flex;flex-wrap:wrap;gap:28px 56px;margin:32px 0 8px}
+.nums b{display:block;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.03em}
+footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
+@media(max-width:900px){.hero,.big{grid-template-columns:minmax(0,1fr);gap:32px}.hero{padding-top:8px}header a.h{display:none}section{padding-top:60px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><b><img src="icon.png" alt="">Saran OS</b><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
+<main>
+<section class="hero" style="padding-top:12px">
+<div>
+<h1>A small OS for a small Brick.</h1>
+<p style="font-size:21px">Saran OS gives the TrimUI Brick a new home screen, a music player, Control Centre, Settings and everyday apps, all in one design. It is written in Rust.</p>
+<p class="soft">The Brick here works. Press its buttons, tap an icon on its screen, or use your keyboard: arrows, <code>Enter</code> for A, <code>Esc</code> for B, <code>Space</code> for START.</p>
+<div class="row"><a class="btn" href="#install">Install it</a><a class="btn two" href="https://github.com/SirSharanChakradhar/saran-os">See the code</a></div>
+</div>
+<div>
+<div class="wrap">
+<div class="brick" id="brick">
+<button class="k shoulder" style="left:7%" data-b="l1" aria-label="L1">L1</button>
+<button class="k shoulder" style="right:7%" data-b="r1" aria-label="R1">R1</button>
+<div class="glass"><div class="scr" id="scr"><img id="img" src="s/p1.webp" alt="Saran OS Home screen" width="1024" height="768"></div></div>
+<span class="brand">TRIMUI BRICK</span>
+<div class="pad">
+<button class="k" style="left:33%;top:0;border-radius:22% 22% 0 0" data-b="up" aria-label="Up"></button>
+<button class="k" style="left:0;top:33%;border-radius:22% 0 0 22%" data-b="left" aria-label="Left"></button>
+<button class="k" style="left:66%;top:33%;border-radius:0 22% 22% 0" data-b="right" aria-label="Right"></button>
+<button class="k" style="left:33%;top:66%;border-radius:0 0 22% 22%" data-b="down" aria-label="Down"></button>
+<span class="k" style="left:33%;top:33%;box-shadow:none;cursor:default"></span>
+</div>
+<span class="led" style="left:39.5%"></span><span class="led" style="left:51.5%"></span>
+<button class="k dot" style="left:72.8%;top:60%" data-b="x" aria-label="X">X</button>
+<button class="k dot" style="left:61%;top:68%" data-b="y" aria-label="Y">Y</button>
+<button class="k dot" style="left:84.4%;top:68%" data-b="a" aria-label="A">A</button>
+<button class="k dot" style="left:72.8%;top:76%" data-b="b" aria-label="B">B</button>
+<button class="k sm" style="left:32.5%;top:87%" data-b="select" aria-label="Select">SEL</button>
+<button class="k sm" style="left:45.5%;top:87%" data-b="menu" aria-label="Menu">MENU</button>
+<button class="k sm" style="left:58.5%;top:87%" data-b="start" aria-label="Start">START</button>
+<span class="grille" style="left:10%;top:89%"></span><span class="grille" style="right:10%;top:92%"></span>
+</div>
+</div>
+<p id="say" aria-live="polite"></p>
+</div>
+</section>
+
+<section id="music">
+<h2>One song, seventeen ways</h2>
+<p>Play your own Navidrome library, or songs from the SD card. Pick how Now Playing looks, and change it whenever you like.</p>
+<div class="chips" id="np" role="group" aria-label="Now Playing styles"></div>
+<div class="big"><img id="npimg" src="s/n1.webp" alt="Now Playing, Cover style" width="1024" height="768"><div><h3 id="npname">Cover</h3><p id="npsay"></p></div></div>
+</section>
+
+<section id="look">
+<h2>Make it yours</h2>
+<p>Four looks for every card and panel, an accent colour, your own wallpaper and 28 free fonts.</p>
+<div class="chips" id="lk" role="group" aria-label="Looks"></div>
+<div class="big"><img id="lkimg" loading="lazy" src="s/p1.webp" alt="Home in the Glass look" width="1024" height="768"><div><h3 id="lkname">Glass</h3><p id="lksay"></p></div></div>
+</section>
+
+<section id="apps">
+<h2>What's on it</h2>
+<div class="shots">
+<figure><img loading="lazy" src="s/w1.webp" width="1024" height="768" alt="Widgets page with weather, battery, panchang and calendar"><figcaption><b>Widgets.</b> Weather, panchang, clocks, calendar, battery, notes and more. Put them on Home, in the size you like.</figcaption></figure>
+<figure><img loading="lazy" src="s/cc0.webp" width="1024" height="768" alt="Control Centre"><figcaption><b>Control Centre.</b> Wi-Fi, Bluetooth, brightness, volume and the song that's playing, one press away.</figcaption></figure>
+<figure><img loading="lazy" src="s/spot2.webp" width="1024" height="768" alt="Search for nebula finds songs"><figcaption><b>Search.</b> Apps, settings, songs, notes, sums and today's tithi from one box.</figcaption></figure>
+<figure><img loading="lazy" src="s/pan.webp" width="1024" height="768" alt="Panchang app"><figcaption><b>Panchang.</b> Tithi, nakshatra, sunrise and Rahu Kalam, worked out on the Brick for where you are.</figcaption></figure>
+<figure><img loading="lazy" src="s/wea.webp" width="1024" height="768" alt="Weather app"><figcaption><b>Weather.</b> The next hours and the next seven days.</figcaption></figure>
+<figure><img loading="lazy" src="s/gal.webp" width="1024" height="768" alt="Gallery app with space photos"><figcaption><b>Gallery.</b> Your pictures, screenshots and wallpapers.</figcaption></figure>
+<figure><img loading="lazy" src="s/sto.webp" width="1024" height="768" alt="Store app"><figcaption><b>Store.</b> Ten more apps made for Saran: a reading browser, radio, podcasts, news and others.</figcaption></figure>
+<figure><img loading="lazy" src="s/cal.webp" width="1024" height="768" alt="Calendar app"><figcaption><b>Calendar.</b> The month, with the Hindu calendar beside it.</figcaption></figure>
+<figure><img loading="lazy" src="s/set4.webp" width="1024" height="768" alt="Settings app"><figcaption><b>Settings.</b> Laid out like a phone's, so you already know your way around.</figcaption></figure>
+</div>
+</section>
+
+<section id="rust">
+<h2>Written in Rust</h2>
+<p>Home, Music, the system service, remote login and every Saran app are one Rust codebase, compiled for the Brick. What isn't Rust is small: the start-up scripts, and BusyBox for command-line tools the firmware leaves out. No web views, no Python and no Electron on the device.</p>
+<div class="nums"><div><b>45,000</b><span class="soft">lines of Rust</span></div><div><b>5 MB</b><span class="soft">Home, Settings and all built-in apps</span></div><div><b>335</b><span class="soft">open-source libraries, none under the GPL</span></div></div>
+<div class="shots">
+<div><h3>Fast</h3><p class="soft">Compiled ahead of time with no garbage collector. Screens are redrawn when something changes, not all the time, which saves battery.</p></div>
+<div><h3>Safer by design</h3><p class="soft">Rust's compiler rules out whole kinds of memory bugs. The few parts that must talk to the hardware directly are marked <code>unsafe</code> in the code, so they are easy to find and check.</p></div>
+<div><h3>Private</h3><p class="soft">Accounts and keys stay in a folder only the system can read, never on the SD card. Store apps run in their own sandbox. Remote login works with a public key only, never a password.</p></div>
+</div>
+</section>
+
+<section id="install">
+<h2>Install it, step by step</h2>
+<p>You need a TrimUI Brick, its SD card and a computer. It takes about five minutes. Saran goes into the Brick's internal memory and doesn't change anything else on your card.</p>
+<div class="note" id="rel"><p><b>The first public download isn't out yet.</b> It will appear on the <a href="https://github.com/SirSharanChakradhar/saran-os/releases">Releases page</a>. Until then you can <a href="https://github.com/SirSharanChakradhar/saran-os/blob/master/docs/building.md">build it yourself</a> and follow the same steps.</p></div>
+<ol class="steps">
+<li><h3>Back up your SD card</h3><p>Copy your games, saves and music to your computer first. Saran doesn't touch them, but a backup is always a good idea before changing a system.</p></li>
+<li><h3>Download Saran OS</h3><p>Get <code>saran-os-&lt;version&gt;.zip</code> from the <a href="https://github.com/SirSharanChakradhar/saran-os/releases">Releases page</a>. It is about 15 MB.</p></li>
+<li><h3>Unzip it onto the SD card</h3><p>Put the Brick's SD card in your computer and unzip the file onto the top level of the card, not inside another folder. You should now see a folder called <code>SaranOS</code> there.</p></li>
+<li><h3>Put the card back and open the installer</h3><p>Start the Brick. In the stock menu go to <b>Apps</b> and open <b>Install Saran OS</b>. Keep it charged or plugged in while it works.</p></li>
+<li><h3>Wait about half a minute</h3><p>The Brick restarts by itself, into Saran.</p></li>
+<li><h3>Connect to Wi-Fi</h3><p>Open <b>Settings › Wi-Fi</b>. Saran then sets your time zone and downloads its icon pack (about 84 MB) in the background. Until that finishes, some icons look plain.</p></li>
+<li><h3>Add your music</h3><p>Copy songs into the <code>Music</code> folder on the card, or connect your own <a href="https://www.navidrome.org">Navidrome</a> server in <b>Settings › Music</b>.</p></li>
+</ol>
+<div style="margin-top:28px">
+<details><summary>How do I update?</summary><p>The same way: unzip the new version onto the card and open <b>Install Saran OS</b> again. Your settings stay.</p></details>
+<details><summary>How do I go back to the stock system?</summary><p>Put an empty file named <code>saranpod-off</code> at the top level of the SD card and restart: the Brick starts the stock way. To take Saran off completely, then open <b>Remove Saran OS</b> under Apps.</p></details>
+<details><summary>Something went wrong. Where do I look?</summary><p>The installer writes everything it did to <code>SaranOS/install.log</code> on the card. Open an <a href="https://github.com/SirSharanChakradhar/saran-os/issues">issue</a> and attach it.</p></details>
+<details><summary>Does it work on other devices?</summary><p>No. Saran is made for the TrimUI Brick, and the installer stops if it doesn't find TrimUI firmware.</p></details>
+<details><summary>Do my .pak apps still work?</summary><p>Yes. Put them in <code>Tools/tg5040</code> on the SD card and they show up in the App Library.</p></details>
+</div>
+</section>
+</main>
+<footer>
+<p>Saran OS is free and open source under the MIT licence. The screens on this page are real, taken from Saran running with made-up songs and notes.</p>
+<p>Space pictures: NASA, ESA, CSA, STScI, JPL-Caltech and the Hubble, Webb, SDO and International Space Station teams. Icons: <a href="https://github.com/MiepHD/cuscon">Cuscon</a> by MiepHD, CC BY-NC-ND 4.0. Font: Figtree, SIL Open Font License. Weather: Open-Meteo.</p>
+<p>A personal project. Not made or endorsed by TrimUI, NASA, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.</p>
+</footer>
+<script>
+"use strict";
+// Every screen is a real picture; G says which button leads where, as on the Brick.
+const G={},T={};
+const ICON=["Music","Gallery","Notes","Weather","Panchang","Calendar","Clock","Calculator","Files","Store","Battery","Settings"];
+const OPEN=["mu0","gal","not","wea","pan","cal","clk","calc","fil","sto","bat","set1"];
+for(const s of["p","h"]){
+  const o=s=="p"?"h":"p";
+  for(let i=0;i<12;i++){
+    const c=i%6,top=i<6;
+    G[s+i]={a:OPEN[i],left:c?s+(i-1):"w0",right:c<5?s+(i+1):"lib",up:top?s+(c<4?"_mus":"_wx"):s+(i-6),down:top?s+(i+6):0,start:o+i,select:"cc0",x:"spot"};
+    T[s+i]="<b>"+ICON[i]+".</b> A opens it. "+(s=="p"?"START plays the music.":"START pauses the music.");
+  }
+  G[s+"_mus"]={a:"n1",right:s+"_wx",down:s+"2",up:"cc0",start:o+"_mus",select:"cc0",x:"spot"};
+  G[s+"_wx"]={a:"wea",left:s+"_mus",down:s+"4",up:"cc0",start:o+"_wx",select:"cc0",x:"spot"};
+  T[s+"_mus"]="<b>The song.</b> A opens Now Playing. Up again opens Control Centre.";
+  T[s+"_wx"]="<b>Weather widget.</b> A opens Weather.";
+}
+for(const k in G)if(k[0]=="p"){G[k].r1="w0"}
+for(const k in G)if(k[0]=="h"){G[k].r1=G[k].l1=k;}
+const app=(k,t,m)=>{G[k]=Object.assign({b:"@",menu:"@"},m||{});T[k]=t};
+app("cc0","<b>Control Centre.</b> B closes it.",{right:"cc1",select:"@"});app("cc1","<b>Control Centre.</b> The song that's playing.",{left:"cc0",select:"@"});
+app("w0","<b>Widgets.</b> Move around with the D-pad. R1 goes on to the App Library.",{right:"w1",l1:"@",r1:"lib"});
+app("w1","<b>Widgets.</b> Battery. Down for the calendar.",{left:"w0",down:"w2",l1:"@",r1:"lib"});
+app("w2","<b>Widgets.</b> The calendar is already on Home, so it has a green tick.",{up:"w1",l1:"@",r1:"lib"});
+app("lib","<b>App Library.</b> Every app, sorted into folders.",{l1:"w0",r1:"@"});
+app("spot","<b>Search.</b> Press Y to type \u201cnebula\u201d.",{y:"spot2"});app("spot2","<b>Search.</b> It found two songs. B goes back.",{b:"spot"});
+app("gal","<b>Gallery.</b> A opens the picture.",{a:"gal1"});app("gal1","<b>The Sun.</b> R1 for the next picture.",{b:"gal",r1:"gal2",right:"gal2"});app("gal2","<b>Blue Marble.</b> L1 goes back one.",{b:"gal",l1:"gal1",left:"gal1"});
+app("not","<b>Notes.</b> From your own Memos server. A opens one.",{a:"not1"});app("not1","<b>Things to pack.</b> B goes back.",{b:"not"});
+app("cal","<b>Calendar.</b> R1 for next month.",{r1:"cal1"});app("cal1","<b>Calendar.</b> L1 for last month.",{l1:"cal"});
+app("clk","<b>Clock.</b> R1 for the stopwatch.",{r1:"clk1"});app("clk1","<b>Stopwatch.</b> R1 for the timer.",{l1:"clk",r1:"clk2"});app("clk2","<b>Timer.</b> L1 goes back.",{l1:"clk1"});
+app("wea","<b>Weather.</b> B goes Home.");app("pan","<b>Panchang.</b> Today's tithi, nakshatra and timings.");app("calc","<b>Calculator.</b> B goes Home.");app("bat","<b>Battery.</b> B goes Home.");
+app("fil","<b>Files.</b> A opens the SD card.",{a:"fil1"});app("fil1","<b>SD Card.</b> B goes back.",{b:"fil"});
+app("sto","<b>Store.</b> R1 for the list of apps.",{r1:"sto1"});app("sto1","<b>Store.</b> L1 goes back to Today.",{l1:"sto"});
+app("set1","<b>Settings.</b> Down for the next page.",{down:"set2"});app("set2","<b>Bluetooth.</b> Keep going down.",{up:"set1",down:"set3"});app("set3","<b>Sound.</b>",{up:"set2",down:"set4"});app("set4","<b>Display.</b> B goes Home.",{up:"set3"});
+app("mu0","<b>Music.</b> A plays the album. R1 for all albums.",{r1:"mu1",a:"mplay"});app("mu1","<b>Albums.</b> A opens one.",{l1:"mu0",r1:"mu2",a:"mua"});app("mu2","<b>Artists.</b>",{l1:"mu1",r1:"mu3"});app("mu3","<b>Playlists.</b> And your favourites.",{l1:"mu2"});app("mplay","<b>Now Playing.</b> B goes back to Music.",{b:"mu0"});app("mua","<b>Andromeda Drive.</b> A plays it.",{b:"mu1",a:"mplay"});
+const S=[["Classic","The cover on the left, everything else on the right."],["Cover","The album cover fills the whole screen."],["Glass","One pane of glass over the colours of the cover."],["Minimal","Mostly the name of the song."],["Saran","The cover melts into the page, with the sound quality spelled out."],["Island","Small and wide, with sound bars."],["Card","A little player in a card."],["Retro","Stars and blue sliders, like a music player from long ago."],["Classic v2","A big cover, with what's next."],["Classic v3","The same idea, standing up."],["Lyrics","Words that follow the song."],["Square","Controls on top of a square cover."],["Noir","Black, with a thin bright rim. Easy on the battery."],["StandBy","Big and simple, to read from across the room."],["Tinted","One flat colour, taken from the cover."],["Duo","The cover, the line being sung, and L1 and R1 to skip."],["Queue","What's playing and everything after it."]];
+S.forEach((s,i)=>app("n"+i,"<b>Now Playing: "+s[0]+".</b> SELECT for the next style.",{select:"n"+(i+1)%17}));
+["n1","n1b","n1c","n1d"].forEach((k,i,a)=>{if(i)app(k,"<b>Now Playing.</b> L1 and R1 skip songs.",{select:"n2"});G[k].r1=a[(i+1)%4];G[k].l1=a[(i+3)%4]});
+T.n1="<b>Now Playing.</b> L1 and R1 skip songs, SELECT changes the style.";
+
+const img=document.getElementById("img"),say=document.getElementById("say"),src=k=>"s/"+k+".webp",cache={};
+let cur="p1",home="p1";
+function load(k){if(!cache[k]){const i=new Image;i.src=src(k);cache[k]=i}return cache[k]}
+function near(){for(const t of Object.values(G[cur]))if(t)load(t=="@"?home:t)}
+function show(k){
+  if(k=="@")k=home;
+  if(/^[ph](\d|_)/.test(k))home=k;
+  cur=k;const i=load(k),put=()=>{if(cur==k){img.src=src(k);img.alt="Saran OS: "+say.textContent;near()}};
+  say.innerHTML=T[k];i.complete?put():i.onload=put;
+}
+function press(b){
+  const e=document.querySelector('[data-b="'+b+'"]');if(e){e.classList.add("on");setTimeout(()=>e.classList.remove("on"),110)}
+  const t=G[cur][b];if(t)show(t);
+}
+document.querySelectorAll("[data-b]").forEach(e=>e.addEventListener("click",()=>press(e.dataset.b)));
+const K={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",Enter:"a",Escape:"b",Backspace:"b"," ":"start",a:"a",b:"b",x:"x",y:"y",l:"l1",r:"r1",m:"menu",s:"select"};
+addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const b=K[e.key]||K[e.key.toLowerCase()],r=document.getElementById("brick").getBoundingClientRect();
+  if(!b||r.bottom<80||r.top>innerHeight-80)return;                  // the Brick isn't in view: normal keys
+  if(/^(A|SUMMARY)$/.test(e.target.tagName)||(e.target.tagName=="BUTTON"&&(e.key=="Enter"||e.key==" ")))return;
+  e.preventDefault();press(b);
+});
+// a tap on Home's own icons and cards opens them
+document.getElementById("scr").addEventListener("click",e=>{
+  if(!/^[ph](\d|_)/.test(cur)){press("a");return}
+  const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,s=cur[0];
+  if(y<.1)return show("cc0");
+  if(y<.5){show(s+(x<.655?"_mus":"_wx"));return press("a")}
+  const i=Math.min(5,Math.floor(x*6))+(y<.73?0:6);show(s+i);press("a");
+});
+function chips(id,list,first,pick){const w=document.getElementById(id);list.forEach((s,i)=>{const b=document.createElement("button");b.type="button";b.textContent=s[0];b.setAttribute("aria-pressed",i==first);b.onclick=()=>{[...w.children].forEach(c=>c.setAttribute("aria-pressed",c==b));pick(i)};w.append(b)})}
+const el=x=>document.getElementById(x);
+chips("np",S,1,i=>{el("npimg").src=src("n"+i);el("npimg").alt="Now Playing, "+S[i][0]+" style";el("npname").textContent=S[i][0];el("npsay").textContent=S[i][1]});el("npsay").textContent=S[1][1];
+const L=[["Glass","Clear panes with a soft edge, over your wallpaper.","p1"],["Noir","Black cards with a thin bright rim.","k_noir"],["Liquid Clear","Clear glass that bends the wallpaper at its edges.","k_liquid"],["Liquid Tinted","The same glass, darker, so text stands out more.","k_tinted"]];
+chips("lk",L,0,i=>{el("lkimg").src=src(L[i][2]);el("lkimg").alt="Home in the "+L[i][0]+" look";el("lkname").textContent=L[i][0];el("lksay").textContent=L[i][1]});el("lksay").textContent=L[0][1];
+show("p1");
+</script>
+</body>
+</html>
