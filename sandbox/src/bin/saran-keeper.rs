@@ -70,14 +70,39 @@ fn ask(what: &str) -> Option<String> {
 
 fn open(cmd: &str) -> i32 {
     if may_hide(cmd) && !cmd.contains('\n') {
-        if let Some(code) = ask(&format!("open {cmd}")).and_then(|t| t.trim().parse().ok()) {
-            return code;
+        if let Some(t) = ask(&format!("open {cmd}")) {
+            // no code: the keeper stopped while the app was open. Starting it again would put
+            // two of it on the screen, so what was open closes and Home comes back
+            return t.trim().parse().unwrap_or_else(|_| {
+                orphans();
+                1
+            });
         }
     }
     // someone else's app, or no keeper: straight, as ever
     let e = Command::new("/bin/sh").arg("-c").arg(cmd).exec();
     eprintln!("saran-keeper: {e}");
     127
+}
+
+/// Close the apps of a keeper that is gone (their process numbers are in PICS/pid-<number>).
+fn orphans() {
+    let pids: Vec<i32> = std::fs::read_dir(PICS).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("pid-")).filter_map(|f| {
+        let pid = std::fs::read_to_string(f.path()).ok()?.parse().ok()?;
+        let _ = std::fs::remove_file(f.path());
+        // still the app, not a later program with its number
+        let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        env.split(|b| *b == 0).any(|v| v.starts_with(b"SARAN_HIDE_FD=")).then_some(pid)
+    }).collect();
+    let there = || pids.iter().any(|p| Path::new(&format!("/proc/{p}")).exists());
+    pids.iter().for_each(|p| unsafe { libc::kill(-p, libc::SIGTERM); });
+    for _ in 0..40 {
+        if !there() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    pids.iter().for_each(|p| unsafe { libc::kill(-p, libc::SIGKILL); });
 }
 
 /// The app folder in Home's command for a Store app: …/saran-sandbox '<folder>' sh '<launch.sh>'
@@ -111,6 +136,7 @@ fn serve() -> i32 {
         return 0; // one is running
     }
     let _ = std::fs::remove_file(SOCK);
+    orphans();
     let _ = std::fs::remove_dir_all(PICS);
     let _ = std::fs::create_dir_all(PICS);
     let Ok(l) = UnixListener::bind(SOCK) else {
@@ -215,6 +241,7 @@ impl Keeper {
         let (n, pid) = (g.0, child.id() as i32);
         // short of memory, an app goes before Home and the music
         let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "500");
+        let _ = std::fs::write(format!("{PICS}/pid-{n}"), pid.to_string());
         g.1.push(App { n, cmd: cmd.into(), pid, link: mine.try_clone().map_err(|e| e.to_string())?, hidden: false, since: Instant::now(), ended: None });
         let k = self.clone();
         std::thread::spawn(move || k.listen(n, mine));
@@ -222,6 +249,7 @@ impl Keeper {
         std::thread::spawn(move || {
             use std::os::unix::process::ExitStatusExt;
             let code = child.wait().map(|s| s.code().unwrap_or(128 + s.signal().unwrap_or(0))).unwrap_or(1);
+            let _ = std::fs::remove_file(format!("{PICS}/pid-{n}"));
             let mut g = k.apps.lock().unwrap();
             // hidden: nobody is waiting for it, so it goes from the list here
             if let Some(i) = g.1.iter().position(|a| a.n == n) {
@@ -297,5 +325,14 @@ mod tests {
         k.answer("close all");
         assert_eq!(k.answer("list"), "");
         assert!(!Path::new(&format!("{PICS}/2")).exists());
+        // the keeper gone while an app is open: the app closes; a stranger's number is left alone
+        let mut g = k.apps.lock().unwrap();
+        let n = k.start(&mut g, "exec sleep 30").unwrap();
+        let pid = g.1.last().unwrap().pid;
+        drop(g);
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::write(format!("{PICS}/pid-99"), std::process::id().to_string()).unwrap();
+        orphans();
+        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "app {n} is still open");
     }
 }
