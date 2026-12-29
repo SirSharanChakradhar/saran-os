@@ -10,17 +10,21 @@
 <meta property="og:image" content="https://sirsharanchakradhar.github.io/saran-os/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#b94700" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0d0b0c" media="(prefers-color-scheme:dark)">
 <style>
 @font-face{font-family:Figtree;src:url(f/medium.otf);font-weight:400 500;font-display:swap}
 @font-face{font-family:Figtree;src:url(f/bold.otf);font-weight:600 800;font-display:swap}
-:root{--bg:#f4f1ee;--ink:#1d1a19;--soft:#69615d;--card:#fff;--line:#0000001a;--red:#c8102e;--body1:#fbfaf9;--body2:#dedad6;--key1:#fff;--key2:#cfcac5;--keyink:#5b5450;--edge:#b9b3ad}
-@media(prefers-color-scheme:dark){:root{--bg:#0d0b0c;--ink:#f6f1ee;--soft:#a69d98;--card:#1a1718;--line:#ffffff1f;--red:#ff5168;--body1:#4b4849;--body2:#2c2a2b;--key1:#5c595a;--key2:#2d2b2c;--keyink:#d8d2ce;--edge:#1c1a1b}}
+:root{--bg:#f4f1ee;--ink:#1d1a19;--soft:#69615d;--card:#fff;--line:#0000001a;--acc:#b94700;--onacc:#fff;--body1:#fbfaf9;--body2:#dedad6;--key1:#fff;--key2:#cfcac5;--keyink:#5b5450;--edge:#b9b3ad}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0b0c;--ink:#f6f1ee;--soft:#a69d98;--card:#1a1718;--line:#ffffff1f;--acc:#ff8a3d;--onacc:#1d0f05;--body1:#4b4849;--body2:#2c2a2b;--key1:#5c595a;--key2:#2d2b2c;--keyink:#d8d2ce;--edge:#1c1a1b}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 18px/1.55 Figtree,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main,header,footer{max-width:1120px;margin:0 auto;padding:0 20px}
-a{color:var(--red)}
+a,.acc{color:var(--acc)}
 h1,h2,h3{line-height:1.08;letter-spacing:-.025em;margin:0;font-weight:800;text-wrap:balance}
 h1{font-size:clamp(44px,7vw,84px)}
 h2{font-size:clamp(32px,4.6vw,52px)}
@@ -34,7 +38,7 @@ header a{color:var(--ink);text-decoration:none;font-size:16px;padding:8px 0}
 header a:hover{text-decoration:underline}
 section{padding:72px 0 0}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:56px;align-items:center;padding-top:28px}
-.btn{display:inline-block;background:var(--red);color:#fff;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:999px}
+.btn{display:inline-block;background:var(--acc);color:var(--onacc);text-decoration:none;font-weight:700;padding:13px 24px;border-radius:999px}
 @media(prefers-color-scheme:dark){.btn{color:#1a0509}}
 .btn.two{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
 .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
@@ -45,12 +49,12 @@ section{padding:72px 0 0}
 .scr img{position:absolute;inset:0;width:100%;height:100%;display:block}
 .k{position:absolute;border:0;padding:0;color:var(--keyink);background:linear-gradient(160deg,var(--key1),var(--key2));box-shadow:0 0 0 1px var(--edge),0 3px 5px #0004;font:700 15px Figtree,system-ui,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .k:active,.k.on{transform:translateY(2px);box-shadow:0 0 0 1px var(--edge),0 0 1px #0004;filter:brightness(.92)}
-.k:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.k:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 .dot{border-radius:50%;width:12.4%;aspect-ratio:1}
 .sm{border-radius:50%;width:9%;aspect-ratio:1;font-size:10px}
 .pad{position:absolute;left:9%;top:58.5%;width:27%;aspect-ratio:1}
 .pad .k{width:34%;height:34%;box-shadow:0 0 0 1px var(--edge)}
-.led{position:absolute;width:9%;height:2.1%;top:58.6%;border-radius:99px;background:#48e0d4;box-shadow:0 0 12px #48e0d4aa}
+.led{position:absolute;width:9%;height:2.1%;top:58.6%;border-radius:99px;background:#ff8a3d;box-shadow:0 0 12px #ff8a3daa}
 .shoulder{border-radius:10px;height:44px;width:64px;top:-34px;z-index:-1}
 .grille{position:absolute;width:11%;height:2.6%;background:radial-gradient(circle,var(--keyink) 32%,transparent 36%) 0 0/20% 50%;opacity:.55}
 .brand{position:absolute;left:9%;top:55.2%;font-size:9px;font-weight:700;letter-spacing:.06em;opacity:.45}
@@ -60,7 +64,7 @@ section{padding:72px 0 0}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 14px;scrollbar-width:thin}
 .chips button{flex:none;font:600 16px Figtree,system-ui,sans-serif;padding:10px 17px;min-height:44px;border-radius:99px;border:0;background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.chips button:focus-visible,.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.chips button:focus-visible,.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .big{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px;align-items:center;margin-top:28px}
 .big img,.shots img{width:100%;height:auto;display:block;border-radius:18px;background:#000}
 .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px 20px;margin-top:32px}
@@ -69,7 +73,7 @@ section{padding:72px 0 0}
 .shots b{color:var(--ink)}
 ol.steps{list-style:none;padding:0;margin:32px 0 0;counter-reset:s}
 ol.steps>li{counter-increment:s;display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 16px;padding:22px 0;border-top:1px solid var(--line)}
-ol.steps>li::before{content:counter(s);font-size:44px;font-weight:800;line-height:1;color:var(--red);grid-row:span 3}
+ol.steps>li::before{content:counter(s);font-size:44px;font-weight:800;line-height:1;color:var(--acc);grid-row:span 3}
 .note{background:var(--card);border-radius:18px;padding:18px 22px;box-shadow:inset 0 0 0 1px var(--line);margin-top:22px}
 .note p{margin:.2em 0}
 code{font:500 .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
@@ -90,7 +94,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <main>
 <section class="hero" style="padding-top:12px">
 <div>
-<h1>A small OS for a small Brick.</h1>
+<h1>A small OS for a <span class="acc">small Brick.</span></h1>
 <p style="font-size:21px">Saran OS gives the TrimUI Brick a new home screen, a music player, Control Centre, Settings and everyday apps, all in one design. It is written in Rust.</p>
 <p class="soft">The Brick here works. Press its buttons, tap an icon on its screen, or use your keyboard: arrows, <code>Enter</code> for A, <code>Esc</code> for B, <code>Space</code> for START.</p>
 <div class="row"><a class="btn" href="#install">Install it</a><a class="btn two" href="https://github.com/SirSharanChakradhar/saran-os">See the code</a></div>
@@ -187,8 +191,8 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <section id="features">
 <h2>Every feature</h2>
 <div class="shots feat">
-<div><h3>Home and looks</h3><ul><li>Two Home layouts, with extra pages of apps</li><li>Widgets in different sizes, on Home and on their own page</li><li>Control Centre, and an App Library sorted into folders</li><li>Search for apps, settings, songs, notes, sums and tithis</li><li>Four looks: Glass, Noir, Liquid Clear and Liquid Tinted</li><li>28 fonts, accent colours and your own wallpaper</li></ul></div>
-<div><h3>Music</h3><ul><li>Plays your Navidrome library, or songs on the SD card</li><li>Lossless and hi-res FLAC</li><li>17 Now Playing styles</li><li>Synced lyrics, favourites, playlists and Up Next</li><li>Album Flow and moving album covers</li><li>Plays to a TV or speaker over AirPlay and DLNA</li><li>Keeps playing when you leave the app</li></ul></div>
+<div><h3>Home and looks</h3><ul><li>Two Home layouts, with extra pages of apps</li><li>Widgets in different sizes, on Home and on their own page</li><li>Control Centre, and an App Library sorted into folders</li><li>Search for apps, settings, songs, notes, sums and tithis</li><li>Four looks: Glass, Noir, Liquid Clear and Liquid Tinted</li><li>Dark, Light or None on every page</li><li>Several apps open at once: Menu leaves one, Menu again shows them all</li><li>28 fonts, accent colours and your own wallpaper</li></ul></div>
+<div><h3>Music</h3><ul><li>Plays your Navidrome library, or songs on the SD card</li><li>Lossless and hi-res FLAC</li><li>17 Now Playing styles</li><li>Synced lyrics, favourites, play counts, playlists and Up Next</li><li>Album Flow and moving album covers</li><li>Plays to a TV or speaker over AirPlay and DLNA</li><li>Keeps playing when you leave the app</li></ul></div>
 <div><h3>Apps</h3><ul><li>Clock, Calculator, Calendar, Weather, Notes and Files</li><li>Panchang, Gallery, Battery, Fitness and Flashlight</li><li>Store: Browser, Radio, Podcasts, Videos, News, Hacker News, Lobsters, GitHub, Wi-Fi and Bluetooth scanners</li><li>Runs <code>.pak</code> apps, with their menus in Saran's style</li><li>An SDK to make your own</li></ul></div>
 <div><h3>Connects to</h3><ul><li>Navidrome, for music</li><li>Claude Code, to see usage and answer its questions</li><li>Memos, for notes, reminders and to-dos</li><li>Android TV, as a remote</li><li>Your Wi-Fi: speed test and a list of devices</li></ul></div>
 <div><h3>Comfort</h3><ul><li>Home mode speaks the hour in Telugu, warns before Rahu Kalam and reads reminders</li><li>Four text sizes and a warm screen for the night</li><li>Colour filters for people who see colours differently</li><li>Bluetooth, USB and wired sound</li><li>StandBy clock while charging</li></ul></div>
