@@ -1094,6 +1094,7 @@ struct App {
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
     standby: bool,        // the StandBy bedside screen is showing
+    last_move: Option<((Zone, usize), (Zone, usize), i32, i32)>, // Home's last d-pad move: from, to, which way
     pad: Option<(saranpod_ui::lock::Pad, owner::Then)>, // the passcode is asked for, and what comes after
     standby_since: Instant, // when StandBy came on (its screen-off timer)
     pub refresh: Option<Instant>, // clearing screen ghosting: a colour cycle runs since then
@@ -1182,6 +1183,18 @@ impl App {
 
     fn toast(&mut self, s: &str) {
         self.toast = Some((s.into(), Instant::now()));
+    }
+
+    /// Select item `i` of zone `z` on Home.
+    fn focus_home(&mut self, z: Zone, i: usize) {
+        self.zone = z;
+        match z {
+            Zone::Menu => self.menu_sel = i,
+            Zone::Dock => self.dock_sel = i,
+            Zone::Pin => self.pin_sel = i,
+            Zone::Grid => self.grid_sel = i,
+            Zone::Music => {}
+        }
     }
 
     /// Something only the owner may do: the passcode first.
@@ -3491,7 +3504,11 @@ fn shoulder(app: &mut App, d: i32) {
 
 /// From the App Library back to Home: the page next to it, the last.
 fn to_last_page(app: &mut App) {
-    app.cfg.page = if app.cfg.layout == 1 { app.cfg.home_more.len() } else { 0 };
+    let last = if app.cfg.layout == 1 { app.cfg.home_more.len() } else { 0 };
+    if app.cfg.layout == 1 && app.cfg.page == last {
+        return; // still the page you left: what you were on stays selected
+    }
+    app.cfg.page = last;
     app.zone = if app.cfg.page > 0 { Zone::Grid } else { Zone::Music };
     app.grid_sel = 0;
 }
@@ -3704,6 +3721,7 @@ fn main() {
         power_confirm: None,
         sleep_req: false,
         standby: false,
+        last_move: None,
         pad: None,
         standby_since: Instant::now(),
         refresh: None,
@@ -3888,10 +3906,18 @@ fn main() {
             app.cfg.page = 0;
             dirty = true;
         }
+        // something is always selected on Home (Menu, or a widget taken away, left nothing)
+        if app.cfg.layout == 1 {
+            let t = alive::targets(&app);
+            if !t.iter().any(|x| alive::focused(&app, x.0, x.1)) {
+                if let Some(&(z, i, _)) = t.first() {
+                    app.focus_home(z, i);
+                    dirty = true;
+                }
+            }
+        }
         // the lock screen: the code is needed and nothing has asked for it yet
-        if saranpod_ui::lock::locked() && !matches!(app.pad, Some((_, owner::Then::Unlock))) {
-            app.pad = Some((saranpod_ui::lock::Pad::new(saranpod_ui::lock::Ask::Unlock), owner::Then::Unlock));
-            (app.cc, app.a_down, app.home_edit, app.wmove) = (None, None, false, false);
+        if owner::ask_if_locked(&mut app) {
             (held, key_held) = (None, None);
             dirty = true;
         }
@@ -4345,7 +4371,7 @@ fn main() {
                                             app.np_style = saranpod_ui::nowplaying::load().0;
                                             app.now = true;
                                         } else {
-                                            // Album Alive: A always opens the Music app (X opens Now Playing)
+                                            // Album Alive: A always opens the Music app (a light button opens Now Playing)
                                             app.act(Act::Music);
                                         }
                                     }
@@ -4405,15 +4431,15 @@ fn main() {
                         B_R1 => {
                             media::send("next");
                         }
-                        // X opens Spotlight (on the music card it still opens Now Playing)
-                        B_X if home && !(app.zone == Zone::Music && app.music.song.is_some()) => {
+                        // X is always search (a light button is Now Playing)
+                        B_X if home => {
                             app.spot = Some(new_spot(&app));
                         }
                         // Album Alive: Y opens the App Library (its dock says so)
                         B_Y if home && app.cfg.layout == 1 => {
                             app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
                         }
-                        B_Y | B_X => {
+                        B_Y => {
                             if home && app.zone == Zone::Music && app.music.song.is_some() {
                                 app.np_style = saranpod_ui::nowplaying::load().0;
                                 app.now = true;
@@ -4549,6 +4575,18 @@ fn main() {
                         };
                         let cur = t.iter().position(|x| x.0 == app.zone && x.1 == cur_sel).unwrap_or(0);
                         let mut to = geo_move(&rects, cur, dx, dy);
+                        // left and right stay in the row: past its end is the next page
+                        if app.cfg.layout == 1 && dx != 0 && to.is_some_and(|k| rects[k].1 >= rects[cur].1 + rects[cur].3 || rects[k].1 + rects[k].3 <= rects[cur].1) {
+                            to = None;
+                        }
+                        // straight back the way you came: to where you were, not its neighbour
+                        let here = (app.zone, cur_sel);
+                        // (letting go of the d-pad comes here too, as no direction)
+                        if let Some((from, at, x, y)) = app.last_move.filter(|_| app.carry.is_none()) {
+                            if to.is_some() && at == here && (x, y) == (-dx, -dy) {
+                                to = t.iter().position(|k| (k.0, k.1) == from).or(to);
+                            }
+                        }
                         // carrying an app: Right onto Settings (which stays put) leaves the page too
                         if app.carry.is_some() && dx > 0 && to.is_some_and(|k| t[k].0 == Zone::Grid && t[k].1 >= alive::page_apps(&mut app.cfg).len()) {
                             to = None;
@@ -4556,14 +4594,8 @@ fn main() {
                         match to {
                             Some(k) => {
                                 let (z, i, _) = t[k];
-                                app.zone = z;
-                                match z {
-                                    Zone::Menu => app.menu_sel = i,
-                                    Zone::Dock => app.dock_sel = i,
-                                    Zone::Pin => app.pin_sel = i,
-                                    Zone::Grid => app.grid_sel = i,
-                                    Zone::Music => {}
-                                }
+                                app.last_move = Some((here, (z, i), dx, dy));
+                                app.focus_home(z, i);
                             }
                             _ if app.cfg.layout == 1 && dx != 0 && alive::turn_page(&mut app, dx) => {}
                             _ if dx < 0 => app.widgets = Some(wslots(app.cfg.clocks)[0].0), // ← Widgets page
@@ -4626,9 +4658,12 @@ fn main() {
             *cuscon_idx().write().unwrap_or_else(|e| e.into_inner()) = read_cuscon_index();
             app.theme.forget();
         }
-        // the screen went off (or StandBy came on): the passcode is needed again
+        // the screen is off (or StandBy is on): after the chosen while, the passcode is needed
         if screen_on == app.standby {
-            saranpod_ui::lock::lock();
+            saranpod_ui::lock::away();
+        } else {
+            saranpod_ui::lock::back();
+            dirty |= owner::ask_if_locked(&mut app); // (before anything of yours is drawn)
         }
         // Auto-Lock (Settings › Display): no press for a while turns the screen off, like a
         // phone; Power turns it back on. Not in StandBy (charging), not while Claude asks.
@@ -4743,8 +4778,9 @@ fn main() {
             }
             if due && why.is_none() {
                 log(&format!("deep sleep ({})", saranpod_hw::journal::battery()));
-                saranpod_ui::lock::lock();
+                saranpod_ui::lock::away();
                 deep_sleep();
+                owner::ask_if_locked(&mut app);
                 log(&format!("woke from deep sleep ({})", saranpod_hw::journal::battery()));
                 off_since = None;
                 woke_at = Some(Instant::now());

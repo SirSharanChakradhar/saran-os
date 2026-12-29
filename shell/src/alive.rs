@@ -266,7 +266,7 @@ pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
     t
 }
 
-fn focused(app: &App, z: Zone, i: usize) -> bool {
+pub fn focused(app: &App, z: Zone, i: usize) -> bool {
     app.zone == z
         && match z {
             Zone::Pin => app.pin_sel == i,
@@ -798,8 +798,7 @@ fn moon(g: &mut Gfx, cx: f32, cy: f32, r: f32, lit: f32, waxing: bool, south: bo
     g.polygon(&pts, 0xfffbf4de);
 }
 
-/// Home's dock, like every screen's: what the buttons do here. X shows Now Playing on the
-/// playing music widget (Search everywhere else); Y opens the App Library; Control Centre
+/// Home's dock, like every screen's: what the buttons do here. X is Search; Y opens the App Library; Control Centre
 /// sits in the corner.
 fn home_dock(g: &mut Gfx, app: &App) {
     if app.home_edit {
@@ -824,10 +823,9 @@ fn home_dock(g: &mut Gfx, app: &App) {
         wd::home_dock(g, &items[..n]);
         return;
     }
-    let on_song = app.zone == Zone::Music && app.music.song.is_some();
     let items = [
         wd::RailItem { glyph: "check", key: "A", name: "Open", tint: true },
-        if on_song { wd::RailItem { glyph: "now", key: "X", name: "Now Playing", tint: false } } else { wd::RailItem { glyph: "search", key: "X", name: "Search", tint: false } },
+        wd::RailItem { glyph: "search", key: "X", name: "Search", tint: false },
         wd::RailItem { glyph: "apps", key: "Y", name: "App Library", tint: false },
     ];
     wd::home_dock(g, &items);

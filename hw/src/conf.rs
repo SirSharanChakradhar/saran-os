@@ -34,6 +34,8 @@ pub const LOOK: &str = "look";
 pub const ACCENT: &str = "accent";
 /// how a loved song is marked: heart or star
 pub const LOVE: &str = "love";
+pub const LOCK_AFTER: &str = "lock-after";
+pub const LOCK_STYLE: &str = "lock-style";
 /// font family key
 pub const FONT: &str = "font";
 /// glass shape: corners, smoothness, tint, edge, refraction, fringe, highlight, blur (key=value)

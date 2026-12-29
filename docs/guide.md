@@ -39,7 +39,11 @@ A paused game is not a saved game: save in the game before you turn the Brick of
 Off until you choose one: **Settings › System › Passcode**. It is six presses of the Brick's own
 buttons (↑ ↓ ← → A B X Y L1 R1), so there is nothing to type.
 
-- Home and Music ask for it after the screen was off, and when the Brick starts.
+- Home and Music ask for it when the Brick starts, and after the screen was off for longer than
+  **Require passcode** allows: at once, or after 1, 5 or 15 minutes, 1 hour or 4 hours.
+- Five lock screens (**Lock screen**, just below): Glass, Bold, Stacked, Corner and Cover.
+- The lock screen shows the time and what is playing; START plays and pauses it. Your first press of
+  the code brings up its page.
 - Home asks for it before it opens an app that is new here: one copied onto the card since you chose
   the code. Once allowed, it opens like any other. The Store's own installs don't ask.
 - After five wrong tries there is a wait: 1 minute, then 5, 15 and 60.

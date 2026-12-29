@@ -449,6 +449,7 @@ const KEY_PLAYCD: u16 = 200;
 const KEY_PAUSECD: u16 = 201;
 const KEY_MEDIA: u16 = 226;
 
+const BTN_GAME: u16 = 0x130; // A, B, X, Y, L1… are this and the 11 after it
 const BTN_THUMBL: u16 = 317; // the Brick's two light buttons
 const BTN_THUMBR: u16 = 318;
 
@@ -701,13 +702,14 @@ fn daemon() {
                 if stale {
                     continue;
                 }
-                // every press is noted (time, device, code), so the Brick's extra buttons can be mapped
+                // every press is noted (time, device, code), so the Brick's extra buttons can be
+                // mapped; never which game button it was, because those spell the passcode
                 if ev.kind == EV_KEY && ev.value == 1 {
                     let _ = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)
                         .open("/tmp/saranpod-keys.log")
-                        .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{} {} key {}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % 86400).unwrap_or(0), path.display(), ev.code).as_bytes()));
+                        .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{} {} {}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % 86400).unwrap_or(0), path.display(), if (BTN_GAME..BTN_GAME + 12).contains(&ev.code) { "button".into() } else { format!("key {}", ev.code) }).as_bytes()));
                 }
                 match (ev.kind, ev.code) {
                     (EV_SW, SW_HEADPHONE) => {

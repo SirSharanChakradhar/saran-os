@@ -11,6 +11,7 @@
 use crate::app::K;
 use crate::design::{self, color, size};
 use crate::gfx::{Align, Gfx, F, H, W};
+use crate::ipc::State;
 use crate::widgets as wd;
 use saranpod_hw::conf;
 use sha2::{Digest, Sha256};
@@ -21,6 +22,8 @@ use tiny_skia::Pixmap;
 const CODE: &str = "passcode";
 const TRIES: &str = "passcode-tries";
 const OPEN: &str = "/tmp/saran-unlocked";
+/// When the screen went off (seconds since the start), while it still counts as unlocked.
+const AWAY: &str = "/tmp/saran-away";
 /// On the card's Saran folder: takes the code away, and the accounts with it.
 const FORGOT: [&str; 2] = ["/mnt/SDCARD/Saran/forgot-passcode", "/mnt/SDCARD/Saran/forgot-passcode.txt"];
 /// What stays when the code is forgotten: which apps the Store installed.
@@ -86,14 +89,78 @@ pub fn is_set() -> bool {
 }
 
 pub fn locked() -> bool {
-    is_set() && !std::path::Path::new(OPEN).exists()
+    if !is_set() {
+        return false;
+    }
+    if long_away() {
+        lock();
+    }
+    !std::path::Path::new(OPEN).exists()
 }
 
-/// The screen goes off: the code is needed again.
-pub fn lock() {
+fn lock() {
+    let _ = std::fs::remove_file(OPEN);
+    let _ = std::fs::remove_file(AWAY);
+}
+
+/// "Require passcode": how long the screen may be off before the code is needed (seconds).
+pub const AFTER: [(&str, u64); 6] = [("Immediately", 0), ("After 1 minute", 60), ("After 5 minutes", 300), ("After 15 minutes", 900), ("After 1 hour", 3600), ("After 4 hours", 14400)];
+
+/// The chosen one, as its place in AFTER (a minute until one is chosen).
+pub fn after() -> usize {
+    std::fs::read_to_string(conf::settings(conf::LOCK_AFTER)).ok().and_then(|t| t.trim().parse::<u64>().ok()).and_then(|s| AFTER.iter().position(|a| a.1 == s)).unwrap_or(1)
+}
+
+pub fn set_after(i: usize) {
+    let _ = std::fs::write(conf::settings(conf::LOCK_AFTER), AFTER[i.min(AFTER.len() - 1)].1.to_string());
+}
+
+/// How the lock screen looks (Settings › System › Lock screen).
+pub const STYLES: [&str; 5] = ["Glass", "Bold", "Stacked", "Corner", "Cover"];
+
+pub fn style() -> usize {
+    std::fs::read_to_string(conf::settings(conf::LOCK_STYLE)).ok().and_then(|t| STYLES.iter().position(|s| *s == t.trim())).unwrap_or(0)
+}
+
+pub fn set_style(i: usize) {
+    let _ = std::fs::write(conf::settings(conf::LOCK_STYLE), STYLES[i.min(STYLES.len() - 1)]);
+}
+
+/// Settings › Lock now.
+pub fn lock_now() {
     if is_set() {
-        let _ = std::fs::remove_file(OPEN);
+        lock();
     }
+}
+
+/// Seconds since the Brick started, asleep or not (setting the clock doesn't change it).
+fn uptime() -> u64 {
+    std::fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse().ok()).unwrap_or(0)
+}
+
+/// Call while the screen is off: from the first call on, the time counts.
+pub fn away() {
+    if !is_set() {
+    } else if AFTER[after()].1 == 0 {
+        lock();
+    } else if !std::path::Path::new(AWAY).exists() {
+        let _ = std::fs::write(AWAY, uptime().to_string());
+    }
+}
+
+/// Call while the screen is on: back in time, or the code is needed.
+pub fn back() {
+    if std::path::Path::new(AWAY).exists() && !locked() {
+        let _ = std::fs::remove_file(AWAY);
+    }
+}
+
+fn long_away() -> bool {
+    std::fs::read_to_string(AWAY).is_ok_and(|t| t.trim().parse::<u64>().map_or(true, |since| too_long(since, uptime(), AFTER[after()].1)))
+}
+
+fn too_long(since: u64, now: u64, allowed: u64) -> bool {
+    now.saturating_sub(since) >= allowed
 }
 
 fn unlock() {
@@ -186,20 +253,136 @@ pub struct Pad {
     note: String,
     waits: u64,
     busy: Option<Receiver<bool>>,
+    pressed: Instant,
+    art: std::cell::RefCell<(String, Option<Pixmap>)>, // the song's cover, and its file
 }
 
 const KEYS: [(K, &str); 10] = [(K::Up, "↑"), (K::Down, "↓"), (K::Left, "←"), (K::Right, "→"), (K::A, "A"), (K::B, "B"), (K::X, "X"), (K::Y, "Y"), (K::L1, "L1"), (K::R1, "R1")];
 
+/// The code's page goes back to the lock screen after this long without a press.
+const QUIET: Duration = Duration::from_secs(8);
+
+fn padlock(g: &mut Gfx, cx: f32, cy: f32, s: f32) {
+    let (w, h) = (s * 0.78, s * 0.56);
+    g.ring_rrect(cx - w * 0.33, cy - s * 0.5, w * 0.66, s * 0.8, w * 0.33, s * 0.11, color::WHITE);
+    g.pill(cx - w / 2.0, cy - s * 0.04, w, h, s * 0.13, color::WHITE);
+}
+
 impl Pad {
     pub fn new(ask: Ask) -> Pad {
-        Pad { ask, typed: vec![], first: None, note: String::new(), waits: wait(), busy: None }
+        Pad { ask, typed: vec![], first: None, note: String::new(), waits: wait(), busy: None, pressed: Instant::now(), art: Default::default() }
+    }
+
+    fn entering(&self) -> bool {
+        !self.typed.is_empty() || !self.note.is_empty() || self.busy.is_some()
+    }
+
+    fn wait_text(&self) -> String {
+        format!("Too many tries. Again in {}:{:02}", self.waits / 60, self.waits % 60)
+    }
+
+    fn draw_locked(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, music: &State) {
+        wd::backdrop(g, wall, accent, 0); // the wallpaper as it is…
+        g.pill_gradient(0.0, 0.0, W as f32, 380.0, 0.0, color::CALM_TOP, color::NOTHING); // …calmer behind the words
+        g.pill_gradient(0.0, H as f32 - 260.0, W as f32, 260.0, 0.0, color::NOTHING, color::CALM_LOW);
+        let day = std::process::Command::new("date").arg("+%A, %-d %B").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        let time = crate::clock();
+        let (cx, left) = (W as f32 / 2.0, 56.0);
+        let song = music.song.as_ref();
+        let card = |g: &mut Gfx, x: f32, w: f32| {
+            if let Some(s) = song {
+                self.music_card(g, music, &s.title, &s.artist, x, w);
+            }
+        };
+        match STYLES[style()] {
+            "Bold" => {
+                padlock(g, cx, 58.0, 34.0);
+                g.text(F::Bold, size::CLOCK_XL, &time, cx, 290.0, color::WHITE, Align::Center);
+                g.text(F::Semi, size::TITLE3, &day, cx, 360.0, color::WHITE, Align::Center);
+                card(g, 172.0, 680.0);
+            }
+            "Stacked" => {
+                // hours over minutes, the minutes in the accent colour
+                padlock(g, left + 14.0, 58.0, 34.0);
+                g.text(F::Semi, size::TITLE3, &day, left, 134.0, color::WHITE, Align::Left);
+                let t: String = time.chars().filter(|c| c.is_ascii_digit() || *c == ':').collect();
+                let (h, m) = t.split_once(':').unwrap_or((&t, ""));
+                g.text(F::Bold, size::CLOCK_XL, h, left, 330.0, color::WHITE, Align::Left);
+                g.text(F::Bold, size::CLOCK_XL, m, left, 530.0, crate::theme::accent_on_dark(), Align::Left);
+                card(g, 404.0, 564.0);
+            }
+            "Corner" => {
+                // the picture first: everything small, low and to the left
+                padlock(g, left + 14.0, 58.0, 34.0);
+                g.text(F::Semi, size::TITLE3, &day, left, 336.0, color::WHITE, Align::Left);
+                g.text(F::Bold, size::CLOCK_M, &time, left, 446.0, color::WHITE, Align::Left);
+                card(g, left - 8.0, 680.0);
+            }
+            "Cover" if song.is_some() => {
+                g.text(F::Bold, size::CLOCK_S, &time, cx, 112.0, color::WHITE, Align::Center);
+                g.text(F::Semi, size::CAPTION, &day, cx, 152.0, color::WHITE, Align::Center);
+                let s = 300.0;
+                self.cover(g, music, cx - s / 2.0, 180.0, s);
+                card(g, 172.0, 680.0);
+            }
+            _ => {
+                padlock(g, cx, 58.0, 34.0);
+                g.text(F::Semi, size::TITLE3, &day, cx, 134.0, color::WHITE, Align::Center);
+                g.glass_text(F::Bold, size::CLOCK_L, &time, cx, 306.0, color::WHITE, Align::Center);
+                card(g, 172.0, 680.0);
+            }
+        }
+        let foot = if self.waits > 0 { self.wait_text() } else { "Enter your passcode to unlock".into() };
+        g.text(F::Semi, size::CAPTION, &foot, cx, H as f32 - 36.0, color::WHITE, Align::Center);
+    }
+
+    /// The song's cover, or a note where there is none.
+    fn cover(&self, g: &mut Gfx, m: &State, x: f32, y: f32, s: f32) {
+        let mut art = self.art.borrow_mut();
+        if art.0 != m.art {
+            *art = (m.art.clone(), std::fs::read(&m.art).ok().and_then(|b| crate::gfx::decode(&b, 300)));
+        }
+        match &art.1 {
+            Some(p) => g.image(p, x, y, s, s, 20.0, 1.0),
+            None => {
+                g.pill(x, y, s, s, 20.0, color::NO_ART);
+                g.glyph("now", x + s / 2.0, y + s / 2.0, s * 0.4, color::GLYPH_DIM);
+            }
+        }
+    }
+
+    /// What is playing: the cover, the song, how far it is, and the button that pauses it.
+    fn music_card(&self, g: &mut Gfx, m: &State, title: &str, artist: &str, x: f32, w: f32) {
+        let (y, h, pad) = (490.0, 188.0, design::WPAD);
+        design::widget_card(g, x, y, w, h);
+        let s = h - 2.0 * pad;
+        self.cover(g, m, x + pad, y + pad, s);
+        let tx = x + pad + s + 24.0;
+        let bx = x + w - pad - 36.0; // the button's middle
+        let room = bx - 60.0 - tx;
+        let t = g.fit(F::Bold, size::HEADLINE, title, room);
+        g.text(F::Bold, size::HEADLINE, &t, tx, y + 58.0, color::WHITE, Align::Left);
+        let a = g.fit(F::Med, size::CAPTION, artist, room);
+        g.text(F::Med, size::CAPTION, &a, tx, y + 94.0, color::TEXT_SOFT, Align::Left);
+        if m.playing { g.pause(bx, y + 62.0, 40.0, color::WHITE) } else { g.play(bx, y + 62.0, 38.0, color::WHITE) }
+        design::key_chip(g, bx - 41.0, y + h - pad - 34.0, 34.0, "START");
+        // how far the song is
+        let (py, pw) = (y + h - pad - 20.0, room);
+        g.pill(tx, py, pw, 8.0, 4.0, color::FILL);
+        let k = if m.duration > 0.0 { (m.position / m.duration).clamp(0.0, 1.0) } else { 0.0 };
+        g.pill(tx, py, (pw * k).max(8.0), 8.0, 4.0, crate::theme::accent_on_dark());
     }
 
     pub fn press(&mut self, k: K) -> Said {
         if self.busy.is_some() {
             return Said::Nothing;
         }
+        self.pressed = Instant::now();
         match k {
+            K::Start if self.ask == Ask::Unlock && !self.entering() => {
+                std::thread::spawn(|| crate::ipc::send("toggle"));
+                return Said::Draw;
+            }
             K::Menu if self.ask != Ask::Unlock => return Said::Cancel,
             K::Select => {
                 self.typed.pop();
@@ -254,6 +437,11 @@ impl Pad {
             self.waits = wait();
             return Said::Draw;
         }
+        if self.ask == Ask::Unlock && self.entering() && self.pressed.elapsed() > QUIET {
+            self.typed.clear();
+            self.note.clear();
+            return Said::Draw;
+        }
         if self.waits > 0 {
             let w = wait();
             if w != self.waits {
@@ -264,9 +452,13 @@ impl Pad {
         Said::Nothing
     }
 
-    /// The whole screen. `line`: the song that is playing, on the lock screen.
-    pub fn draw(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, line: &str) {
-        let _keep = crate::mode::as_is(); // white on a dimmed picture, in both modes
+    /// The whole screen. The lock screen first shows the time and `music` (START plays and
+    /// pauses it); the code's page comes with its first press, and goes after a quiet while.
+    pub fn draw(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, music: &State) {
+        let _keep = crate::mode::as_is(); // white on the picture, in both modes
+        if self.ask == Ask::Unlock && !self.entering() {
+            return self.draw_locked(g, wall, accent, music);
+        }
         wd::backdrop(g, wall, accent, 0x99000000);
         let cx = W as f32 / 2.0;
         let mid = |g: &mut Gfx, f: F, s: f32, t: &str, y: f32, c: u32| {
@@ -275,10 +467,8 @@ impl Pad {
         };
         match &self.ask {
             Ask::Unlock => {
-                let t = std::process::Command::new("date").arg("+%A, %-d %B").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-                mid(g, F::Semi, size::TITLE3, &t, 150.0, color::WHITE);
-                mid(g, F::Semi, 150.0, &crate::clock(), 290.0, color::WHITE);
-                mid(g, F::Med, size::BODY, line, 350.0, color::TEXT2);
+                padlock(g, cx, 130.0, 44.0);
+                mid(g, F::Bold, size::TITLE1, "Enter Passcode", 260.0, color::WHITE);
             }
             Ask::Owner(why) => {
                 mid(g, F::Bold, size::TITLE1, "Passcode", 200.0, color::WHITE);
@@ -309,7 +499,7 @@ impl Pad {
             };
         }
         let note = if self.waits > 0 && self.ask != Ask::New {
-            format!("Too many tries. Again in {}:{:02}", self.waits / 60, self.waits % 60)
+            self.wait_text()
         } else {
             self.note.clone()
         };
@@ -356,6 +546,14 @@ mod tests {
     }
 
     #[test]
+    fn a_short_while_away_is_fine() {
+        assert!(!too_long(100, 159, 60));
+        assert!(too_long(100, 160, 60));
+        assert!(too_long(100, 5000, 300)); // a deep sleep counts too
+        assert!(!too_long(100, 90, 60));
+    }
+
+    #[test]
     fn waits_grow() {
         assert_eq!((wait_for(4, 100, 100), wait_for(5, 100, 100), wait_for(5, 100, 150), wait_for(5, 100, 160)), (0, 60, 10, 0));
         assert_eq!((wait_for(6, 100, 100), wait_for(99, 100, 100)), (300, 3600));
@@ -364,7 +562,7 @@ mod tests {
 
     #[test]
     fn a_new_code_is_asked_for_twice() {
-        let mut p = Pad { ask: Ask::New, typed: vec![], first: None, note: String::new(), waits: 0, busy: None };
+        let mut p = Pad { waits: 0, ..Pad::new(Ask::New) };
         let six = |p: &mut Pad, k: K| (0..LEN).for_each(|_| { p.press(k); });
         six(&mut p, K::A);
         assert!(p.first.is_some() && p.typed.is_empty());

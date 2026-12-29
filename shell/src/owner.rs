@@ -60,6 +60,16 @@ pub fn turn_off(app: &mut App) {
     app.ask_owner("To turn it off", Then::TurnOff);
 }
 
+/// Locked, and nothing asks for the code yet: the lock screen, over whatever was open.
+pub fn ask_if_locked(app: &mut App) -> bool {
+    if !lock::locked() || matches!(app.pad, Some((_, Then::Unlock))) {
+        return false;
+    }
+    app.pad = Some((Pad::new(Ask::Unlock), Then::Unlock));
+    (app.cc, app.a_down, app.home_edit, app.wmove) = (None, None, false, false);
+    true
+}
+
 /// A press while the code is asked for: true if it was one (then it is for nobody else).
 pub fn event(app: &mut App, e: &Event) -> bool {
     let k = match e {
@@ -116,6 +126,5 @@ pub fn tick(app: &mut App) -> bool {
 pub fn draw(g: &mut Gfx, app: &mut App) {
     let wall = crate::wallpaper(app, None);
     let Some((pad, _)) = &app.pad else { return };
-    let song = app.music.song.as_ref().filter(|_| app.music.playing).map(|s| format!("{} · {}", s.title, s.artist)).unwrap_or_default();
-    pad.draw(g, wall.as_deref(), app.theme.accent, &song);
+    pad.draw(g, wall.as_deref(), app.theme.accent, &app.music);
 }

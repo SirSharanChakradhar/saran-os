@@ -492,6 +492,9 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let pass = saranpod_ui::lock::is_set();
             let mut code = vec![row("pass", "Passcode", Ctl::Button(if pass { "Change" } else { "Set" }.into()))];
             if pass {
+                code.push(row("pass-after", "Require passcode", Ctl::Popup(saranpod_ui::lock::after(), saranpod_ui::lock::AFTER.iter().map(|a| a.0).collect(), vec![])));
+                code.push(row("lock-style", "Lock screen", Ctl::Popup(saranpod_ui::lock::style(), saranpod_ui::lock::STYLES.to_vec(), vec![])));
+                code.push(row("lock-now", "See it now", Ctl::Button("Lock".into())));
                 code.push(row("pass-off", "Turn passcode off", Ctl::Button("Turn off".into())));
             }
             vec![
@@ -1186,6 +1189,8 @@ fn press(app: &mut App, key: &str) {
         }
     } else if key == "pass" {
         crate::owner::choose(app);
+    } else if key == "lock-now" {
+        saranpod_ui::lock::lock_now();
     } else if key == "pass-off" {
         crate::owner::turn_off(app);
     } else if key == "dev-off" {
@@ -1375,6 +1380,8 @@ fn choose(app: &mut App, key: &str, i: usize) {
             app.cfg.save();
         }
         "filter" => filter::set(filter::Filter { kind: i, ..filter::get() }),
+        "lock-style" => saranpod_ui::lock::set_style(i),
+        "pass-after" => saranpod_ui::lock::set_after(i),
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);
             app.cfg.save();

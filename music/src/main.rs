@@ -1740,9 +1740,10 @@ fn main() {
             }
         }
         if !screen_on {
-            saranpod_ui::lock::lock();
+            saranpod_ui::lock::away();
             continue;
         }
+        saranpod_ui::lock::back();
         let animating = !app.now && app.stack.last().map(|p| if p.flow { (p.pos - p.st.sel as f32).abs() > 0.002 } else { p.st.animating(p.rows.len()) }).unwrap_or(false);
         let toast_live = (app.now && app.npui.busy()) || app.toast.as_ref().map(|t| t.1.elapsed() < Duration::from_millis(1800)).unwrap_or(false);
         if !toast_live {
@@ -1801,8 +1802,7 @@ fn main() {
         }
         // over everything
         if let Some(p) = pad.as_ref() {
-            let line = app.state.song.as_ref().filter(|_| app.state.playing).map(|s| format!("{} · {}", s.title, s.artist)).unwrap_or_default();
-            p.draw(&mut g, app.wall.as_ref(), saranpod_ui::theme::accent(), &line);
+            p.draw(&mut g, app.wall.as_ref(), saranpod_ui::theme::accent(), &app.state);
         }
         g.maybe_shot();
         saranpod_ui::motion::end_frame();

@@ -240,7 +240,8 @@ const FALLBACK: &[(u32, u32, &str)] = &[
     (0x0C00, 0x0C7F, "telugu"),
     (0x0C80, 0x0CFF, "kannada"),
     (0x1F000, 0x1FAFF, "emoji"),
-    (0x2190, 0x21FF, "emoji"), // arrows
+    (0x2190, 0x2193, "../default/semibold"), // ← ↑ → ↓: many fonts lack them, Saran's own has them
+    (0x2190, 0x21FF, "emoji"), // other arrows
     (0x25A0, 0x25FF, "emoji"), // ▶ ◀ ▲ ▼ and other shapes
     (0x2600, 0x27BF, "emoji"),
     (0x0000, 0x2FFF, "latin"),
@@ -448,7 +449,8 @@ impl Fonts {
             }
             let pair = cell.get_or_init(|| {
                 let ld = |w: &str| {
-                    let bytes = std::fs::read(format!("{}/fallback/{name}-{w}.ttf", self.dir)).ok()?;
+                    let one = format!("{}/fallback/{name}", self.dir);
+                    let bytes = std::fs::read(format!("{one}-{w}.ttf")).or_else(|_| std::fs::read(format!("{one}.otf"))).ok()?;
                     Font::from_bytes(bytes, FontSettings::default()).ok()
                 };
                 // one weight only (emoji): it serves both

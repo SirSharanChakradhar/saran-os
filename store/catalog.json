@@ -7,11 +7,11 @@
       "id": "browser",
       "name": "Browser",
       "permissions": [],
-      "sha256": "a5f133df33eee055c6cb896df2ac8660e907b74f9021111d27c40a1d8353174e",
-      "size": 1581519,
+      "sha256": "5fc50a159268a98c815e4d73b702b4d2ded32724bc401aa783fd0649910e835a",
+      "size": 1609263,
       "summary": "A reading browser: search, open any web address and follow links. Pages are shown as clean text, without scripts or ads. Bookmark pages with Y.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/browser-1.0.4.tar.gz",
-      "version": "1.0.4"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/browser-1.0.5.tar.gz",
+      "version": "1.0.5"
     },
     {
       "category": "Utilities",
@@ -22,11 +22,11 @@
       "permissions": [
         "bluetooth"
       ],
-      "sha256": "86fac00b9643b41deb39cef0c8e6fa9875877311df8103027ea1bf3bd198dbde",
-      "size": 817726,
+      "sha256": "add72ca825a596ba9af97777492283da99b38c7c431c886b188634a673c0dfc5",
+      "size": 831555,
       "summary": "The Bluetooth devices around you, closest first: their kind, maker and signal, and the ones this Brick knows. It only listens; it never connects.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/bt-1.0.4.tar.gz",
-      "version": "1.0.4"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/bt-1.0.5.tar.gz",
+      "version": "1.0.5"
     },
     {
       "category": "Developer",
@@ -35,11 +35,11 @@
       "id": "github",
       "name": "GitHub",
       "permissions": [],
-      "sha256": "c186e2089794bbdca52da2e42ff06a4a0ff58c212c75b3b0fa978737e893d537",
-      "size": 1595815,
+      "sha256": "085ae8571e1805c2c8c502819280311a44a42cfc297bba368673e1caac108c40",
+      "size": 1608950,
       "summary": "The fastest-rising new repositories this week, overall and for Rust, Python, TypeScript and Go, plus the all-time greats. Read any project's README. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/github-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Reading",
@@ -48,11 +48,11 @@
       "id": "hn",
       "name": "Hacker News",
       "permissions": [],
-      "sha256": "30991e16de811fb2cb0d26035f41bb6f607a000e7d75dff17ceb5e3b59eae5b1",
-      "size": 1551278,
+      "sha256": "2cd1819d3bce484b2d6654d2b69262a16a41f281c022f0c98b574f5f83e1397b",
+      "size": 1563902,
       "summary": "Top, new and best stories from Hacker News, plus Ask HN and Show HN. Open a story to read its text and the top comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/hn-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Reading",
@@ -61,11 +61,11 @@
       "id": "lobsters",
       "name": "Lobsters",
       "permissions": [],
-      "sha256": "292581094be0268e12d356302d7e7dfdc2ca903c9bdf92b76e5d0f84ea013562",
-      "size": 1548052,
+      "sha256": "90e09357688434ca404fd5817549d411352674c001b75a0725646facd8c9a81a",
+      "size": 1560214,
       "summary": "Lobsters, the computing community: hottest and newest stories, and Rust, Linux, programming and security tags, with each story's comments. No account needed.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/lobsters-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Reading",
@@ -74,11 +74,11 @@
       "id": "news",
       "name": "News",
       "permissions": [],
-      "sha256": "1e0b7d5c867eb2c3eaf3a97ce6d0dbb0a8cfd1a6d4c2fb2c25678a6535f189ce",
-      "size": 1550382,
+      "sha256": "be74dd47d50c60bf2dc29fea9ba0e51cb534803e5aba97a07fddc52ebb1382c6",
+      "size": 1563335,
       "summary": "Headlines from the world, India, tech, science and space, and the full article as clean text. Change the feeds in Saran/Data/news.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/news-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Music & Media",
@@ -87,11 +87,11 @@
       "id": "podcasts",
       "name": "Podcasts",
       "permissions": [],
-      "sha256": "031f1b4944ff64207f81c58fbe249cecbe183246a40fa09d32d0479b0025744f",
-      "size": 1632184,
+      "sha256": "9bd7d8349caeb6a756d2a5da7ce0997d9ed43828bc49964f07270d58c9bf1b06",
+      "size": 1658816,
       "summary": "Podcasts from the free iTunes directory: top shows in your country, search and topics. Subscribe, and play episodes in Saran Music's background player. Set country= and topics= in Saran/Data/podcasts.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/podcasts-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Music & Media",
@@ -100,11 +100,11 @@
       "id": "radio",
       "name": "Radio",
       "permissions": [],
-      "sha256": "655c1edd7eb71cc747b9277cd406a44590e79fe9f745bd6f108aabf02e874351",
-      "size": 1592258,
+      "sha256": "5d74b0b7cfbf54880385fc27020a5028e013aa4680a2c757699c1c071bd7981f",
+      "size": 1604485,
       "summary": "Internet radio from the free Radio Browser directory: top stations, your languages and genres, and recent ones. Plays in Saran Music's background player. Set country= and languages= in Saran/Data/radio.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.4.tar.gz",
-      "version": "1.0.4"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.5.tar.gz",
+      "version": "1.0.5"
     },
     {
       "category": "Music & Media",
@@ -115,11 +115,11 @@
       "permissions": [
         "bluetooth"
       ],
-      "sha256": "8d0b433adb49dae1242f3ab14cdf97736571421e6ceeec5a46d543e921a69203",
-      "size": 1641020,
+      "sha256": "0a70f9e984e943b2f9ba49feeb7c82a2dc9d70ede51acd3cedd2c5975c534df2",
+      "size": 1667957,
       "summary": "Watch YouTube through your own Invidious server: search, trending and your topics, full screen at 480p. Set server= in Saran/Data/videos.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/videos-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Utilities",
@@ -130,11 +130,11 @@
       "permissions": [
         "wifi"
       ],
-      "sha256": "c3debcc4efc14c09087c9e710e52d5cfca205fdde475df84d3f829f2e4d5fb90",
-      "size": 815100,
+      "sha256": "04af6aefba28854b301c6753020843a76d2a60a6e794896a1b650cd383ff8484",
+      "size": 828607,
       "summary": "See the Wi-Fi networks around you: signal strength, channel, band and security, and which channels are crowded, to pick the best one for your router. Read-only.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/wifi-1.0.4.tar.gz",
-      "version": "1.0.4"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/wifi-1.0.5.tar.gz",
+      "version": "1.0.5"
     }
   ],
   "store": 1

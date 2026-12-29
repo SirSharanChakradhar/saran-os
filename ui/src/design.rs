@@ -85,6 +85,10 @@ pub mod color {
         (c & RGB) | 0x66000000
     }
     pub const NO_ART: u32 = 0xff2a2440;
+    /// The lock screen's wallpaper is calmer at the top and bottom, behind the words.
+    pub const NOTHING: u32 = 0x00000000;
+    pub const CALM_TOP: u32 = 0x66000000;
+    pub const CALM_LOW: u32 = 0x80000000;
 }
 
 // ---------------------------------------------------------------- type
@@ -107,6 +111,11 @@ pub mod size {
     /// Big titles (an app's first screen; Apple's Large Title).
     pub const TITLE1: f32 = 52.0;
     /// A button's letter inside its badge (a symbol, not reading text).
+    /// The lock screen's clocks.
+    pub const CLOCK_XL: f32 = 230.0;
+    pub const CLOCK_L: f32 = 190.0;
+    pub const CLOCK_M: f32 = 120.0;
+    pub const CLOCK_S: f32 = 96.0;
     pub const BADGE: f32 = 20.0;
     /// A tiny mark on a glyph (repeat-one's "1").
     pub const MARK: f32 = 13.0;

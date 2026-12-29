@@ -82,6 +82,8 @@ are used once, in place of these defaults.
 |---|---|---|
 | `look` | `glass` | `glass`, `noir` or `liquid` |
 | `accent` | `red` | Accent colour |
+| `lock-style` | `Glass` | The lock screen: `Glass`, `Bold`, `Stacked`, `Corner`, `Cover` |
+| `lock-after` | `60` | Seconds the screen may be off before the passcode is needed: `0`, `60`, `300`, `900`, `3600`, `14400` |
 | `love` | `heart` | How a loved song is marked: `heart` or `star` |
 | `mode` | `dark` | `dark`, `light`, `none` (Natural: clear glass) or `auto` (light from 6 am to 6 pm) |
 | `vivid` | `8` | How vivid the wallpaper is, 0 to 15 (0 = the photo as it is) |
