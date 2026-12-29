@@ -84,13 +84,22 @@ summary{font-weight:700;font-size:19px;cursor:pointer}
 .feat ul{margin:.6em 0 0;padding:0;list-style:none;color:var(--soft);font-size:17px}
 .feat li{padding:7px 0;border-top:1px solid var(--line)}
 .nums b{display:block;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.03em}
+.map{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:32px}
+.map>div{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:inset 0 0 0 1px var(--line);font-size:16px;color:var(--soft)}
+.map b{display:block;color:var(--ink);font-size:20px}
+.map .up{grid-column:2}.map .on{box-shadow:inset 0 0 0 2px var(--acc)}.map .r2{grid-row:2}
+.keys{width:100%;border-collapse:collapse;margin-top:14px}
+.keys th,.keys td{text-align:left;vertical-align:top;padding:12px 12px 12px 0;border-top:1px solid var(--line);font-weight:400}
+.keys th{width:32%;font-weight:700}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:36px 56px;margin-top:40px}
+@media(max-width:640px){.map{grid-template-columns:minmax(0,1fr)}.map .up{grid-column:1}.map .r2{grid-row:auto}}
 footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 @media(max-width:900px){.hero,.big{grid-template-columns:minmax(0,1fr);gap:32px}.hero{padding-top:8px}header a.h{display:none}section{padding-top:60px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<header><b><img src="icon.png" alt="">Saran OS</b><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
+<header><b><img src="icon.png" alt="">Saran OS</b><a href="#buttons">Buttons</a><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
 <main>
 <section class="hero" style="padding-top:12px">
 <div>
@@ -125,6 +134,45 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 </div>
 <p id="say" aria-live="polite"></p>
+</div>
+</section>
+
+<section id="buttons">
+<h2>Getting around</h2>
+<p>Everything sits next to Home. Keep pressing the D-pad past the edge of the screen to go to the next page.</p>
+<div class="map">
+<div class="up"><b>Control Centre</b>Up from the top row, or SELECT</div>
+<div class="r2"><b>Widgets</b>Left from the first column</div>
+<div class="r2 on"><b>Home</b>Widgets on top, your apps below</div>
+<div class="r2"><b>More Home pages</b>Right, if you made any</div>
+<div class="r2"><b>App Library</b>Right again, or Y</div>
+</div>
+<div class="cols">
+<div><h3>On Home</h3>
+<table class="keys">
+<tr><th scope="row">D-pad</th><td>Moves between widgets and apps</td></tr>
+<tr><th scope="row">A</th><td>Opens what is selected</td></tr>
+<tr><th scope="row">Hold A</th><td>Edit Home: move, add and remove apps and widgets. B when you're done</td></tr>
+<tr><th scope="row">B</th><td>Goes back one step</td></tr>
+<tr><th scope="row">X</th><td>Search. On the music card, Now Playing</td></tr>
+<tr><th scope="row">Y</th><td>App Library</td></tr>
+<tr><th scope="row">L1 and R1</th><td>The page before or after. While music plays, the song before or after</td></tr>
+<tr><th scope="row">SELECT</th><td>Control Centre</td></tr>
+<tr><th scope="row">START</th><td>Play or pause, on almost every screen</td></tr>
+<tr><th scope="row">MENU</th><td>The apps you left open. If there are none, back to the first item</td></tr>
+</table></div>
+<div><h3>Inside apps</h3>
+<table class="keys">
+<tr><th scope="row">B</th><td>Back. On an app's first page it closes the app</td></tr>
+<tr><th scope="row">MENU</th><td>Home, with the app left open where you were</td></tr>
+<tr><th scope="row">Left light button</th><td>On Home: every open app as a card. A opens one, X closes it</td></tr>
+<tr><th scope="row">Right light button</th><td>Now Playing. In a <code>.pak</code> or a game it pauses that first</td></tr>
+<tr><th scope="row">Volume</th><td>Louder or quieter</td></tr>
+<tr><th scope="row">MENU + volume</th><td>Screen brightness</td></tr>
+<tr><th scope="row">SELECT + volume</th><td>Warmer or cooler screen</td></tr>
+<tr><th scope="row">Power</th><td>Screen off and on</td></tr>
+</table>
+<p class="soft">Settings › System gives the light buttons other jobs.</p></div>
 </div>
 </section>
 
