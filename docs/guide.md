@@ -1,0 +1,149 @@
+# Saran OS guide
+
+What everything does and how to set it up. New here? Start with [installing it](https://sirsharanchakradhar.github.io/saran-os/#install).
+
+## What's in it
+
+- **Home**: Settings › Home Screen has two. *Classic* is a menu, a big music card and two widgets.
+  *Album Alive* is a row of widgets over a grid of apps, with more pages when you need them.
+  While music plays it takes the colours of the album.
+- **Widgets** (D-pad left): weather, panchang, clocks, calendar, battery, Wi-Fi, storage, notes,
+  flashlight and timer.
+- **Control Centre**: Wi-Fi, Bluetooth, the music that's playing, brightness and volume, the
+  audio output, restart, power off and screen off.
+- **App Library** (D-pad right): apps sorted into folders, Saran's own apps first.
+- **Spotlight** (X on Home): one search for everything. Apps and consoles, Settings pages,
+  your music library (songs, albums, artists), today's panchang ("tithi", "rahu"), sums worked
+  out as you type ("18% of 2400") and quick actions, with the best match on top.
+- **Settings**: Wi-Fi, Bluetooth, sound, display, appearance, Home Screen, music, battery, apps,
+  accounts and more, laid out like a phone's.
+- **`.pak` apps work in Saran**: put them in `Tools/tg5040` on the SD card and they show up in
+  the App Library, their menus drawn in Saran's style.
+- **Four looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
+  cards with a thin bright rim), **Liquid Clear** (clear glass that bends the wallpaper at its edges) and **Liquid Tinted** (the same, darker).
+
+## Music
+
+Saran Music plays your [Navidrome](https://www.navidrome.org) (Subsonic) library: playlists,
+artists, albums, songs, recently added and favourites, with synced lyrics. Music keeps playing
+in a small background service after you leave the app, and Home, Control Centre and the widgets
+all show and control it.
+**Album Flow** shows your albums as a row of covers in 3D, with reflections: the d-pad
+glides through them, A opens one.
+
+### Now Playing, seventeen ways
+
+Press SELECT on Now Playing (or both light buttons together) to change the style. Each one
+follows the chosen look.
+
+Classic, Cover, Glass, Minimal, Saran, Island, Card, Retro, Classic v2, Classic v3, Lyrics,
+Square, Noir, StandBy, Tinted, Duo and Queue.
+
+## Home mode
+
+Turn on **Home mode** in Control Centre and, at home with a Bluetooth speaker connected, the
+Brick speaks: the hour in Telugu, and in English Rahu Kalam a quarter of an hour ahead, your
+[Memos](https://usememos.com) reminders (`#remind 6pm puja`, `#daily` to repeat) and your
+unticked `- [ ]` to-dos at 9 and 18. It's all on the device: [Piper](https://github.com/rhasspy/piper)
+voices in `Saran/Voice` on the card, no cloud. The music dips while it speaks. Settings in
+`homemode.cfg` (home network, quiet hours 22-7, voices, to-do hours; see [docs/settings.md](settings.md)).
+
+## Saran apps
+
+Built in, with a widget each and their settings in **Settings › Apps** (or START inside the app).
+
+| App | What it does |
+|---|---|
+| Clock | World clock, stopwatch with lap times, timer |
+| Calculator | A calculator with a history tape |
+| Weather | Now, the next hours and seven days ([Open-Meteo](https://open-meteo.com), no key needed) |
+| Notes | Your [Memos](https://usememos.com) notes: read them, and write new ones |
+| Panchang | Tithi, nakshatra, yoga, karana, sunrise and sunset, Rahu Kalam and the other times of the day, worked out on the Brick itself |
+| Calendar | A month with each day's tithi; Ekadashi, Purnima and Amavasya marked. The icon shows today's date |
+| Flashlight | The screen and all fourteen of the Brick's lights, in white, warm or night red |
+| Battery | Level, time left, today's charge as a curve, health, cycles and temperature |
+| Files | The SD card and the Brick's own storage: browse, sort, read text files, delete files |
+
+The place for weather and panchang comes from Settings › Apps, or else from the time zone
+(India: Tirupati).
+
+## Saran Store
+
+Our own store: **App Library › Saran › Store**. Apps made for Saran install onto the SD card
+in the Brick's own app format (`Apps/<id>/`), so they show up in the App Library under their
+own category, and in the stock menu too. Every download is checked against
+the catalog's SHA-256 and swapped in only once it is complete; X twice removes an app.
+
+| App | What it does |
+|---|---|
+| Browser | A reading browser: search, web addresses, links and bookmarks, pages as clean text |
+| Hacker News | Top, new, best, Ask and Show HN, with each story's text and top comments |
+| Lobsters | The computing community, by tag, with comments |
+| News | World, India, tech, science and space headlines, and the full article |
+| GitHub | This week's fastest-rising projects (all, Rust, Python, TypeScript, Go) and the all-time greats, with their READMEs |
+| Wi-Fi Scanner | Networks around you: signal, channel, band, security, and crowded channels |
+| Radio | Internet radio from the free [Radio Browser](https://www.radio-browser.info) directory: top stations in your country, your languages and genres, recent ones. Plays in Saran Music's background player (Home and Control Centre show it, marked LIVE) |
+| Podcasts | Top shows in your country, search and topics from the free iTunes podcast directory. Subscribe to shows; episodes play in Saran Music's background player, straight from each show's own feed |
+| Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. Needs `server=` in `Saran/Data/videos.cfg` |
+| Bluetooth Scanner | Bluetooth devices around you, closest first, with their kind and maker. It only listens |
+
+The lists in these apps leave out anything with a word, phrase or web site you put in
+`Saran/Data/hidden.txt` on the SD card, one a line.
+
+**Make your own:** the [Saran SDK](sdk.md) (for people and AI assistants) covers both kinds of app, the drawing kit, the design system, the rules and the Store. [apps/README.md](../apps/README.md) is the short version.
+The Store's format is in [store/README.md](../store/README.md).
+
+## Navidrome
+
+Set it up on the Brick in **Settings › Music**:
+
+| Setting | What it is |
+|---|---|
+| Home address | The server on your home network, e.g. `http://192.168.1.10:4533` |
+| Home Wi-Fi | The Wi-Fi name the home address is used on |
+| Internet address | The same server from outside, e.g. `https://music.example.com` |
+| Username, Password | Your Navidrome login, used once: Saran asks the server for an API key of its own and forgets the password. You can revoke the key on the server, under Players |
+| Streaming quality | Original (lossless), MP3 320 or MP3 192 kbps |
+
+Saran Music uses the home address while the Brick is on your home Wi-Fi and the internet
+address everywhere else, and switches by itself when the Wi-Fi changes. With only one address
+set, it always uses that one. **Test connection** shows whether the server answers.
+
+The settings are kept in internal storage, in Saran's private folder
+(`/usr/saranpod/data/private/navidrome.cfg`), never on the SD card. The password itself is never stored.
+Songs in `/Music` on the SD card play without any server.
+
+## More apps
+
+Some widgets are small apps: press A on the tile to open them over the current screen.
+
+| App | What it does |
+|---|---|
+| Claude | Shows your Claude plan usage (5-hour and weekly), and lets you **allow or deny** Claude Code's permission prompts from the Brick. |
+| Speed Test | Measures download, upload and ping (Cloudflare), plus optional home-network speed. |
+| LAN Devices | Lists the devices on your Wi-Fi, with names from your DNS (e.g. Pi-hole). |
+| Memos | Shows recent notes from a [Memos](https://usememos.com) server. X posts what's playing. |
+| TV Remote | Controls an Android TV over ADB (network debugging on). The Brick's buttons become the remote. |
+
+Set them up in **Settings › Accounts**: the Claude bridge address and key (with a Test
+button), the Memos address and access token, and the TV's address (`192.168.1.50:5555`).
+They are kept in internal storage, in Saran's private folder (`/usr/saranpod/data/private`,
+owner-only, never copied to the SD card). An optional home-network speed test address can be
+added by hand to `settings/apps.cfg`: `speed_lan=http://your-server:3010/downloading`.
+
+### Claude bridge (on your PC)
+
+`saranpod-bridge` runs next to Claude Code and serves the Brick:
+
+```sh
+cargo install --path tools --bin saranpod-bridge   # or copy target/release/saranpod-bridge
+saranpod-bridge key                                # put this in Settings › Accounts › Claude
+saranpod-bridge serve                              # run it as a user service
+```
+
+Then in `~/.claude/settings.json` add a `PermissionRequest` command hook running
+`saranpod-bridge hook`, and a `statusLine` command running `saranpod-bridge statusline` (that's
+how the plan usage reaches it). On the Brick, open Claude and press Y ("Answer here").
+
+The hook never allows anything by itself. If the bridge isn't running, the Brick isn't
+answering, or nobody answers in 90 seconds, Claude Code shows its normal prompt.

@@ -49,6 +49,10 @@ fn main() {
     for f in ["README.txt", "copyright"] {
         copy(&Path::new("assets/busybox").join(f), &sys.join("licences/busybox").join(f));
     }
+    // Saran's own licence, and those of the libraries built into its programs
+    for f in ["LICENSE", "THIRD-PARTY-LICENSES.txt"] {
+        copy(Path::new(f), &sys.join("licences").join(f));
+    }
     for (pak, bin) in [("SaranPod.pak", "saranpod-shell"), ("SaranPod Music.pak", "saranpod-music")] {
         let src = Path::new("sd/Tools/tg5040").join(pak);
         copy(&rel.join(bin), &sys.join(pak).join(bin));
