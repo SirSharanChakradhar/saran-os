@@ -50,6 +50,33 @@ Your [Navidrome](https://www.navidrome.org) library or the songs on your SD card
 |---|---|
 | Clock, Calculator, Weather, Notes, Panchang, Calendar, Gallery, Files, Battery, Fitness, Flashlight | Browser, Radio, Podcasts, Videos, News, Hacker News, Lobsters, GitHub, Wi-Fi Scanner, Bluetooth Scanner |
 
+## Features
+
+| | |
+|---|---|
+| **Home and looks** | • Two Home layouts, with extra pages of apps<br>• Widgets in different sizes, on Home and on their own page<br>• Control Centre, and an App Library sorted into folders<br>• Search for apps, settings, songs, notes, sums and tithis<br>• Four looks: Glass, Noir, Liquid Clear and Liquid Tinted<br>• 28 fonts, accent colours and your own wallpaper |
+| **Music** | • Plays your Navidrome library, or songs on the SD card<br>• Lossless and hi-res FLAC<br>• 17 Now Playing styles<br>• Synced lyrics, favourites, playlists and Up Next<br>• Album Flow and moving album covers<br>• Plays to a TV or speaker over AirPlay and DLNA<br>• Keeps playing when you leave the app |
+| **Apps** | • Clock, Calculator, Calendar, Weather, Notes and Files<br>• Panchang, Gallery, Battery, Fitness and Flashlight<br>• Store: Browser, Radio, Podcasts, Videos, News, Hacker News, Lobsters, GitHub, Wi-Fi and Bluetooth scanners<br>• Runs `.pak` apps, with their menus in Saran's style<br>• An SDK to make your own |
+| **Connects to** | • Navidrome, for music<br>• Claude Code, to see usage and answer its questions<br>• Memos, for notes, reminders and to-dos<br>• Android TV, as a remote<br>• Your Wi-Fi: speed test and a list of devices |
+| **Comfort** | • Home mode speaks the hour in Telugu, warns before Rahu Kalam and reads reminders<br>• Four text sizes and a warm screen for the night<br>• Colour filters for people who see colours differently<br>• Bluetooth, USB and wired sound<br>• StandBy clock while charging |
+| **Private and safe** | • Your music password is used once and never kept<br>• Accounts and keys stay in a folder only the system can read<br>• Store apps run in a sandbox, and downloads are checked<br>• Remote login by public key only<br>• Your settings survive updates, and you can go back to stock |
+
+### Navidrome
+
+[Navidrome](https://www.navidrome.org) is a free music server you run at home, and Saran Music plays everything on it. Give it your home and internet addresses and it uses the right one by itself. You type your password once: Saran asks the server for its own key and forgets the password. [Set it up](docs/guide.md#navidrome)
+
+### Claude Code
+
+If you use [Claude Code](https://claude.com/claude-code) on your computer, its permission questions can appear on the Brick, where you allow or deny them with a button. You also see how much of your plan you have used. Nothing is ever allowed by itself. [Set it up](docs/guide.md#claude-bridge-on-your-pc)
+
+## How fast is it?
+
+| **1%** | **0.1 s** | **15 MB** | **30 s** |
+|:---:|:---:|:---:|:---:|
+| of the processor while the screen is still (it was 10%) | from a press on Home to the new picture | to download, 30 MB unpacked | to install |
+
+Measured on a real Brick in December 2026. Saran draws only when something changes, wakes at once when you press a button, and keeps glass, blur and covers instead of drawing them again for every frame. Home is the next thing to make faster.
+
 ## A quick look
 
 <p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><img src="docs/images/tour.gif" width="640" alt="A tour: Home, Widgets, Control Centre, Music and Now Playing"></a></p>
@@ -101,4 +128,4 @@ Saran OS is [MIT](LICENSE). The Rust libraries it uses are listed with their lic
 - BusyBox: GPL-2.0, source noted in [assets/busybox](assets/busybox)
 - Space pictures: NASA, ESA, CSA, STScI and JPL-Caltech
 
-The screens here are real, taken from Saran running with made-up songs and notes. This is a personal project, not made or endorsed by TrimUI, NASA, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.
+The screens here are real, taken from Saran running with made-up songs and notes. This is a personal project, not made or endorsed by TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.
