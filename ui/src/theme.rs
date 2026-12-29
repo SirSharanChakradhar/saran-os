@@ -45,6 +45,24 @@ pub fn accent_on_dark() -> u32 {
     gfx::lighten(accent(), 130)
 }
 
+/// 0 not read yet, 1 heart, 2 star.
+static LOVE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Loved songs are marked with a star instead of a heart (Music Settings).
+pub fn love_star() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if LOVE.load(Relaxed) == 0 {
+        let star = std::fs::read_to_string(crate::conf::settings(crate::conf::LOVE)).is_ok_and(|t| t.trim() == "star");
+        LOVE.store(1 + star as u8, Relaxed);
+    }
+    LOVE.load(Relaxed) == 2
+}
+
+pub fn set_love_star(star: bool) {
+    let _ = std::fs::write(crate::conf::settings(crate::conf::LOVE), if star { "star" } else { "heart" });
+    LOVE.store(1 + star as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Accent colours to choose from in Settings: (key, name, ARGB). "theme" = the theme's own colour.
 pub const ACCENTS: [(&str, &str, u32); 14] = [
     ("red", "SaranPod red", gfx::RED),

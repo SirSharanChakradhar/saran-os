@@ -421,12 +421,12 @@ fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<It
         }
         let mut tx = lx + 14.0;
         if !it.badge.is_empty() {
-            let b = g.fit(F::Bold, 17.0, &it.badge, 44.0);
-            g.text(F::Bold, 17.0, &b, lx + 34.0, y + 36.0, if on { color::WHITE } else { color::TEXT2 }, Align::Center);
+            let b = g.fit(F::Bold, saranpod_ui::design::size::CAPTION, &it.badge, 44.0);
+            g.text(F::Bold, saranpod_ui::design::size::CAPTION, &b, lx + 34.0, y + 38.0, if on { color::WHITE } else { color::TEXT2 }, Align::Center);
             tx = lx + 66.0;
         }
-        let t = g.fit(F::Semi, 24.0, &it.title, lx + lw - 16.0 - tx);
-        g.text(F::Semi, 24.0, &t, tx, y + 38.0, if on { color::WHITE } else { 0xd9ffffff }, Align::Left);
+        let t = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, &it.title, lx + lw - 16.0 - tx);
+        g.text(F::Semi, saranpod_ui::design::size::CAPTION, &t, tx, y + 38.0, if on { color::WHITE } else { 0xd9ffffff }, Align::Left);
     }
     // more below / above: a thin scroll mark
     if n > vis {
@@ -441,9 +441,9 @@ fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<It
     g.glass(px, top, pw, ph, 32.0);
     let mut y = top + 30.0;
     if !it.badge.is_empty() {
-        let bw = g.fonts.width(F::Bold, 22.0, &it.badge) + 32.0;
-        g.pill(px + 24.0, y, bw, 40.0, 20.0, accent | color::BLACK);
-        g.text(F::Bold, 22.0, &it.badge, px + 24.0 + bw / 2.0, y + 28.0, color::WHITE, Align::Center);
+        let bw = g.fonts.width(F::Bold, saranpod_ui::design::size::CAPTION, &it.badge) + 32.0;
+        g.pill(px + 24.0, y, bw, 44.0, 22.0, accent | color::BLACK);
+        g.text(F::Bold, saranpod_ui::design::size::CAPTION, &it.badge, px + 24.0 + bw / 2.0, y + 31.0, color::WHITE, Align::Center);
         y += 64.0;
     }
     let lines = wd::wrap(g, F::Bold, 34.0, &it.title, pw - 48.0, 7);
@@ -452,15 +452,15 @@ fn duo_list(g: &mut saranpod_ui::gfx::Gfx, accent: u32, l: &Option<Result<Vec<It
         g.text(F::Bold, 34.0, line, px + 24.0, y, color::WHITE, Align::Left);
     }
     y += 22.0;
-    for line in wd::wrap(g, F::Med, 22.0, &it.sub, pw - 48.0, 4) {
-        y += 30.0;
-        if y > top + ph - 50.0 {
+    for line in wd::wrap(g, F::Med, saranpod_ui::design::size::CAPTION, &it.sub, pw - 48.0, 4) {
+        y += 34.0;
+        if y > top + ph - 56.0 {
             break;
         }
-        g.text(F::Med, 22.0, &line, px + 24.0, y, 0xb3ffffff, Align::Left);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &line, px + 24.0, y, 0xb3ffffff, Align::Left);
     }
     let k = format!("{} of {n}", st.sel + 1);
-    g.text(F::Med, 19.0, &k, px + 24.0, top + ph - 22.0, 0x73ffffff, Align::Left);
+    g.text(F::Med, saranpod_ui::design::size::CAPTION, &k, px + 24.0, top + ph - 22.0, 0x73ffffff, Align::Left);
 }
 
 fn rows_of(l: &Option<Result<Vec<Item>, String>>) -> Vec<Row> {
@@ -497,7 +497,7 @@ fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32)
     // the room right of the title; when the tabs don't fit, show the ones around the
     // chosen tab (L1/R1 walk through them all)
     let room = x - (wd::EDGE + g.fonts.width(F::Bold, 50.0, title) + 24.0);
-    let width = |g: &saranpod_ui::gfx::Gfx, t: &str| g.fonts.width(F::Semi, 21.0, t) + 38.0;
+    let width = |g: &saranpod_ui::gfx::Gfx, t: &str| g.fonts.width(F::Semi, saranpod_ui::design::size::CAPTION, t) + 38.0;
     let (mut first, mut last) = (sel, sel);
     let mut used = width(g, &tabs[sel]);
     loop {
@@ -520,14 +520,14 @@ fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32)
         if i < first || i > last {
             continue;
         }
-        let w = g.fonts.width(F::Semi, 21.0, t) + 30.0;
+        let w = g.fonts.width(F::Semi, saranpod_ui::design::size::CAPTION, t) + 30.0;
         x -= w;
         if i == sel {
-            g.pill(x, y, w, 38.0, 19.0, accent);
-            g.text(F::Semi, 21.0, t, x + w / 2.0, y + 26.0, color::WHITE, Align::Center);
+            g.pill(x, y, w, 42.0, 21.0, accent);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, t, x + w / 2.0, y + 30.0, color::WHITE, Align::Center);
         } else {
-            g.pill(x, y, w, 38.0, 19.0, color::FILL);
-            g.text(F::Semi, 21.0, t, x + w / 2.0, y + 26.0, wd::DIM, Align::Center);
+            g.pill(x, y, w, 42.0, 21.0, color::FILL);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, t, x + w / 2.0, y + 30.0, wd::DIM, Align::Center);
         }
         x -= 8.0;
     }

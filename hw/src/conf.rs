@@ -32,6 +32,8 @@ pub const APPS: &str = "apps.cfg";
 pub const LOOK: &str = "look";
 /// accent colour key
 pub const ACCENT: &str = "accent";
+/// how a loved song is marked: heart or star
+pub const LOVE: &str = "love";
 /// font family key
 pub const FONT: &str = "font";
 /// glass shape: corners, smoothness, tint, edge, refraction, fringe, highlight, blur (key=value)

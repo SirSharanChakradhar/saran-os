@@ -209,8 +209,8 @@ fn draw_wait(ui: &mut Ui, title: &str, msg: &str, frame: &[u8], have: bool) {
     }
     if !msg.is_empty() {
         ui.g.text(F::Semi, 30.0, msg, W as f32 / 2.0, H as f32 / 2.0, color::TEXT2, Align::Center);
-        let t = ui.g.fit(F::Med, 22.0, title, W as f32 - 120.0);
-        ui.g.text(F::Med, 22.0, &t, W as f32 / 2.0, H as f32 / 2.0 + 44.0, 0x66ffffff, Align::Center);
+        let t = ui.g.fit(F::Med, saranpod_ui::design::size::CAPTION, title, W as f32 - 120.0);
+        ui.g.text(F::Med, saranpod_ui::design::size::CAPTION, &t, W as f32 / 2.0, H as f32 / 2.0 + 44.0, 0x66ffffff, Align::Center);
     }
     ui.present();
 }
@@ -228,9 +228,9 @@ fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool, tv: bool) {
     let (x, y, bw) = (48.0, h - 92.0, w - 96.0);
     g.pill(x, y, bw, 8.0, 4.0, color::TEXT3);
     g.pill(x, y, (bw * frac).max(8.0), 8.0, 4.0, 0xf2ffffff);
-    g.text(F::Med, 22.0, &mmss(t), x, y - 16.0, 0xccffffff, Align::Left);
+    g.text(F::Med, saranpod_ui::design::size::CAPTION, &mmss(t), x, y - 16.0, 0xccffffff, Align::Left);
     if dur > 0.0 {
-        g.text(F::Med, 22.0, &format!("-{}", mmss(dur - t)), x + bw, y - 16.0, 0xccffffff, Align::Right);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &format!("-{}", mmss(dur - t)), x + bw, y - 16.0, 0xccffffff, Align::Right);
     }
     if paused {
         g.text(F::Bold, 40.0, "Paused", w / 2.0, h / 2.0 + 14.0, color::WHITE, Align::Center);

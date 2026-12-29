@@ -82,6 +82,7 @@ are used once, in place of these defaults.
 |---|---|---|
 | `look` | `glass` | `glass`, `noir` or `liquid` |
 | `accent` | `red` | Accent colour |
+| `love` | `heart` | How a loved song is marked: `heart` or `star` |
 | `mode` | `dark` | `dark`, `light`, `none` (Natural: clear glass) or `auto` (light from 6 am to 6 pm) |
 | `vivid` | `8` | How vivid the wallpaper is, 0 to 15 (0 = the photo as it is) |
 | `filter` | `off 6 1` | Colour Filters: `off`, `grey`, `protan`, `deutan`, `tritan` or `tint`, how strong (0 to 10), the tint's colour (0 to 11) |
@@ -119,6 +120,7 @@ are used once, in place of these defaults.
 |---|---|
 | `accounts.cfg` | `memos_url`, `memos_token`, `bridge`, `bridge_key` (Claude), `ha_url`, `ha_token` (Home Assistant), `tv` (TV address) |
 | `navidrome.cfg` | Navidrome server addresses, user, `api_key` (or `token` and `salt` on a server without keys), quality, home Wi-Fi. The password is used once and not kept |
+| `passcode`, `passcode-tries`, `known-apps` | The passcode as a salted slow hash (never the code), wrong tries so far, and the apps allowed since it was chosen |
 | `airplay-<id>.keys` | the keys from pairing with an AirPlay TV |
 | `adbkey` | Saran's key for the TV remote |
 | `claude-approvals` | Present: Claude approvals switched on |

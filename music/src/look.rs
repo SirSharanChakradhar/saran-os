@@ -210,6 +210,19 @@ pub fn np_button(g: &mut Gfx, app: &App) {
     let x = if app.stack.last().is_some_and(|p| p.collection) { 800.0 } else { 824.0 };
     let (y, s) = (20.0, 48.0);
     let r = s / 2.0;
+    // in focus the top bar becomes the song: what A opens, over nothing on the page
+    if let Some(song) = app.state.song.as_ref().filter(|_| app.top) {
+        let w = x + s - M;
+        // dark in both modes, and the tabs do not show through it
+        let _keep = saranpod_ui::mode::as_is();
+        g.pill(M, y, w, s, r, color::BLACK);
+        g.pill(M, y, w, s, r, color::RAISED);
+        design::key_chip(g, M + 10.0, y + 10.0, 28.0, "A");
+        let base = y + 33.0;
+        let at = M + 50.0 + g.text(F::Semi, size::CAPTION, "Now Playing", M + 50.0, base, color::WHITE, Align::Left) + 16.0;
+        let name = g.fit(F::Med, size::CAPTION, &format!("{} · {}", clean(&song.title), song.artist), x - 16.0 - at);
+        g.text(F::Med, size::CAPTION, &name, at, base, color::TEXT2, Align::Left);
+    }
     match app.art.as_ref() {
         Some(a) => g.image(a, x, y, s, s, r, 1.0),
         None => {
@@ -218,15 +231,7 @@ pub fn np_button(g: &mut Gfx, app: &App) {
         }
     }
     if app.top {
-        design::focus(g, x, y, s, s, r);
-        // what A does, said beside it only now
-        let w = g.fonts.width(F::Semi, size::CAPTION, "Now Playing") + 88.0;
-        // dark in both modes, and nothing shows through it (it can lie over a button)
-        let _keep = saranpod_ui::mode::as_is();
-        g.pill(W as f32 - M - w, y + s + 14.0, w, 48.0, 24.0, color::BLACK);
-        g.pill(W as f32 - M - w, y + s + 14.0, w, 48.0, 24.0, color::RAISED);
-        design::key_chip(g, W as f32 - M - w + 14.0, y + s + 24.0, 28.0, "A");
-        g.text(F::Semi, size::CAPTION, "Now Playing", W as f32 - M - 24.0, y + s + 47.0, color::WHITE, Align::Right);
+        design::focus(g, M, y, x + s - M, s, r);
     }
 }
 

@@ -234,7 +234,7 @@ fn loved(g: &mut Gfx, sg: &crate::ipc::Song, x: f32, cy: f32, align: Align) -> f
         Align::Center => x - w / 2.0,
         Align::Right => x - w,
     };
-    g.heart(x + 13.0, cy, 26.0, love_ink(sg.starred));
+    g.love(x + 13.0, cy, 26.0, love_ink(sg.starred));
     if !t.is_empty() {
         g.text(F::Med, size::CAPTION, &t, x + 38.0, cy + 9.0, 0xb3ffffff, Align::Left);
     }
@@ -1053,7 +1053,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let (cx0, cy0) = (wf / 2.0 - cw / 2.0, 108.0);
             g.glass(cx0, cy0, cw, ch, 60.0);
             g.circle(cx0 + 72.0, cy0 + 72.0, 32.0, color::FILL2);
-            g.heart(cx0 + 72.0, cy0 + 72.0, 26.0, love_ink(sg.starred));
+            g.love(cx0 + 72.0, cy0 + 72.0, 26.0, love_ink(sg.starred));
             hit_c(Act::Star, cx0 + 72.0, cy0 + 72.0, 34.0);
             g.text(F::Med, size::CAPTION, &wd::plays_text(sg.plays), cx0 + 118.0, cy0 + 81.0, 0xb3ffffff, Align::Left);
             hit_c(Act::Route, cx0 + cw - 72.0, cy0 + 72.0, 34.0);
@@ -1138,7 +1138,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                             g.text(F::Bold, size::MARK, "1", bx, by + 5.0, color::WHITE, Align::Center);
                         }
                     }
-                    _ => g.heart(bx, by, 28.0, love_ink(sg.starred)),
+                    _ => g.love(bx, by, 28.0, love_ink(sg.starred)),
                 }
             }
             lyrics_column(g, st, 500.0, wf - 48.0);
@@ -1175,7 +1175,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::More, c1, cy, 44.0);
             g.glass(c2 - 42.0, cy - 42.0, 84.0, 84.0, 42.0);
             g.pill(c2 - 42.0, cy - 42.0, 84.0, 84.0, 42.0, 0x4d000000);
-            g.heart(c2, cy, 32.0, love_ink(sg.starred));
+            g.love(c2, cy, 32.0, love_ink(sg.starred));
             hit_c(Act::Star, c2, cy, 44.0);
             // time + bar + controls
             let dur = st.duration.max(1.0);
@@ -1441,7 +1441,7 @@ impl Mark {
             Mark::Pause => g.pause(cx, cy, 56.0 * z, ink),
             Mark::Next => g.skip(cx, cy, 62.0 * z, ink, true),
             Mark::Prev => g.skip(cx, cy, 62.0 * z, ink, false),
-            Mark::Love(on) => g.heart(cx, cy + 3.0, 68.0 * z, if on { ink } else { faint }),
+            Mark::Love(on) => g.love(cx, cy + 3.0, 68.0 * z, if on { ink } else { faint }),
             Mark::Shuffle => g.glyph("shuffle", cx, cy, 60.0 * z, ink),
             Mark::Repeat(m) => {
                 if m == 2 {
@@ -2050,7 +2050,7 @@ impl NpUi {
             if k == 5 {
                 repeat(g, x + w - 48.0, ry + 29.0, 28.0, 0xccffffff);
             } else if k == 0 {
-                g.heart(x + w - 48.0, ry + 29.0, 24.0, if starred { love_ink(true) } else { 0xccffffff });
+                g.love(x + w - 48.0, ry + 29.0, 24.0, if starred { love_ink(true) } else { 0xccffffff });
             } else {
                 g.glyph(gl, x + w - 48.0, ry + 29.0, 28.0, 0xccffffff);
             }

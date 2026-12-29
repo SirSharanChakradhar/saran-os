@@ -6,6 +6,7 @@ use saranpod_ui::design::{color, size};
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
 use saranpod_ui::widgets as wd;
+use serde_json::json;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,11 @@ pub fn horizontal(key: &str) -> bool {
 /// Full-screen content: the buttons fold away while you move (see widgets::rail_immersive).
 pub fn immersive(key: &str) -> bool {
     matches!(key, "calapp" | "gallery")
+}
+
+/// Its name, by key.
+pub fn name(key: &str) -> &'static str {
+    STOCK.iter().find(|s| s.0 == key).map(|s| s.1).unwrap_or("")
 }
 
 pub fn is_stock(key: &str) -> bool {
@@ -106,6 +112,12 @@ pub struct Stock {
     tried: Option<Instant>, // the last weather fetch, so the widget refreshes on its own
 }
 
+const CLOCK_KEPT: &str = "/tmp/saran-clock";
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
 impl Stock {
     pub fn new() -> Stock {
         let (tx, rx) = channel();
@@ -123,7 +135,7 @@ impl Stock {
             nsel: 0,
             nclear: None,
             ntx,
-            nrx, clock: Clock { t_set: 300, ..Default::default() }, calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
+            nrx, clock: Self::clock_back(), calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
     }
 
     /// Called every pass: weather results, the timer going off, and a redraw while a clock runs.
@@ -148,7 +160,14 @@ impl Stock {
             redraw = true;
             match m {
                 NotesMsg::List(Ok(l)) => {
+                    // on the same note, though newer ones came in above it
+                    let on = self.notes.list.get(self.notes.sel).map(|m| m.created);
                     self.notes.list = l;
+                    match on.and_then(|c| self.notes.list.iter().position(|m| m.created == c)) {
+                        Some(i) => self.notes.sel = i,
+                        None if self.notes.sel >= self.notes.list.len() => (self.notes.sel, self.notes.view) = (0, None),
+                        None => {}
+                    }
                     self.notes.error = None;
                     self.notes.loading = false;
                     self.notes.when = Some(Instant::now());
@@ -230,6 +249,93 @@ impl Stock {
         }
         if key == "files" && self.files.dir.is_none() {
             self.files = Files::default();
+        }
+    }
+
+    /// Where you are in an app, to carry on from later (switcher::keep).
+    pub fn state(&self, key: &str) -> String {
+        match key {
+            "notes" => {
+                let n = &self.notes;
+                let list: Vec<_> = n.list.iter().map(|m| json!([m.content, m.created, m.pinned])).collect();
+                json!({"sel": n.sel, "view": n.view, "draft": n.kb.as_ref().map(|k| &k.text), "list": list})
+            }
+            "calapp" => json!({"day": self.cal.day, "pick": self.cal.pick}),
+            "calc" => json!({"expr": self.calc.expr, "result": self.calc.result, "hist": self.calc.hist, "last": self.calc.last, "key": self.calc.key}),
+            "files" => json!({"dir": self.files.dir, "sel": self.files.sel, "sort": self.files.sort, "view": self.files.view}),
+            _ => json!({}), // Clock keeps itself (clock_keep); Weather has nothing to keep
+        }
+        .to_string()
+    }
+
+    /// Left open: a new visit must not find the keyboard half open twice.
+    pub fn left(&mut self, key: &str) {
+        if key == "notes" {
+            self.notes.kb = None;
+        }
+    }
+
+    pub fn restore(&mut self, key: &str, t: &str) {
+        let v: serde_json::Value = serde_json::from_str(t).unwrap_or_default();
+        let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
+        let text = |k: &str| v[k].as_str().map(String::from);
+        let pairs = |v: &serde_json::Value| serde_json::from_value(v.clone()).ok();
+        match key {
+            "notes" => {
+                if self.notes.list.is_empty() {
+                    self.notes.list = v["list"].as_array().into_iter().flatten().map(|m| crate::apps::Memo { content: m[0].as_str().unwrap_or("").into(), created: m[1].as_i64().unwrap_or(0), pinned: m[2].as_bool().unwrap_or(false) }).collect();
+                }
+                self.notes.sel = n("sel").min(self.notes.list.len().saturating_sub(1));
+                self.notes.view = v["view"].as_u64().map(|l| l as usize).filter(|_| !self.notes.list.is_empty());
+                self.notes.kb = text("draft").map(|t| saranpod_ui::keyboard::Keyboard::new("New Note", &t, 1000).keeps());
+            }
+            "calapp" => (self.cal.day, self.cal.pick) = (n("day") as u64, v["pick"].as_bool().unwrap_or(false)),
+            "calc" => {
+                let c = &mut self.calc;
+                (c.expr, c.result, c.key) = (text("expr").unwrap_or_default(), text("result"), n("key"));
+                c.hist = pairs(&v["hist"]).unwrap_or_default();
+                c.last = serde_json::from_value(v["last"].clone()).unwrap_or(None);
+            }
+            "files" => {
+                self.files.dir = text("dir").map(Into::into);
+                self.files.sort = n("sort") as u8;
+                self.files.sel = n("sel");
+                self.files.load();
+                self.files.view = serde_json::from_value(v["view"].clone()).unwrap_or(None);
+            }
+            _ => {}
+        }
+    }
+
+    /// Home ends while another app runs: the timer and the stopwatch go on by the clock.
+    pub fn clock_keep(&self) {
+        let c = &self.clock;
+        let now = now_ms();
+        let v = json!({
+            "tab": c.tab, "set": c.t_set,
+            "end": c.t_end.map(|e| now + e.saturating_duration_since(Instant::now()).as_millis() as u64),
+            "left": c.t_left.map(|d| d.as_millis() as u64),
+            "sw": c.sw_start.map(|s| now - s.elapsed().as_millis() as u64),
+            "sw_kept": c.sw_kept.as_millis() as u64,
+            "laps": c.laps.iter().map(|d| d.as_millis() as u64).collect::<Vec<_>>(),
+        });
+        let _ = std::fs::write(CLOCK_KEPT, v.to_string());
+    }
+
+    fn clock_back() -> Clock {
+        let v: serde_json::Value = std::fs::read_to_string(CLOCK_KEPT).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let ms = |k: &str| v[k].as_u64();
+        let (now, at) = (now_ms(), Instant::now());
+        Clock {
+            tab: ms("tab").unwrap_or(0).min(2) as usize,
+            t_set: ms("set").unwrap_or(300),
+            // (one that ended in the meantime rings now)
+            t_end: ms("end").map(|e| at + Duration::from_millis(e.saturating_sub(now))),
+            t_left: ms("left").map(Duration::from_millis),
+            sw_start: ms("sw").and_then(|s| at.checked_sub(Duration::from_millis(now.saturating_sub(s)))),
+            sw_kept: Duration::from_millis(ms("sw_kept").unwrap_or(0)),
+            laps: v["laps"].as_array().into_iter().flatten().filter_map(|l| l.as_u64()).map(Duration::from_millis).collect(),
+            ..Default::default()
         }
     }
 
@@ -625,9 +731,9 @@ fn app_bg(g: &mut Gfx) {
 fn title(g: &mut Gfx, x: f32, y: f32, glyph: &str, name: &str, sub: &str, c: u32) {
     g.circle(x + 40.0, y + 52.0, 24.0, c);
     g.glyph(glyph, x + 40.0, y + 52.0, 26.0, color::WHITE);
-    g.text(F::Bold, 30.0, name, x + 78.0, y + 52.0, color::WHITE, Align::Left);
-    let s = g.fit(F::Med, 19.0, sub, 380.0);
-    g.text(F::Med, 19.0, &s, x + 78.0, y + 78.0, color::TEXT2, Align::Left);
+    g.text(F::Bold, 30.0, name, x + 78.0, y + 48.0, color::WHITE, Align::Left);
+    let s = g.fit(F::Med, saranpod_ui::design::size::CAPTION, sub, 380.0);
+    g.text(F::Med, saranpod_ui::design::size::CAPTION, &s, x + 78.0, y + 82.0, color::TEXT2, Align::Left);
 }
 
 fn stopwatch(t: Duration) -> String {
@@ -1360,7 +1466,7 @@ impl Stock {
         g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, color::WHITE, Align::Center);
         g.text(F::Semi, 26.0, describe(code), lx, 336.0, 0xe6ffffff, Align::Center);
         if let Some(d) = wt.days.first() {
-            g.text(F::Semi, 24.0, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, color::WHITE, Align::Center);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, color::WHITE, Align::Center);
         }
         // detail tiles under it (2 × 2)
         let tiles = [
@@ -1401,32 +1507,32 @@ impl Stock {
         let lf = g.fit(F::Med, saranpod_ui::design::size::CAPTION, &line, cw - 40.0);
         g.text(F::Med, saranpod_ui::design::size::CAPTION, &lf, cx0 + 20.0, 108.0, 0xe6ffffff, Align::Left);
         g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, color::FILL);
-        let n = wt.hours.len().min(7);
+        let n = wt.hours.len().min(5); // (as many as fit with readable times)
         for (i, (lab, hc, ht, _)) in wt.hours.iter().take(n).enumerate() {
             let x = cx0 + 20.0 + (cw - 40.0) / n as f32 * (i as f32 + 0.5);
-            g.text(F::Semi, 17.0, lab, x, 150.0, color::WHITE, Align::Center);
-            weather_icon(g, *hc, x, 182.0, 40.0);
-            g.text(F::Semi, 21.0, &format!("{}°", ht.round() as i32), x, 230.0, color::WHITE, Align::Center);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, lab, x, 149.0, color::WHITE, Align::Center);
+            weather_icon(g, *hc, x, 180.0, 38.0);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{}°", ht.round() as i32), x, 231.0, color::WHITE, Align::Center);
         }
         // the week with temperature bars spanning the week's lowest to highest
         let (wy, wh) = (260.0, h - 70.0 - 260.0);
         g.pill(cx0, wy, cw, wh, 24.0, 0x2bffffff);
-        g.text(F::Semi, 15.0, "7-DAY FORECAST", cx0 + 20.0, wy + 30.0, color::TEXT2, Align::Left);
+        g.text(F::Semi, saranpod_ui::design::size::CAPTION, "7-DAY FORECAST", cx0 + 20.0, wy + 32.0, color::TEXT2, Align::Left);
         g.rect(cx0 + 20.0, wy + 42.0, cw - 40.0, 1.0, color::FILL);
         let lo = wt.days.iter().map(|d| d.3).fold(f32::MAX, f32::min);
         let hi = wt.days.iter().map(|d| d.2).fold(f32::MIN, f32::max);
         let span = (hi - lo).max(1.0);
         let rows = wt.days.len().min(7);
         let rh = (wh - 50.0) / rows.max(1) as f32;
-        let (bx, bw) = (cx0 + 270.0, cw - 270.0 - 90.0);
+        let (bx, bw) = (cx0 + 290.0, cw - 290.0 - 82.0);
         for (i, (day, dc, dhi, dlo, rain)) in wt.days.iter().take(rows).enumerate() {
             let y = wy + 50.0 + i as f32 * rh + rh / 2.0;
-            g.text(F::Semi, 22.0, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, color::WHITE, Align::Left);
-            weather_icon(g, *dc, cx0 + 128.0, y, 34.0);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, color::WHITE, Align::Left);
+            weather_icon(g, *dc, cx0 + 134.0, y, 34.0);
             if *rain >= 20 {
-                g.text(F::Semi, 17.0, &format!("{rain}%"), cx0 + 156.0, y + 7.0, 0xff9fe0ff, Align::Left);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{rain}%"), cx0 + 158.0, y + 8.0, 0xff9fe0ff, Align::Left);
             }
-            g.text(F::Semi, 21.0, &format!("{}°", dlo.round() as i32), bx - 14.0, y + 8.0, color::TEXT2, Align::Right);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{}°", dlo.round() as i32), bx - 14.0, y + 8.0, color::TEXT2, Align::Right);
             g.pill(bx, y - 3.0, bw, 6.0, 3.0, 0x33000000);
             let (a, b) = ((dlo - lo) / span, (dhi - lo) / span);
             g.hgradient(bx + bw * a, y - 3.0, (bw * (b - a)).max(6.0), 6.0, 0xff5ac8fa, color::ORANGE);
@@ -1434,10 +1540,10 @@ impl Stock {
                 let tx = bx + bw * ((t - lo) / span).clamp(0.0, 1.0);
                 g.circle(tx, y, 6.0, color::WHITE);
             }
-            g.text(F::Semi, 21.0, &format!("{}°", dhi.round() as i32), bx + bw + 14.0, y + 8.0, color::WHITE, Align::Left);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{}°", dhi.round() as i32), bx + bw + 14.0, y + 8.0, color::WHITE, Align::Left);
         }
         if wt.loading {
-            g.text(F::Med, 16.0, "Updating…", w / 2.0, h - 54.0, 0xccffffff, Align::Center);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, "Updating…", w / 2.0, h - 54.0, 0xccffffff, Align::Center);
         }
     }
 }
@@ -1631,6 +1737,11 @@ impl Stock {
         if let Some(kb) = self.notes.kb.as_mut() {
             let r = match b {
                 B_A => kb.press(),
+                // nothing written: B closes the new note
+                B_B if kb.text.is_empty() => {
+                    self.notes.kb = None;
+                    return false;
+                }
                 B_B => {
                     kb.backspace();
                     Kb::Typing
@@ -1676,7 +1787,7 @@ impl Stock {
         match b {
             B_B | B_MENU => return true,
             B_A if !n.list.is_empty() => n.view = Some(0),
-            B_X => n.kb = Some(saranpod_ui::keyboard::Keyboard::new("New Note", "", 1000)),
+            B_X => n.kb = Some(saranpod_ui::keyboard::Keyboard::new("New Note", "", 1000).keeps()),
             B_Y => self.fetch_notes(),
             _ => {}
         }
@@ -1940,7 +2051,7 @@ impl Stock {
         if t.since.is_some_and(|s| s.elapsed() < Duration::from_secs(4)) {
             let ink = if t.color == 2 { 0x99000000 } else { 0x80000000 };
             g.text(F::Semi, 26.0, &format!("{} · {}0%{}", TORCH[t.color].0, t.level, if t.leds { " · lights on" } else { "" }), w / 2.0, h / 2.0, ink, Align::Center);
-            g.text(F::Med, 19.0, "Up/down brightness · left/right colour", w / 2.0, h / 2.0 + 36.0, ink, Align::Center);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, "Up/down brightness · left/right colour", w / 2.0, h / 2.0 + 36.0, ink, Align::Center);
         }
     }
 }
@@ -2139,16 +2250,16 @@ impl Stock {
             _ => format!("{n} notifications"),
         };
         g.text(F::Bold, 56.0, "Notifications", 44.0, 118.0, color::WHITE, Align::Left);
-        g.text(F::Med, 24.0, &sub, 46.0, 154.0, color::TEXT2, Align::Left);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &sub, 46.0, 154.0, color::TEXT2, Align::Left);
         if self.nclear.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
-            g.text(F::Semi, 22.0, "Press X again to clear all", wd::RAIL_EDGE - 10.0, 154.0, color::RED, Align::Right);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, "Press X again to clear all", wd::RAIL_EDGE - 10.0, 154.0, color::RED, Align::Right);
         }
         let (x, w) = (40.0f32, wd::RAIL_EDGE - 40.0);
-        let top = 180.0f32;
-        let ch = 112.0f32;
-        let step = ch + 12.0;
+        let top = 172.0f32;
+        let ch = 120.0f32;
+        let step = ch + 10.0;
         if n == 0 {
-            g.circle((x + w / 2.0), 420.0, 54.0, color::FILL2);
+            g.circle(x + w / 2.0, 420.0, 54.0, color::FILL2);
             g.glyph("check", x + w / 2.0, 420.0, 52.0, 0xccffffff);
             g.text(F::Semi, 28.0, "No notifications", x + w / 2.0, 520.0, 0xccffffff, Align::Center);
             return;
@@ -2161,7 +2272,7 @@ impl Stock {
             let on = i == self.nsel;
             g.glass(x, y, w, ch, 30.0);
             if on {
-                g.ring_rrect(x, y, w, ch, 30.0, 2.0, saranpod_ui::design::ring_ink());
+                saranpod_ui::design::focus(g, x, y, w, ch, 30.0);
             }
             let ic = 64.0;
             g.pill(x + 20.0, y + (ch - ic) / 2.0, ic, ic, ic * 0.26, colour(&it.app));
@@ -2173,13 +2284,13 @@ impl Stock {
             }
             let tx = x + 20.0 + ic + 18.0;
             let tw = x + w - 24.0 - tx;
-            g.text(F::Semi, 18.0, &it.app.to_uppercase(), tx, y + 32.0, color::TEXT2, Align::Left);
-            g.text(F::Med, 18.0, &ago(it.t), x + w - 24.0, y + 32.0, 0x8cffffff, Align::Right);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &it.app.to_uppercase(), tx, y + 36.0, color::TEXT2, Align::Left);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &ago(it.t), x + w - 24.0, y + 36.0, 0x8cffffff, Align::Right);
             let t = g.fit(F::Bold, 26.0, &it.title, tw);
-            g.text(F::Bold, 26.0, &t, tx, y + 64.0, color::WHITE, Align::Left);
+            g.text(F::Bold, 26.0, &t, tx, y + 70.0, color::WHITE, Align::Left);
             if !it.body.is_empty() {
-                let b = g.fit(F::Med, 21.0, &it.body, tw);
-                g.text(F::Med, 21.0, &b, tx, y + 92.0, 0xccffffff, Align::Left);
+                let b = g.fit(F::Med, saranpod_ui::design::size::CAPTION, &it.body, tw);
+                g.text(F::Med, saranpod_ui::design::size::CAPTION, &b, tx, y + 103.0, 0xccffffff, Align::Left);
             }
         }
     }

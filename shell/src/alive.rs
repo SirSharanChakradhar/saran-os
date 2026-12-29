@@ -329,22 +329,36 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
     wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
 }
 
-/// Lay a see-through layer (premultiplied, the same size as the screen) over it: a plain
-/// "over" per pixel, skipping the empty ones, many times quicker than a general draw.
-fn over(g: &mut Gfx, layer: &Pixmap) {
+/// A part of the screen in whole pixels: x0, y0, x1, y1.
+type Part = [usize; 4];
+
+fn part(x: f32, y: f32, w: f32, h: f32) -> Part {
+    [x.max(0.0) as usize, y.max(0.0) as usize, (x + w).clamp(0.0, W as f32) as usize, (y + h).clamp(0.0, H as f32) as usize]
+}
+
+/// The bytes of each of its rows.
+fn rows(p: Part) -> impl Iterator<Item = std::ops::Range<usize>> {
+    (p[1]..p[3]).map(move |y| (y * W as usize + p[0]) * 4..(y * W as usize + p[2]) * 4)
+}
+
+/// Lay a see-through layer (premultiplied, the same size as the screen) over part of it: a
+/// plain "over" per pixel, skipping the empty ones, many times quicker than a general draw.
+fn over(g: &mut Gfx, layer: &Pixmap, p: Part) {
     let (s, d) = (layer.data(), g.px.data_mut());
-    for (sp, dp) in s.chunks_exact(4).zip(d.chunks_exact_mut(4)) {
-        let a = sp[3] as u32;
-        if a == 0 {
-            continue;
-        }
-        if a == 255 {
-            dp.copy_from_slice(sp);
-            continue;
-        }
-        let k = 255 - a;
-        for i in 0..4 {
-            dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
+    for r in rows(p) {
+        for (sp, dp) in s[r.clone()].chunks_exact(4).zip(d[r].chunks_exact_mut(4)) {
+            let a = sp[3] as u32;
+            if a == 0 {
+                continue;
+            }
+            if a == 255 {
+                dp.copy_from_slice(sp);
+                continue;
+            }
+            let k = 255 - a;
+            for i in 0..4 {
+                dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
+            }
         }
     }
 }
@@ -370,13 +384,21 @@ fn step_lift(app: &App) {
 
 // ---- drawing
 
-/// The widgets and apps, drawn once into a see-through layer and reused while only the level
-/// bars move; drawn again when focus, the song or the minute changes.
-static FG: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+/// Home with nothing in focus, drawn once: (what it shows, the finished picture, an empty
+/// layer to draw on). Each frame copies it and draws again only the item in focus and the one
+/// focus left, so a press costs the same however much is on Home.
+static STILL: Mutex<Option<(String, Pixmap, Pixmap)>> = Mutex::new(None);
+const NOWHERE: (u8, usize) = (9, 0);
+const ALL: Part = [0, 0, W as usize, H as usize];
 
 /// The wallpaper with the glass of every widget and app on it, drawn once: real glass (it bends
 /// what is behind it) takes long, and nothing about it changes while focus moves.
 static PLATES: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+
+/// Which picture is on the screen now: one pixel in 61.
+fn picture(g: &Gfx) -> u64 {
+    g.px.data().chunks_exact(4).step_by(61).fold(0xcbf2_9ce4_8422_2325u64, |k, p| (k ^ u32::from_le_bytes([p[0], p[1], p[2], p[3]]) as u64).wrapping_mul(0x0100_0000_01b3))
+}
 
 /// The real glass of the Widgets page and the App Library. False in Noir: its cards are black.
 fn plates(g: &mut Gfx, app: &App) -> bool {
@@ -385,8 +407,7 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
     }
     let mut boxes: Vec<(f32, f32, f32, f32)> = if app.cfg.page == 0 { row_layout(&app.cfg).into_iter().map(|l| (l.3, WY, l.4, WS)).collect() } else { vec![] };
     boxes.extend((0..apps(&app.cfg).len()).map(|k| design::cell(k, top(&app.cfg))).map(|(x, y)| (x, y, IS, IS)));
-    // which picture it is: one pixel in 61
-    let word = g.px.data().chunks_exact(4).step_by(61).fold(0xcbf2_9ce4_8422_2325u64, |k, p| (k ^ u32::from_le_bytes([p[0], p[1], p[2], p[3]]) as u64).wrapping_mul(0x0100_0000_01b3));
+    let word = picture(g);
     let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
     let mut p = PLATES.lock().unwrap();
     match p.as_ref() {
@@ -405,54 +426,123 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     backdrop(g, app);
     let on_plates = plates(g, app);
     step_lift(app);
-    let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
-    let (cur, prev, e) = *LIFTS.lock().unwrap();
+    let minute = minute_now();
+    let lifts = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}{}", s.title, s.artist, s.starred, s.plays)).unwrap_or_default();
-    let key = format!("{on_plates}{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
-    let mut fg = FG.lock().unwrap();
-    if fg.as_ref().map(|x| &x.0) != Some(&key) {
-        // draw into an empty layer by lending it to the drawing code
-        let mut layer = fg.take().map(|x| x.1).unwrap_or_else(|| Pixmap::new(W, H).expect("pixmap"));
-        layer.fill(tiny_skia::Color::TRANSPARENT);
-        std::mem::swap(&mut g.px, &mut layer);
-        design::layer(on_plates, || foreground(g, app));
-        std::mem::swap(&mut g.px, &mut layer);
-        *fg = Some((key, layer));
+    let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
+    // the picture under it all, and what the widgets and icons are drawn from
+    key += &format!("{}{:?}{:x}{}{}{}{:?}{}", picture(g), app.sys.battery(), app.theme.accent, gfx::text_size(), gfx::font_in_use(), app.art_path, app.apps.stock.weather.now, crate::cuscon_index().len());
+    if app.home_edit {
+        key += &format!("{:?}", lifts.0); // the hints are for the item in focus
     }
+    let (_, still, mut layer) = match STILL.lock().unwrap().take() {
+        Some(s) if s.0 == key => s,
+        old => {
+            let (mut still, mut layer) = old.map(|o| (o.1, o.2)).unwrap_or_else(|| (Pixmap::new(W, H).expect("pixmap"), Pixmap::new(W, H).expect("pixmap")));
+            still.data_mut().copy_from_slice(g.px.data()); // the wallpaper and its glass, kept a moment
+            layer.fill(tiny_skia::Color::TRANSPARENT);
+            *LIFTS.lock().unwrap() = (NOWHERE, NOWHERE, 1.0);
+            std::mem::swap(&mut g.px, &mut layer); // draw into the layer by lending it to the drawing code
+            design::layer(on_plates, || foreground(g, app));
+            std::mem::swap(&mut g.px, &mut layer);
+            *LIFTS.lock().unwrap() = lifts;
+            over(g, &layer, ALL);
+            std::mem::swap(&mut g.px, &mut still);
+            layer.fill(tiny_skia::Color::TRANSPARENT);
+            (String::new(), still, layer)
+        }
+    };
+    // the two that move: the one focus left, then the one it reached (over the other's glow)
+    let moving: Vec<((u8, usize), Part)> = [lifts.1, lifts.0].into_iter().filter(|k| lift(*k) > 0.0).filter_map(|k| Some((k, place(app, k)?))).collect();
+    // the still picture, but bare wallpaper and glass in their places
+    let bare: Vec<Vec<u8>> = moving.iter().map(|m| rows(m.1).flat_map(|r| g.px.data()[r].iter().copied()).collect()).collect();
+    g.px.data_mut().copy_from_slice(still.data());
+    for ((_, p), b) in moving.iter().zip(&bare) {
+        rows(*p).zip(b.chunks_exact((p[2] - p[0]) * 4)).for_each(|(r, b)| g.px.data_mut()[r].copy_from_slice(b));
+    }
+    for (k, p) in &moving {
+        let glow = [p[0].saturating_sub(GLOW), p[1].saturating_sub(GLOW), (p[2] + GLOW).min(W as usize), (p[3] + GLOW).min(H as usize)];
+        std::mem::swap(&mut g.px, &mut layer);
+        design::layer(on_plates, || item(g, app, *k));
+        std::mem::swap(&mut g.px, &mut layer);
+        over(g, &layer, glow);
+        rows(glow).for_each(|r| layer.data_mut()[r].fill(0));
+    }
+    *STILL.lock().unwrap() = Some((key, still, layer));
     saranpod_ui::mode::forget_behind();
-    if let Some((_, layer)) = fg.as_ref() {
-        over(g, layer);
-    }
-    drop(fg);
     music_bars(g, app);
     live_icons(g, app);
     wd::status_bar(g, &app.sys, M, W as f32 - M, true);
 }
 
-fn foreground(g: &mut Gfx, app: &mut App) {
-    home_dock(g, app);
-    let row = row_of(&app.cfg);
-    // (the widgets are on page 1)
-    let widgets = if app.cfg.page == 0 { row_layout(&app.cfg) } else { Default::default() };
-    for (i, zone, zi, x0, w0) in widgets {
-        let (key, _big) = row[i].clone();
-        let lk = (zkey(zone), zi);
-        match key.as_str() {
-            "music" => music_widget(g, app, x0, w0, lift(lk)),
-            k => {
-                // any other widget, or a big one: the Widgets page's own drawing, in this box
-                let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift(lk));
-                crate::draw_widget(g, app, k, x, y, w, h);
-                if lift(lk) > 0.5 {
-                    design::focus(g, x, y, w, h, 0.0);
-                }
+/// How far a focused item's glow reaches past its place.
+const GLOW: usize = 72;
+
+/// An item's own place on Home, out to halfway to its neighbours. None: not on this page.
+fn place(app: &App, (z, i): (u8, usize)) -> Option<Part> {
+    if z == 2 {
+        let (x, y) = design::cell(i, top(&app.cfg));
+        let side = (design::PITCH - IS) / 2.0;
+        return (i < apps(&app.cfg).len()).then(|| part(x - side, y - 12.0, design::PITCH, design::ROWH));
+    }
+    let w = if app.cfg.page == 0 { row_layout(&app.cfg) } else { vec![] };
+    w.into_iter().find(|l| (zkey(l.1), l.2) == (z, i)).map(|l| part(l.3 - design::WGAP / 2.0, WY - 16.0, l.4 + design::WGAP, WS + 32.0))
+}
+
+/// One widget or app, as lifted as it is now.
+fn item(g: &mut Gfx, app: &mut App, (z, i): (u8, usize)) {
+    if z == 2 {
+        if let Some(launch) = apps(&app.cfg).get(i).cloned() {
+            icon(g, app, i, &launch);
+        }
+    } else if let Some(l) = row_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)) {
+        widget(g, app, l);
+    }
+}
+
+fn widget(g: &mut Gfx, app: &mut App, (i, zone, zi, x0, w0): (usize, Zone, usize, f32, f32)) {
+    let key = row_of(&app.cfg)[i].0.clone();
+    let lk = (zkey(zone), zi);
+    match key.as_str() {
+        "music" => music_widget(g, app, x0, w0, lift(lk)),
+        k => {
+            // any other widget, or a big one: the Widgets page's own drawing, in this box
+            let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift(lk));
+            crate::draw_widget(g, app, k, x, y, w, h);
+            if lift(lk) > 0.5 {
+                design::focus(g, x, y, w, h, 0.0);
             }
         }
-        // edit mode: the widget in your hand is marked, so you know ← → moves it
-        if app.home_edit && app.wcarry && focused(app, zone, zi) {
-            g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, color::BLUE);
-            g.text(F::Semi, design::size::CAPTION, "← →", x0 + w0 / 2.0, WY + WS + 4.0, color::WHITE, Align::Center);
-        }
+    }
+    // edit mode: the widget in your hand is marked, so you know ← → moves it
+    if app.home_edit && app.wcarry && focused(app, zone, zi) {
+        g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, color::BLUE);
+        g.text(F::Semi, design::size::CAPTION, "← →", x0 + w0 / 2.0, WY + WS + 4.0, color::WHITE, Align::Center);
+    }
+}
+
+fn icon(g: &mut Gfx, app: &mut App, k: usize, launch: &str) {
+    let (cx0, cy0) = design::cell(k, top(&app.cfg));
+    let up = lift((2, k));
+    let tint = tile_tint(app);
+    let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, up);
+    if !LIVE.contains(&launch) {
+        crate::draw_tile_art(g, app, launch, x, y, w);
+    }
+    design::name(g, &crate::dock_name(launch), cx0, cy0, IS, design::NAME_ROOM, up > 0.5);
+    // edit mode: a "−" on each app that can go (Settings stays), as on iPhone; the one
+    // being moved has none (it is in your hand)
+    if app.home_edit && launch != "app:settings" && app.carry != Some(k) {
+        design::remove_mark(g, x + 2.0, y + 2.0);
+    }
+}
+
+fn foreground(g: &mut Gfx, app: &mut App) {
+    home_dock(g, app);
+    // (the widgets are on page 1)
+    let widgets = if app.cfg.page == 0 { row_layout(&app.cfg) } else { Default::default() };
+    for l in widgets {
+        widget(g, app, l);
     }
     if app.home_edit {
         // no dock: what the buttons do, along the bottom (over the page dots)
@@ -469,19 +559,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         wd::hints_center(g, 42.0, h);
     }
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
-        let on = focused(app, Zone::Grid, k);
-        let (cx0, cy0) = design::cell(k, top(&app.cfg));
-        let tint = tile_tint(app);
-        let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
-        if !LIVE.contains(&launch.as_str()) {
-            crate::draw_tile_art(g, app, launch, x, y, w);
-        }
-        design::name(g, &crate::dock_name(launch), cx0, cy0, IS, design::NAME_ROOM, on);
-        // edit mode: a "−" on each app that can go (Settings stays), as on iPhone; the one
-        // being moved has none (it is in your hand)
-        if app.home_edit && launch != "app:settings" && app.carry != Some(k) {
-            design::remove_mark(g, x + 2.0, y + 2.0);
-        }
+        icon(g, app, k, launch);
     }
     // a dot for each page; the last is the App Library
     let dot = if g.wants_dark(W as f32 / 2.0 - 60.0, 735.0, 120.0, 30.0) { color::BLACK } else { color::WHITE };
@@ -530,7 +608,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
             let plays = wd::plays_text(s.plays);
             let mut mx = tx;
             if s.starred {
-                g.heart(mx + 12.0 * k2, y + pad + 15.0 * k2, 24.0 * k2, love);
+                g.love(mx + 12.0 * k2, y + pad + 15.0 * k2, 24.0 * k2, love);
                 mx += 36.0 * k2;
             }
             g.text(F::Med, SUB * k2, &plays, mx, y + pad + 24.0 * k2, color::ON_ART2, Align::Left);
@@ -562,7 +640,7 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
         None => ("Not Playing".to_string(), "Press A for Music".to_string()),
     };
     if song.as_ref().is_some_and(|s| s.starred) {
-        g.heart(x + w - pad - 17.0 * k, y + pad + cs - 16.0 * k, 34.0 * k, love); // under the level bars
+        g.love(x + w - pad - 17.0 * k, y + pad + cs - 16.0 * k, 34.0 * k, love); // under the level bars
     }
     let tw = w - 2.0 * pad;
     let k2 = w / WS; // text grows with the lift only

@@ -65,6 +65,9 @@ pub enum K {
     Down,
     Left,
     Right,
+    /// Not a press: the app is back on the screen after being hidden, and draws itself again
+    /// (its clock, and anything that changed meanwhile).
+    Shown,
 }
 
 impl K {
@@ -201,7 +204,7 @@ impl Ui {
             }
         }
         if out.contains(&K::Menu) && self.leave() {
-            return vec![]; // Menu was "leave it open", not a press for the app
+            return vec![K::Shown]; // Menu was "leave it open", not a press for the app
         }
         if let Some((k, t)) = self.held {
             if t.elapsed() > Duration::from_millis(380) && self.last_rep.elapsed() > Duration::from_millis(85) {

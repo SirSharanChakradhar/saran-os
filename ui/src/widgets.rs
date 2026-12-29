@@ -271,7 +271,7 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
             g.text(F::Med, size::CAPTION, &s, text_x, cyr + 25.0, DIM, Align::Left);
         }
         if r.heart {
-            g.heart(cx0 + cw - (if r.chevron { 78.0 } else { 46.0 }), cyr, 20.0, accent);
+            g.love(cx0 + cw - (if r.chevron { 78.0 } else { 46.0 }), cyr, 20.0, accent);
         }
         if r.chevron {
             g.chevron(cx0 + cw - 46.0, cyr, if sel { FG } else { DIM });
@@ -793,7 +793,7 @@ pub fn song_marks(g: &mut Gfx, loved: bool, here: bool, plays: u32, right: f32, 
     if loved {
         // (on a dark page the accent is lightened, or a deep one would sink into it)
         let page_dark = crate::mode::kept() || !crate::mode::light();
-        g.heart(right - 12.0, cy, 22.0, if page_dark { crate::theme::accent_on_dark() } else { crate::theme::accent() });
+        g.love(right - 13.0, cy, 26.0, if page_dark { crate::theme::accent_on_dark() } else { crate::theme::accent() });
     }
     let mut x = right - 34.0;
     let t = plays_text(plays);

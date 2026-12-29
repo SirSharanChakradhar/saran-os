@@ -89,6 +89,7 @@ pub fn main(a: Args) -> i32 {
                 K::Start => break_out(&a, &text),
                 K::Y => return 2,
                 K::Menu => return 3,
+                K::Shown => {}
             }
         }
     }

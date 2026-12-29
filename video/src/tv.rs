@@ -48,7 +48,7 @@ pub fn pick(ui: &mut Ui, frame: &[u8]) -> Option<Renderer> {
         }
         backdrop(ui, frame);
         let g = &mut ui.g;
-        let (w, row) = (540.0f32, 74.0f32);
+        let (w, row) = (560.0f32, 84.0f32);
         let rows = n.max(1) as f32;
         let h = 104.0 + row * rows + 18.0;
         let (x, y) = (W as f32 / 2.0 - w / 2.0, (H as f32 / 2.0 - h / 2.0).max(20.0));
@@ -56,15 +56,15 @@ pub fn pick(ui: &mut Ui, frame: &[u8]) -> Option<Renderer> {
         g.glass(x, y, w, h, 36.0);
         g.pill(x, y, w, h, 36.0, 0x40000000);
         g.text(F::Bold, 30.0, "Play on TV", x + 30.0, y + 54.0, color::WHITE, Align::Left);
-        g.text(F::Med, 19.0, "The TV plays it from your video server", x + 30.0, y + 84.0, color::TEXT2, Align::Left);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, "The TV plays it from your video server", x + 30.0, y + 84.0, color::TEXT2, Align::Left);
         match &list {
             None => {
                 let dots = ".".repeat((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64 / 400).unwrap_or(0) % 4) as usize);
-                g.text(F::Med, 21.0, &format!("Looking for TVs{dots}"), x + 30.0, y + 104.0 + 42.0, 0xb3ffffff, Align::Left);
+                g.text(F::Med, saranpod_ui::design::size::CAPTION, &format!("Looking for TVs{dots}"), x + 30.0, y + 104.0 + 42.0, 0xb3ffffff, Align::Left);
             }
             Some(l) if l.is_empty() => {
-                g.text(F::Semi, 21.0, "No TVs found", x + 30.0, y + 104.0 + 32.0, 0xccffffff, Align::Left);
-                g.text(F::Med, 18.0, "Turn the TV on, on the same Wi-Fi", x + 30.0, y + 104.0 + 58.0, 0x8cffffff, Align::Left);
+                g.text(F::Semi, saranpod_ui::design::size::CAPTION, "No TVs found", x + 30.0, y + 104.0 + 32.0, 0xccffffff, Align::Left);
+                g.text(F::Med, saranpod_ui::design::size::CAPTION, "Turn the TV on, on the same Wi-Fi", x + 30.0, y + 104.0 + 66.0, 0x8cffffff, Align::Left);
             }
             Some(l) => {
                 for (k, r) in l.iter().enumerate() {
@@ -74,9 +74,9 @@ pub fn pick(ui: &mut Ui, frame: &[u8]) -> Option<Renderer> {
                     }
                     g.circle(x + 54.0, ry + row / 2.0 - 3.0, 24.0, color::FILL);
                     g.glyph("tv", x + 54.0, ry + row / 2.0 - 3.0, 24.0, color::WHITE);
-                    let t = g.fit(F::Semi, 24.0, &r.name, w - 140.0);
-                    g.text(F::Semi, 24.0, &t, x + 92.0, ry + 32.0, color::WHITE, Align::Left);
-                    g.text(F::Med, 18.0, "TV · Wi-Fi", x + 92.0, ry + 56.0, color::TEXT2, Align::Left);
+                    let t = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, &r.name, w - 140.0);
+                    g.text(F::Semi, saranpod_ui::design::size::CAPTION, &t, x + 92.0, ry + 34.0, color::WHITE, Align::Left);
+                    g.text(F::Med, saranpod_ui::design::size::CAPTION, "TV · Wi-Fi", x + 92.0, ry + 66.0, color::TEXT2, Align::Left);
                 }
             }
         }
@@ -162,8 +162,8 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
         g.glyph("tv", w / 2.0, h / 2.0 - 90.0, 56.0, color::WHITE);
         let on = g.fit(F::Bold, 30.0, &format!("Playing on {}", r.name), w - 120.0);
         g.text(F::Bold, 30.0, &on, w / 2.0, h / 2.0 + 10.0, color::WHITE, Align::Center);
-        let t = g.fit(F::Med, 22.0, title, w - 160.0);
-        g.text(F::Med, 22.0, &t, w / 2.0, h / 2.0 + 46.0, color::TEXT2, Align::Center);
+        let t = g.fit(F::Med, saranpod_ui::design::size::CAPTION, title, w - 160.0);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &t, w / 2.0, h / 2.0 + 46.0, color::TEXT2, Align::Center);
         let note = if let Some(e) = &err {
             format!("The TV isn't answering ({})", e.chars().take(40).collect::<String>())
         } else if !seen_play {
@@ -174,15 +174,15 @@ pub fn remote(ui: &mut Ui, title: &str, r: Renderer, url: &str, start: f64, fram
             String::new()
         };
         if !note.is_empty() {
-            g.text(F::Semi, 21.0, &note, w / 2.0, h / 2.0 + 84.0, 0xccffffff, Align::Center);
+            g.text(F::Semi, saranpod_ui::design::size::CAPTION, &note, w / 2.0, h / 2.0 + 84.0, 0xccffffff, Align::Center);
         }
         let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let (x, y, bw) = (48.0, h - 92.0, w - 96.0);
         g.pill(x, y, bw, 8.0, 4.0, color::TEXT3);
         g.pill(x, y, (bw * frac).max(8.0), 8.0, 4.0, 0xf2ffffff);
-        g.text(F::Med, 22.0, &mmss(pos), x, y - 16.0, 0xccffffff, Align::Left);
+        g.text(F::Med, saranpod_ui::design::size::CAPTION, &mmss(pos), x, y - 16.0, 0xccffffff, Align::Left);
         if dur > 0.0 {
-            g.text(F::Med, 22.0, &format!("-{}", mmss(dur - pos)), x + bw, y - 16.0, 0xccffffff, Align::Right);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &format!("-{}", mmss(dur - pos)), x + bw, y - 16.0, 0xccffffff, Align::Right);
         }
         wd::hints(g, &[("B", "Back to Brick"), ("MENU", "Close")], &[("A", if paused { "Play" } else { "Pause" })]);
         ui.present();

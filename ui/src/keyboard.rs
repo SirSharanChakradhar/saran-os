@@ -91,6 +91,7 @@ pub struct Keyboard {
     emoji: bool, // the emoji page instead of letters
     syms: bool,  // the symbols page
     no_emoji: bool,
+    keeps: bool, // Menu leaves the text as it is, for later
     secret: bool, // a password: dots, unless revealed
     reveal: bool,
     cur: usize,  // the caret, in chars from the start
@@ -112,6 +113,7 @@ impl Keyboard {
             emoji: false,
             syms: false,
             no_emoji: false,
+            keeps: false,
             secret: false,
             reveal: false,
             cur: text.chars().count(),
@@ -146,6 +148,12 @@ impl Keyboard {
         k.help = Help::Address;
         k.offer();
         k
+    }
+
+    /// Menu keeps what is written, to go on with later (the hint says so).
+    pub fn keeps(mut self) -> Keyboard {
+        self.keeps = true;
+        self
     }
 
     /// Sentences, but no emoji page.
@@ -461,6 +469,7 @@ impl Keyboard {
         self.strip_at(g, px + 24.0, ky, pw - 48.0, kh, gap);
         self.keys_at(g, accent, px + 24.0, ky + strip, kw, kh, gap);
         let hint = match self.help {
+            Help::Words if self.keeps => "B delete   X space   R1 take word   START done   MENU later",
             Help::Words => "B delete   X space   R1 take word   START done   MENU cancel",
             _ => "B delete   X space   Y capital   L1 R1 move   START done   MENU cancel",
         };

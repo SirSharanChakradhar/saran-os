@@ -1,5 +1,5 @@
 //! The app switcher: the apps left open behind Home (Menu in one of Saran's own apps hides it),
-//! as cards. ← → moves, A opens it where it was, X closes it. A light button opens this.
+//! and Home's own apps left with Menu (Notes, Calendar …), as cards. ← → moves, A opens it where it was, X closes it. A light button opens this.
 use crate::App;
 use saranpod_hw::bus::CARD_PIC;
 use saranpod_ui::design::{self, color, size};
@@ -19,6 +19,7 @@ const ROUND: f32 = 34.0;
 
 pub enum What {
     Hidden { n: u32, cmd: String }, // an app kept by saran-keeper, and the command that shows it
+    Sheet(&'static str),            // one of Home's own apps, left with Menu
     Music,                          // Saran Music, while a song is loaded
 }
 
@@ -32,6 +33,49 @@ pub struct Card {
 pub struct Switcher {
     cards: Vec<Card>,
     sel: usize,
+}
+
+/// Home's own apps that stay open when left with Menu: a picture and where you were, on disk,
+/// because Home itself ends while another app runs. (B closes them, as ever.)
+const KEPT: &str = "/tmp/saran-kept";
+const SHEETS: [&str; 6] = ["notes", "calapp", "calc", "clockapp", "files", "weather"];
+const SHEETS_MOST: usize = 4;
+
+/// Leave an app open; false when it is not one that can be.
+pub fn keep(key: &'static str, px: &[u8], state: &str) -> bool {
+    if !SHEETS.contains(&key) {
+        return false;
+    }
+    use std::os::unix::fs::DirBuilderExt;
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(KEPT); // (a note may be private)
+    let _ = std::fs::write(format!("{KEPT}/{key}.pic"), saranpod_ui::park::small(px, W, gfx::H));
+    let ok = std::fs::write(format!("{KEPT}/{key}"), state).is_ok();
+    kept().into_iter().skip(SHEETS_MOST).for_each(|(k, _)| forget(k));
+    ok
+}
+
+/// The ones left open and for how many seconds, last left first.
+fn kept() -> Vec<(&'static str, u64)> {
+    let age = |k: &str| std::fs::metadata(format!("{KEPT}/{k}")).ok()?.modified().ok().map(|t| t.elapsed().unwrap_or_default());
+    let mut v: Vec<_> = SHEETS.iter().filter_map(|k| Some((*k, age(k)?))).collect();
+    v.sort_by_key(|k| k.1);
+    v.into_iter().map(|(k, t)| (k, t.as_secs())).collect()
+}
+
+fn forget(key: &str) {
+    let _ = std::fs::remove_file(format!("{KEPT}/{key}"));
+    let _ = std::fs::remove_file(format!("{KEPT}/{key}.pic"));
+}
+
+/// The app is opened again: where you were in it, if it was left open.
+pub fn take(key: &str) -> Option<String> {
+    let s = SHEETS.contains(&key).then(|| std::fs::read_to_string(format!("{KEPT}/{key}")).ok())??;
+    forget(key);
+    Some(s)
+}
+
+fn picture(path: String) -> Option<Pixmap> {
+    std::fs::read(path).ok().and_then(|b| Pixmap::from_vec(b, IntSize::from_wh(CARD_PIC.0, CARD_PIC.1)?))
 }
 
 fn ago(secs: u64) -> String {
@@ -62,22 +106,25 @@ fn is_music(cmd: &str) -> bool {
 
 /// Is an app open behind Home? (the keeper keeps a picture of each)
 pub fn any_open() -> bool {
-    std::fs::read_dir(PICS).is_ok_and(|mut d| d.next().is_some())
+    !kept().is_empty() || std::fs::read_dir(PICS).is_ok_and(|d| d.flatten().any(|f| !f.file_name().to_string_lossy().starts_with("pid-")))
 }
 
 impl Switcher {
     pub fn open(app: &App) -> Switcher {
         let out = std::process::Command::new(KEEPER).arg("list").stderr(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-        let mut cards: Vec<Card> = out
+        let mut open: Vec<(u64, Card)> = out
             .lines()
             .filter_map(line)
             // (a song loaded: Music has its own card, below)
             .filter(|l| app.music.song.is_none() || !is_music(&l.2))
             .map(|(n, secs, cmd)| {
-                let pic = std::fs::read(format!("{PICS}/{n}")).ok().and_then(|b| Pixmap::from_vec(b, IntSize::from_wh(CARD_PIC.0, CARD_PIC.1)?));
-                Card { name: name_in(&cmd), note: ago(secs), pic, what: What::Hidden { n, cmd } }
+                (secs, Card { name: name_in(&cmd), note: ago(secs), pic: picture(format!("{PICS}/{n}")), what: What::Hidden { n, cmd } })
             })
             .collect();
+        open.extend(kept().into_iter().map(|(k, secs)| (secs, Card { name: crate::stock::name(k).into(), note: ago(secs), pic: picture(format!("{KEPT}/{k}.pic")), what: What::Sheet(k) })));
+        open.sort_by_key(|o| o.0);
+        let last = open.first().map(|o| o.0);
+        let mut cards: Vec<Card> = open.into_iter().map(|o| o.1).collect();
         if app.music.song.is_some() {
             let note = if app.music.playing { "Playing" } else { "Paused" };
             let m = Card { what: What::Music, name: "Music".into(), note: note.into(), pic: app.art.clone() };
@@ -85,8 +132,8 @@ impl Switcher {
             cards.insert(if app.music.playing { 0 } else { cards.len() }, m);
         }
         // start on the app left last: Menu, Menu, A goes straight back to it
-        let music_last = out.lines().next().and_then(line).is_some_and(|l| is_music(&l.2));
-        let sel = cards.iter().position(|c| matches!(c.what, What::Hidden { .. }) != (music_last && app.music.song.is_some())).unwrap_or(0);
+        let music_last = app.music.song.is_some() && out.lines().filter_map(line).any(|l| is_music(&l.2) && last.is_none_or(|t| l.1 <= t));
+        let sel = cards.iter().position(|c| matches!(c.what, What::Music) == music_last).unwrap_or(0);
         Switcher { cards, sel }
     }
 
@@ -100,6 +147,7 @@ pub fn choose(app: &mut App) {
     let Some(s) = app.switcher.take() else { return };
     match s.cards.into_iter().nth(s.sel).map(|c| (c.what, c.name)) {
         Some((What::Hidden { cmd, .. }, _)) => app.launch(cmd, false),
+        Some((What::Sheet(k), _)) => app.apps.open(k),
         Some((What::Music, _)) => app.open_music(false),
         None => {}
     }
@@ -113,6 +161,13 @@ pub fn close(app: &mut App) {
             let (n, name) = (n.to_string(), name.clone());
             // (it may take two seconds: not on the screen's time)
             std::thread::spawn(move || std::process::Command::new(KEEPER).args(["close", &n]).status());
+            s.cards.remove(s.sel);
+            s.step(0);
+            app.toast(&format!("Closed {name}"));
+        }
+        Some(Card { what: What::Sheet(k), name, .. }) => {
+            forget(k);
+            let name = name.clone();
             s.cards.remove(s.sel);
             s.step(0);
             app.toast(&format!("Closed {name}"));
@@ -197,5 +252,29 @@ mod tests {
         assert_eq!(cmd.split('\'').find(|p| p.ends_with("/launch.sh")), Some("/a/b c/launch.sh"));
         assert!(line("").is_none());
         assert_eq!((ago(5), ago(150), ago(7300)), ("Open, just now".into(), "Open, 2 minutes ago".into(), "Open, 2 hours ago".to_string()));
+    }
+
+    /// A note half written, a day in the calendar and a running timer are there again.
+    #[test]
+    fn sheets_come_back_where_they_were() {
+        let mut a = crate::stock::Stock::new();
+        a.restore("notes", r#"{"sel":1,"view":2,"draft":"Milk and","list":[["one",1,false],["two",2,true]]}"#);
+        a.restore("calapp", r#"{"day":20000,"pick":false}"#);
+        let px = vec![90u8; (W * gfx::H * 4) as usize];
+        assert!(keep("notes", &px, &a.state("notes")) && keep("calapp", &px, &a.state("calapp")));
+        assert!(!keep("torch", &px, ""));
+        assert!(any_open());
+        assert!(kept().iter().any(|k| k.0 == "notes"));
+        assert!(picture(format!("{KEPT}/notes.pic")).is_some());
+
+        let mut b = crate::stock::Stock::new(); // Home was started again
+        let t = take("notes").unwrap();
+        b.restore("notes", &t);
+        assert_eq!(b.state("notes"), t);
+        assert!(t.contains("Milk and"));
+        let t = take("calapp").unwrap();
+        b.restore("calapp", &t);
+        assert_eq!(b.state("calapp"), t);
+        assert!(take("notes").is_none());
     }
 }

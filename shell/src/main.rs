@@ -7,6 +7,7 @@ mod apps;
 mod cuscon;
 mod firstrun;
 mod logs;
+mod owner;
 mod settings;
 mod spotlight;
 pub use saranpod_ui::panchang;
@@ -1093,6 +1094,7 @@ struct App {
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
     standby: bool,        // the StandBy bedside screen is showing
+    pad: Option<(saranpod_ui::lock::Pad, owner::Then)>, // the passcode is asked for, and what comes after
     standby_since: Instant, // when StandBy came on (its screen-off timer)
     pub refresh: Option<Instant>, // clearing screen ghosting: a colour cycle runs since then
     set_close: bool,      // Settings asked to close (it opened an app)
@@ -1182,6 +1184,11 @@ impl App {
         self.toast = Some((s.into(), Instant::now()));
     }
 
+    /// Something only the owner may do: the passcode first.
+    fn ask_owner(&mut self, why: &str, then: owner::Then) {
+        self.pad = Some((saranpod_ui::lock::Pad::new(saranpod_ui::lock::Ask::Owner(why.into())), then));
+    }
+
     /// Runs an app or game in place of Home. `sound`: it plays sound of its own (a game, a
     /// music or video app), so Saran's music pauses for it; quiet apps leave the music on.
     fn launch(&mut self, cmd: String, sound: bool) {
@@ -1195,6 +1202,10 @@ impl App {
     fn launch_pak(&mut self, launch_sh: &str) {
         pak_colours(); // (Automatic may have changed over since)
         let launch_sh = &norm_launch(launch_sh);
+        if owner::is_new(launch_sh) {
+            let why = format!("{} is new here", display_name_of(&pak_name(launch_sh)));
+            return self.ask_owner(&why, owner::Then::Open(launch_sh.to_string()));
+        }
         // Saran Music's icon (Home, App Library): open it as Saran's own Music app
         if launch_sh.starts_with(MUSIC_PAK) {
             return self.open_music(false);
@@ -3434,7 +3445,7 @@ fn on_home(app: &App) -> bool {
 
 /// A keyboard is up: the d-pad, and B (`del`), repeat while held.
 fn typing(app: &App, del: bool) -> bool {
-    app.set.as_ref().is_some_and(|s| s.typing()) || app.spot.as_ref().is_some_and(|s| s.typing(del)) || app.apps.typing()
+    app.set.as_ref().is_some_and(|s| s.typing()) || app.spot.as_ref().is_some_and(|s| s.typing(del)) || app.apps.typing(del)
 }
 
 /// The Widgets page with nothing over it.
@@ -3641,6 +3652,9 @@ fn main() {
     firstrun::start();
     // accounts: everything in private/, and no Navidrome password kept
     saranpod_ui::conf::move_private();
+    if saranpod_ui::lock::forgotten() {
+        log("passcode forgotten: it and the accounts are gone");
+    }
     settings::nd_upgrade();
 
     let sdl = sdl2::init().expect("sdl");
@@ -3690,6 +3704,7 @@ fn main() {
         power_confirm: None,
         sleep_req: false,
         standby: false,
+        pad: None,
         standby_since: Instant::now(),
         refresh: None,
         set_close: false,
@@ -3873,7 +3888,20 @@ fn main() {
             app.cfg.page = 0;
             dirty = true;
         }
+        // the lock screen: the code is needed and nothing has asked for it yet
+        if saranpod_ui::lock::locked() && !matches!(app.pad, Some((_, owner::Then::Unlock))) {
+            app.pad = Some((saranpod_ui::lock::Pad::new(saranpod_ui::lock::Ask::Unlock), owner::Then::Unlock));
+            (app.cc, app.a_down, app.home_edit, app.wmove) = (None, None, false, false);
+            (held, key_held) = (None, None);
+            dirty = true;
+        }
+        dirty |= owner::tick(&mut app);
         for e in evs {
+            if screen_on && !app.standby && app.pad.is_some() && owner::event(&mut app, &e) {
+                app.last_input = Instant::now();
+                dirty = true;
+                continue;
+            }
             if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) {
                 log(&format!("event: {:?}", e).chars().take(120).collect::<String>());
             }
@@ -3916,7 +3944,7 @@ fn main() {
                     saranpod_ui::widgets::rail_show();
                     app.last_input = Instant::now();
                     // a question from Claude comes first, on any screen (real buttons only)
-                    if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
+                    if !saranpod_ui::lock::locked() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
                         if std::mem::take(&mut app.standby) {
                             app.sys.backlight(true);
                         }
@@ -3962,7 +3990,9 @@ fn main() {
                         // test presses can't allow/deny in the Claude app either
                         let answering = app.apps.open == Some("claude") && app.apps.asking() && (button_idx == B_A || button_idx == B_X);
                         let was = app.apps.open;
-                        if !(which == TEST_PAD && answering) {
+                        if button_idx == B_MENU && app.apps.leave(g.px.data()) {
+                            app.cc_return = None; // left open behind Home
+                        } else if !(which == TEST_PAD && answering) {
                             app.apps.button(button_idx);
                         }
                         // opened from Control Centre: B goes back there (MENU still goes Home)
@@ -4596,12 +4626,19 @@ fn main() {
             *cuscon_idx().write().unwrap_or_else(|e| e.into_inner()) = read_cuscon_index();
             app.theme.forget();
         }
+        // the screen went off (or StandBy came on): the passcode is needed again
+        if screen_on == app.standby {
+            saranpod_ui::lock::lock();
+        }
         // Auto-Lock (Settings › Display): no press for a while turns the screen off, like a
         // phone; Power turns it back on. Not in StandBy (charging), not while Claude asks.
-        let lock_after = AUTOLOCK[app.cfg.autolock.min(AUTOLOCK.len() - 1)].1;
+        let mut lock_after = AUTOLOCK[app.cfg.autolock.min(AUTOLOCK.len() - 1)].1;
+        if saranpod_ui::lock::locked() {
+            lock_after = if lock_after == 0 { 30 } else { lock_after.min(30) }; // nobody got past it
+        }
         if screen_on && lock_after > 0 && !app.standby && app.refresh.is_none() && app.apps.open != Some("torch") && app.last_input.elapsed() > Duration::from_secs(lock_after) {
             let charging_standby = app.cfg.standby && app.sys.battery().1;
-            let asking = app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some();
+            let asking = app.pad.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some();
             if !charging_standby && !asking {
                 log(&format!("auto-lock after {lock_after} s"));
                 app.sleep_req = true;
@@ -4706,6 +4743,7 @@ fn main() {
             }
             if due && why.is_none() {
                 log(&format!("deep sleep ({})", saranpod_hw::journal::battery()));
+                saranpod_ui::lock::lock();
                 deep_sleep();
                 log(&format!("woke from deep sleep ({})", saranpod_hw::journal::battery()));
                 off_since = None;
@@ -4796,7 +4834,7 @@ fn main() {
         let hud = DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) && last_draw.elapsed() > Duration::from_secs(1);
         let full = dirty || animating || alive_busy || toast_live || marquee || island_live || hud || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
-        if !full && cover_moving && screen_on && !app.standby {
+        if !full && cover_moving && screen_on && !app.standby && app.pad.is_none() {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
                 let (x0, y0) = (x.clamp(0, W as i32 - 1), y.clamp(0, H as i32 - 1));
                 let (w, h) = (w.min(W - x0 as u32), h.min(H - y0 as u32));
@@ -4917,6 +4955,10 @@ fn main() {
         }
         island.draw(&mut g);
         dynamic.draw(&mut g);
+        // over everything: nothing of yours shows behind it
+        if app.pad.is_some() && !app.standby {
+            owner::draw(&mut g, &mut app);
+        }
         if DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) {
             let t = hud_text(hud_ms);
             let w = g.fonts.width(F::Semi, size::CAPTION, &t) + 28.0;
@@ -4970,6 +5012,7 @@ fn main() {
         },
         None => String::new(),
     };
+    app.apps.stock.clock_keep();
     // where you were, so coming back from an app puts the highlight on it again
     let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
     app.sys.backlight(true);

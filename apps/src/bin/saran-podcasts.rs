@@ -269,7 +269,7 @@ fn flash(ui: &mut Ui, msg: &str, note: &str, ok: bool) {
     let t = ui.g.fit(F::Semi, 30.0, msg, w - 120.0);
     ui.g.text(F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { color::WHITE } else { color::RED }, Align::Center);
     if !note.is_empty() {
-        ui.g.text(F::Med, 22.0, note, w / 2.0, h / 2.0 + 44.0, color::TEXT2, Align::Center);
+        ui.g.text(F::Med, saranpod_ui::design::size::CAPTION, note, w / 2.0, h / 2.0 + 46.0, color::TEXT2, Align::Center);
     }
     ui.present();
     std::thread::sleep(Duration::from_millis(1400));

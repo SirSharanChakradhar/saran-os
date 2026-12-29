@@ -489,7 +489,13 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 })
                 .collect();
             let logs = crate::logs::list().into_iter().map(|l| row(log_key(&l.path), l.name.clone(), Ctl::Button(l.info()))).collect();
+            let pass = saranpod_ui::lock::is_set();
+            let mut code = vec![row("pass", "Passcode", Ctl::Button(if pass { "Change" } else { "Set" }.into()))];
+            if pass {
+                code.push(row("pass-off", "Turn passcode off", Ctl::Button("Turn off".into())));
+            }
             vec![
+                Group { title: "Passcode · for the lock screen and new apps", rows: code },
                 Group {
                     title: "Buttons",
                     rows: vec![
@@ -1178,6 +1184,10 @@ fn press(app: &mut App, key: &str) {
         } else if n >= 3 {
             app.toast(&format!("{} more to Developer mode", 7 - n));
         }
+    } else if key == "pass" {
+        crate::owner::choose(app);
+    } else if key == "pass-off" {
+        crate::owner::turn_off(app);
     } else if key == "dev-off" {
         let _ = std::fs::remove_file(conf::settings("developer"));
         crate::DEV_HUD.store(false, Relaxed);

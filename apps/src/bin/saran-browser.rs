@@ -186,18 +186,18 @@ fn layout(g: &mut Gfx, v: &mut View, width: f32, accent: u32) {
         let l = &mut v.lines;
         match b {
             Block::Title(t) => push(g, F::Bold, 34.0, wd::FG, t, 0.0, None, true, l),
-            Block::Head(t) => push(g, F::Bold, 27.0, wd::FG, t, 0.0, None, true, l),
-            Block::Text(t) => push(g, F::Med, 23.0, 0xf0ffffff, t, 0.0, None, true, l),
-            Block::Item(t) => push(g, F::Med, 23.0, 0xf0ffffff, &format!("•  {t}"), 8.0, None, true, l),
-            Block::Quote(t) => push(g, F::Med, 21.0, wd::DIM, t, 18.0, None, true, l),
+            Block::Head(t) => push(g, F::Bold, 30.0, wd::FG, t, 0.0, None, true, l),
+            Block::Text(t) => push(g, F::Med, saranpod_ui::design::size::CAPTION, 0xf0ffffff, t, 0.0, None, true, l),
+            Block::Item(t) => push(g, F::Med, saranpod_ui::design::size::CAPTION, 0xf0ffffff, &format!("•  {t}"), 8.0, None, true, l),
+            Block::Quote(t) => push(g, F::Med, saranpod_ui::design::size::CAPTION, wd::DIM, t, 18.0, None, true, l),
             Block::Code(t) => {
                 for line in t.lines() {
-                    let s = g.fit(F::Med, 19.0, line, width - 16.0);
-                    l.push((F::Med, 19.0, 0xffb4f5c8, s, 16.0, None));
+                    let s = g.fit(F::Med, saranpod_ui::design::size::CAPTION, line, width - 16.0);
+                    l.push((F::Med, saranpod_ui::design::size::CAPTION, 0xffb4f5c8, s, 16.0, None));
                 }
                 l.push((F::Med, 10.0, 0, String::new(), 0.0, None));
             }
-            Block::Link(t, i) => push(g, F::Semi, 24.0, link_c, &format!("{t}  ›"), 0.0, Some(*i), true, l),
+            Block::Link(t, i) => push(g, F::Semi, saranpod_ui::design::size::CAPTION, link_c, &format!("{t}  ›"), 0.0, Some(*i), true, l),
         }
     }
 }

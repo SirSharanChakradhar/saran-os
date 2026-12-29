@@ -22,6 +22,34 @@ What everything does and how to set it up. New here? Start with [installing it](
 - **Four looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
   cards with a thin bright rim), **Liquid Clear** (clear glass that bends the wallpaper at its edges) and **Liquid Tinted** (the same, darker).
 
+## Leaving an app open
+
+- **Menu** leaves Music, Notes, Calendar, Calculator, Clock, Files, Weather and Saran's own Store
+  apps open behind Home. Open one again and you are where you left off, half-written note
+  included. **B** closes an app.
+- **A light button** pauses a `.pak` or a game and takes you Home. Open it again and it goes on from
+  the same spot. A few old programs can't be paused; those close, as before.
+- The left light button on Home shows everything that is open, as cards: A opens one, X closes it.
+  (Settings can give the light buttons other jobs.)
+
+A paused game is not a saved game: save in the game before you turn the Brick off.
+
+## Passcode
+
+Off until you choose one: **Settings › System › Passcode**. It is six presses of the Brick's own
+buttons (↑ ↓ ← → A B X Y L1 R1), so there is nothing to type.
+
+- Home and Music ask for it after the screen was off, and when the Brick starts.
+- Home asks for it before it opens an app that is new here: one copied onto the card since you chose
+  the code. Once allowed, it opens like any other. The Store's own installs don't ask.
+- After five wrong tries there is a wait: 1 minute, then 5, 15 and 60.
+- **Forgot it?** Put an empty file named `forgot-passcode` in the card's `Saran` folder and restart.
+  The code goes, and your saved accounts and keys with it, so a stranger gains nothing by it.
+
+What it is for: someone picking up your Brick. It does not encrypt anything: a person with a cable or
+your SD card can still read files. A `.pak` or game handles its own screen, so it doesn't ask until you
+come back to Home.
+
 ## Music
 
 Saran Music plays your [Navidrome](https://www.navidrome.org) (Subsonic) library: playlists,
@@ -35,6 +63,8 @@ Your library and its covers are kept on the Brick, so pages open at once. Music 
 server for a list again after Navidrome has scanned its folders, when you love a song, or
 every ten minutes, and updates the page quietly. Menu leaves Music open behind Home; open it
 again and you are where you left off.
+
+The mark on loved songs is a heart or a star, in your accent colour (Music › Settings).
 
 While a song is loaded its cover sits at the top of every page: press Up from the first row,
 then A, for Now Playing.

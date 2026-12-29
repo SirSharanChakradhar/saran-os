@@ -1299,8 +1299,9 @@ impl Gfx {
     /// The selection: a soft white glow just outside the shape, no hard outline.
     /// Subtle, but brightest at the edge so the selected thing is still plain to see.
     pub fn focus(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        // a white glow can't show round something on a nearly white page: the accent there
-        if crate::mode::light() && self.seen(x, y - 14.0, w, 12.0).is_some_and(|s| s.0 > 205) {
+        // a white glow can't show round something on a pale page: the accent there. Judged by the
+        // page's edge, not the place, so everything on one page glows alike
+        if crate::mode::light() && self.seen(0.0, 0.0, 20.0, H as f32).is_some_and(|s| s.0 > 170) {
             return self.layered(0x0100_0000 | crate::theme::accent() & color::RGB, x, y, w, h, r, 22.0, |g, x, y, w, h, r| g.glow(x, y, w, h, r, crate::theme::accent_glow()));
         }
         self.layered(3, x, y, w, h, r, 22.0, |g, x, y, w, h, r| g.glow(x, y, w, h, r, color::WHITE));
@@ -1466,17 +1467,46 @@ impl Gfx {
         self.circle(cx - s * 0.3, cy + s * 0.3, s * 0.14, c);
         self.circle(cx + s * 0.2, cy + s * 0.22, s * 0.14, c);
     }
-    pub fn heart(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+    /// Loved, in Saran's own hand: two hooks round a bindu, like the logo. A heart, or a star
+    /// (theme::love_star, Music Settings).
+    pub fn love(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+        self.love_as(cx, cy, s, c, crate::theme::love_star());
+    }
+
+    pub fn love_as(&mut self, cx: f32, cy: f32, s: f32, c: u32, star: bool) {
         let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
+        // a little bolder when small, or the hooks are too thin to read
+        let w = s * if s < 30.0 { 0.165 } else { 0.145 };
+        let p = |a: f32, b: f32| (cx + a * s, cy + b * s);
         let mut pb = PathBuilder::new();
-        let r = s * 0.25;
-        pb.move_to(cx, cy + s * 0.42);
-        pb.cubic_to(cx - s * 0.6, cy, cx - s * 0.5, cy - s * 0.45, cx - r * 0.2, cy - s * 0.3);
-        pb.line_to(cx, cy - s * 0.18);
-        pb.line_to(cx + r * 0.2, cy - s * 0.3);
-        pb.cubic_to(cx + s * 0.5, cy - s * 0.45, cx + s * 0.6, cy, cx, cy + s * 0.42);
-        pb.close();
-        self.fill_path(pb, c);
+        if star {
+            // from beside the top point all the way round, left open there
+            let at = |i: usize, r: f32| {
+                let a = std::f32::consts::PI * (i as f32 / 5.0 - 0.5);
+                p(r * a.cos(), 0.03 + r * a.sin())
+            };
+            let (x, y) = p(0.055, -0.27);
+            pb.move_to(x, y);
+            for i in 1..10 {
+                let (x, y) = at(i, if i % 2 == 0 { 0.43 } else { 0.24 });
+                pb.line_to(x, y);
+            }
+            let (x, y) = p(-0.02, -0.41);
+            pb.line_to(x, y);
+        } else {
+            let (x, y) = p(-0.05, -0.22);
+            pb.move_to(x, y);
+            let mut to = |a: (f32, f32), b: (f32, f32), d: (f32, f32)| {
+                let (a, b, d) = (p(a.0, a.1), p(b.0, b.1), p(d.0, d.1));
+                pb.cubic_to(a.0, a.1, b.0, b.1, d.0, d.1);
+            };
+            to((-0.14, -0.40), (-0.42, -0.36), (-0.42, -0.10));
+            to((-0.42, 0.10), (-0.18, 0.26), (0.0, 0.40));
+            to((0.18, 0.26), (0.42, 0.10), (0.42, -0.10));
+            to((0.42, -0.30), (0.26, -0.38), (0.14, -0.32));
+        }
+        self.stroke(pb, w, c);
+        self.circle(cx, cy + s * if star { 0.05 } else { 0.02 }, s * if star { 0.09 } else { 0.12 }, c);
     }
     pub fn glyph(&mut self, name: &str, cx: f32, cy: f32, s: f32, c: u32) {
         let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
@@ -1524,7 +1554,7 @@ impl Gfx {
                 pb.line_to(cx + s * 0.16, cy + s * 0.12);
                 self.stroke(pb, s * 0.08, c);
             }
-            "heart" => self.heart(cx, cy, s * 0.9, c),
+            "heart" => self.love(cx, cy, s * 0.9, c),
             "shuffle" => {
                 let w = s * 0.08;
                 let mut a = PathBuilder::new();

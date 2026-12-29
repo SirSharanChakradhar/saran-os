@@ -77,7 +77,7 @@ fn hide_on(s: &mut UnixStream, pic: &[u8], closing: impl Fn() -> bool) -> Back {
 }
 
 /// The picture at the card's size (each pixel the average of what it covers).
-fn small(px: &[u8], w: u32, h: u32) -> Vec<u8> {
+pub fn small(px: &[u8], w: u32, h: u32) -> Vec<u8> {
     let (pw, ph) = PIC;
     let mut out = Vec::with_capacity((pw * ph * 4) as usize);
     for y in 0..ph {

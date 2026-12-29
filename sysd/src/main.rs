@@ -476,7 +476,9 @@ fn led_in_app(which: usize) {
         return; // Home has the screen: it handles the button itself
     }
     // the app: a pak run through saranpod-paks (games run an emulator and are left alone)
-    let Some(root) = tree.iter().find(|(_, _, c)| c.contains("saranpod-paks run")).map(|t| t.0) else { return };
+    // (not one that is paused behind the app that has the screen now)
+    let paused = |p: i32| fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with('T')));
+    let Some(root) = tree.iter().find(|(p, _, c)| c.contains("saranpod-paks run") && !paused(*p)).map(|t| t.0) else { return };
     let cfg = hw::conf::text(hw::conf::THEME);
     let acts: Vec<usize> = cfg.lines().find_map(|l| l.strip_prefix("led=")).unwrap_or("0,1").split(',').filter_map(|x| x.trim().parse().ok()).collect();
     let act = acts.get(which).copied().unwrap_or(which);
@@ -487,10 +489,14 @@ fn led_in_app(which: usize) {
             screenshot();
         }
         _ => {
-            log(&format!("light button {}: closing the app for Home", which + 1));
+            log(&format!("light button {}: leaving the app for Home", which + 1));
             let mut r = fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
             r.push_str(&format!("led={act}\n"));
             let _ = fs::write("/tmp/saranpod_resume", r);
+            // it stays open, paused; an app that can't be closes
+            if std::process::Command::new("/usr/saranpod/bin/saran-keeper").arg("pause").status().is_ok_and(|s| s.success()) {
+                return;
+            }
             // the app and everything it started
             let mut all = vec![root];
             let mut i = 0;
@@ -842,6 +848,7 @@ fn stop_everything() {
     };
     for p in victims() {
         unsafe { libc::kill(p, libc::SIGTERM) };
+        unsafe { libc::kill(p, libc::SIGCONT) }; // (a paused app hears it only when it goes on)
     }
     let t = Instant::now();
     while !victims().is_empty() && t.elapsed() < Duration::from_millis(1500) {

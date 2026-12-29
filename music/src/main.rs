@@ -10,7 +10,9 @@ use look::View;
 mod player;
 mod service;
 
+use saranpod_ui::app::K;
 use saranpod_ui::design::size;
+use saranpod_ui::lock::Said;
 use saranpod_ui::design::color;
 use api::{Entry, Kind, Server, Song};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -18,6 +20,7 @@ use saranpod_ui::ipc::{self, State};
 use saranpod_ui::widgets::{self as wd, Icon, ListState, ROWS};
 use saranpod_ui::log;
 use sdl2::event::Event;
+use sdl2::joystick::HatState;
 use sdl2::keyboard::Scancode;
 use sdl2::pixels::PixelFormatEnum;
 use serde_json::json;
@@ -460,7 +463,8 @@ impl App {
             Row::Menu(ART_NAMES[self.prefs.art as usize], "set_art", "album"),
             Row::Menu(START_NAMES[self.prefs.start], "set_start", "playlist"),
             Row::Menu(api::SORT_NAMES[song_order() as usize], "set_sort", "note"),
-            Row::Menu(COUNT_NAMES[self.prefs.count], "set_count", "heart"),
+            Row::Menu(COUNT_NAMES[self.prefs.count], "set_count", "recent"),
+            Row::Menu(if saranpod_ui::theme::love_star() { "Loved songs: Star" } else { "Loved songs: Heart" }, "set_love", "heart"),
         ]);
         p.st.sel = sel;
         self.stack.push(p);
@@ -503,11 +507,12 @@ impl App {
                 }
                 "songs" => self.open(t.into(), String::new(), Load::Songs, false),
                 "settings" => self.open_settings(0),
-                "set_art" | "set_start" | "set_sort" | "set_count" => {
+                "set_art" | "set_start" | "set_sort" | "set_count" | "set_love" => {
                     let sel = self.stack.last().map(|p| p.st.sel).unwrap_or(0);
                     match a {
                         "set_art" => self.prefs.art = (self.prefs.art + 1) % 3,
                         "set_start" => self.prefs.start = (self.prefs.start + 1) % START_NAMES.len(),
+                        "set_love" => saranpod_ui::theme::set_love_star(!saranpod_ui::theme::love_star()),
                         "set_count" => self.prefs.count = (self.prefs.count + 1) % COUNT_NAMES.len(),
                         _ => {
                             let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
@@ -1324,6 +1329,7 @@ fn main() {
     let mut events = sdl.event_pump().unwrap();
     let mut screen_on = true;
     let mut held: Option<(i32, Instant, Instant)> = None;
+    let mut pad: Option<saranpod_ui::lock::Pad> = None; // the lock screen
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut last_poll = Instant::now() - Duration::from_secs(10);
     let mut dirty = true;
@@ -1340,9 +1346,36 @@ fn main() {
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         evs.extend(test_presses());
         pass_start = std::time::Instant::now();
+        // the lock screen, when the screen was off (Home has the same: ui/src/lock.rs)
+        if saranpod_ui::lock::locked() != pad.is_some() {
+            pad = if pad.is_none() { Some(saranpod_ui::lock::Pad::new(saranpod_ui::lock::Ask::Unlock)) } else { None };
+            held = None;
+            dirty = true;
+        }
+        match pad.as_mut().map(|p| p.tick()) {
+            None | Some(Said::Nothing) => {}
+            Some(Said::Right) => (pad, dirty) = (None, true),
+            Some(_) => dirty = true,
+        }
         for e in evs {
             dirty = true;
             app.last_input = Instant::now();
+            if let Some(p) = pad.as_mut() {
+                let k = match e {
+                    Event::JoyButtonDown { button_idx, .. } => K::from_button(button_idx),
+                    Event::JoyHatMotion { state: HatState::Up, .. } => Some(K::Up),
+                    Event::JoyHatMotion { state: HatState::Down, .. } => Some(K::Down),
+                    Event::JoyHatMotion { state: HatState::Left, .. } => Some(K::Left),
+                    Event::JoyHatMotion { state: HatState::Right, .. } => Some(K::Right),
+                    _ => None,
+                };
+                if let Some(k) = k.filter(|_| screen_on) {
+                    p.press(k);
+                }
+                if !matches!(e, Event::Quit { .. } | Event::KeyDown { .. }) {
+                    continue;
+                }
+            }
             // a face button: the dock comes back
             if let Event::JoyButtonDown { .. } = e {
                 saranpod_ui::widgets::rail_show();
@@ -1707,6 +1740,7 @@ fn main() {
             }
         }
         if !screen_on {
+            saranpod_ui::lock::lock();
             continue;
         }
         let animating = !app.now && app.stack.last().map(|p| if p.flow { (p.pos - p.st.sel as f32).abs() > 0.002 } else { p.st.animating(p.rows.len()) }).unwrap_or(false);
@@ -1723,7 +1757,7 @@ fn main() {
         let full = dirty || animating || toast_live || marquee || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         fast = dirty || animating || toast_live || Gfx::marquee_live() || saranpod_ui::widgets::rail_busy() || saranpod_ui::motion::due();
         // a moving album cover, and nothing else to draw: only the cover changes
-        if !full && saranpod_ui::motion::due() {
+        if !full && pad.is_none() && saranpod_ui::motion::due() {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
                 let (x0, y0) = (x.clamp(0, W as i32 - 1), y.clamp(0, H as i32 - 1));
                 let (w, h) = (w.min(W - x0 as u32), h.min(H - y0 as u32));
@@ -1764,6 +1798,11 @@ fn main() {
         }
         if let Some(w) = claude.as_ref() {
             w.draw_alert(&mut g);
+        }
+        // over everything
+        if let Some(p) = pad.as_ref() {
+            let line = app.state.song.as_ref().filter(|_| app.state.playing).map(|s| format!("{} · {}", s.title, s.artist)).unwrap_or_default();
+            p.draw(&mut g, app.wall.as_ref(), saranpod_ui::theme::accent(), &line);
         }
         g.maybe_shot();
         saranpod_ui::motion::end_frame();

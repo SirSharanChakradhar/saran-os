@@ -592,8 +592,13 @@ impl Server {
     }
 }
 
-/// Error text without the signed URL (which carries the auth token).
+/// Error text without the signed URL (which carries the auth token), and in plain words when
+/// the server simply can't be reached.
 fn short_err(e: &str) -> String {
+    let l = e.to_lowercase();
+    if ["connect", "timeout", "timed out", "dns", "resolve", "unreachable"].iter().any(|w| l.contains(w)) {
+        return "Can't reach your music server".into();
+    }
     let e = match e.find("/rest/") {
         Some(i) => match e[i..].find(':') {
             Some(j) => format!("{}{}", &e[..i], &e[i + j..]),

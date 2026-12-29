@@ -143,10 +143,11 @@ pub struct Apps {
 
 impl Apps {
     /// A keyboard is up in the open app.
-    pub fn typing(&self) -> bool {
+    /// (`del`: and there is something to delete, for a held B)
+    pub fn typing(&self, del: bool) -> bool {
         match self.open {
             Some("claude") => self.chat_kb.is_some(),
-            Some("notes") => self.stock.notes.kb.is_some(),
+            Some("notes") => self.stock.notes.kb.as_ref().is_some_and(|k| !(del && k.text.is_empty())),
             _ => false,
         }
     }
@@ -256,6 +257,9 @@ impl Apps {
         self.open = Some(k);
         self.sel = 0;
         self.stock.open(k, &self.cfg);
+        if let Some(t) = crate::switcher::take(k) {
+            self.stock.restore(k, &t);
+        }
         if k == "lan" && self.lan.devices.is_empty() && !self.lan.scanning {
             self.start_lan();
         }
@@ -311,6 +315,18 @@ impl Apps {
         self.lan = Lan { scanning: true, devices: old, ..Default::default() };
         let tx = self.tx.clone();
         std::thread::spawn(move || lan_scan(tx));
+    }
+
+    /// Menu: leave Notes, Calendar and the like open behind Home, as a card in the switcher.
+    /// False for the others (Menu is theirs), and while a timer rings (any button stops it).
+    pub fn leave(&mut self, px: &[u8]) -> bool {
+        let Some(k) = self.open.filter(|_| self.stock.clock.ringing.is_none()) else { return false };
+        if !crate::switcher::keep(k, px, &self.stock.state(k)) {
+            return false;
+        }
+        self.stock.left(k);
+        self.open = None;
+        true
     }
 
     /// A button while a pop-up is open. Returns false if the pop-up was closed.
