@@ -113,10 +113,12 @@ pub fn status_side(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32) {
 }
 
 fn status_bar_with(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool, pill: bool) {
+    let _keep = crate::mode::as_is();
     // iOS status bar: semibold time on the left; Wi-Fi + battery (with % inside) on the right
     // black over a bright background, white otherwise (each side looks at what is behind it)
-    let left = g.ink_behind(x0, 26.0, 150.0, 36.0);
-    let ink = g.ink_behind(x1 - 200.0, 26.0, 200.0, 36.0);
+    let pick = |dark| if dark { color::BLACK } else { color::WHITE };
+    let left = pick(g.wants_dark(x0, 26.0, 100.0, 36.0));
+    let ink = pick(g.wants_dark(x1 - 150.0, 26.0, 150.0, 36.0));
     let w = if time { g.text(F::Semi, size::BODY, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();

@@ -25,6 +25,26 @@ fn rgba_to_argb(v: &str) -> Option<u32> {
     if h.len() == 8 { Some((n >> 8) | color::BLACK) } else { Some(n | color::BLACK) }
 }
 
+static ACCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(gfx::RED);
+
+/// The accent colour (Settings › Appearance), as last loaded: for anything that is on, chosen
+/// or playing. Colours that mean something (green for charging, red for delete) are not it.
+pub fn accent() -> u32 {
+    ACCENT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The same colour at full strength, for a glow: a deep one would look like a shadow.
+pub fn accent_glow() -> u32 {
+    let c = accent();
+    let top = [(c >> 16) & 255, (c >> 8) & 255, c & 255].into_iter().max().unwrap_or(0).max(1);
+    gfx::shade(c, (240.0 / top as f32).max(1.0))
+}
+
+/// The same colour light enough for text on something dark.
+pub fn accent_on_dark() -> u32 {
+    gfx::lighten(accent(), 130)
+}
+
 /// Accent colours to choose from in Settings: (key, name, ARGB). "theme" = the theme's own colour.
 pub const ACCENTS: [(&str, &str, u32); 14] = [
     ("red", "SaranPod red", gfx::RED),
@@ -64,6 +84,7 @@ impl Theme {
         };
         // Noir is black and white: a soft grey stands in for any colour accent
         let accent = if gfx::noir() { 0xff7c7c80 } else { accent };
+        ACCENT.store(accent, std::sync::atomic::Ordering::Relaxed);
         Theme { accent, theme_accent, cache: HashMap::new() }
     }
 

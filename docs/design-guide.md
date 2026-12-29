@@ -168,6 +168,17 @@ Saran's current map stays; apps never redefine the system keys.
   Play, Play Next, Add to Queue, Favourite.
 - Lyrics read as a transcript with the current line highlighted.
 
+### Dark and light
+
+- Draw for dark, with the shared colours. In light mode `ui/src/mode.rs` turns every neutral
+  colour over as it is painted, and text picks dark or light ink from what is behind it.
+- Natural (`none`) shades nothing: cards are bare glass, a page of text gets the wallpaper
+  softened instead of darkened, and the ink is picked the same way.
+- Pictures, covers and icons are never changed. Anything else that must keep its greys holds
+  `let _keep = mode::as_is();`: a switch's knob, the status bar, Now Playing, Weather's sky.
+- Names on the wallpaper stay white with their shadow in both modes, as on iPhone.
+- A widget is the same card on Home and on the Widgets page (`design::widget_card`).
+
 ### Home's pages and the wallpaper
 
 - Page 1 has the widgets, 11 apps and Settings; an extra page holds 24 apps. Hold A for edit

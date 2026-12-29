@@ -461,6 +461,7 @@ fn share(g: &mut Gfx, cx: f32, cy: f32, s: f32, c: u32) {
 
 /// Draws the style and returns everything on it that can be pressed.
 pub fn draw(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) -> Vec<Target> {
+    let _keep = crate::mode::as_is();
     CAST_ROUTE.with(|c| *c.borrow_mut() = np.st.route.clone());
     TARGETS.with(|t| t.borrow_mut().clear());
     draw_style(g, sys, style, np);
@@ -615,7 +616,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let tw = x1 - x0;
             g.marquee(F::Bold, size::TITLE2, &sg.title, x0, 196.0, tw, color::WHITE, Align::Left);
             let a = g.fit(F::Semi, size::BODY, &sg.artist, tw);
-            g.text(F::Semi, size::BODY, &a, x0, 240.0, 0xffff6482, Align::Left);
+            g.text(F::Semi, size::BODY, &a, x0, 240.0, crate::theme::accent_on_dark(), Align::Left);
             let mut sub = sg.album.clone();
             if !np.badge.is_empty() {
                 sub = if sub.is_empty() { np.badge.clone() } else { format!("{sub} · {}", np.badge) };
@@ -700,13 +701,13 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let done = k < st.index;
                 let col = if done { 0x59ffffff } else { color::WHITE };
                 if cur {
-                    g.note(lx + 34.0, y + 32.0, 26.0, 0xffff6482);
+                    g.note(lx + 34.0, y + 32.0, 26.0, crate::theme::accent_on_dark());
                 } else {
                     g.text(F::Med, size::CAPTION, &format!("{}", k + 1), lx + 34.0, y + 40.0, 0x73ffffff, Align::Center);
                 }
                 let tw = lw - 150.0;
                 let t = g.fit(F::Semi, size::CAPTION, &s2.title, tw);
-                g.text(F::Semi, size::CAPTION, &t, lx + 64.0, y + 30.0, if cur { 0xffff6482 } else { col }, Align::Left);
+                g.text(F::Semi, size::CAPTION, &t, lx + 64.0, y + 30.0, if cur { crate::theme::accent_on_dark() } else { col }, Align::Left);
                 let a = g.fit(F::Med, size::CAPTION, &s2.artist, tw);
                 g.text(F::Med, size::CAPTION, &a, lx + 64.0, y + 54.0, (col & 0x00ffffff) | 0x99000000, Align::Left);
                 if s2.duration > 0 {
@@ -726,7 +727,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             art(g, np, c - asz / 2.0, 96.0, asz, 22.0);
             g.marquee(F::Bold, size::HEADLINE, &sg.title, x0, 446.0, tw, color::WHITE, Align::Left);
             let a = g.fit(F::Semi, size::CAPTION, &sg.artist, tw - 40.0);
-            g.text(F::Semi, size::CAPTION, &a, x0, 480.0, 0xffff6482, Align::Left);
+            g.text(F::Semi, size::CAPTION, &a, x0, 480.0, crate::theme::accent_on_dark(), Align::Left);
             if sg.starred {
                 g.heart(x1 - 16.0, 472.0, 24.0, 0xffff375f);
             }
@@ -1392,6 +1393,7 @@ impl NpUi {
     }
 
     pub fn draw(&mut self, g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
+    let _keep = crate::mode::as_is();
         self.targets = draw(g, sys, style, np);
         // play / pause changed (from here, earphones or a light button): flash it
         let now_play = np.st.song.as_ref().map(|s| (s.id.clone(), np.st.playing));

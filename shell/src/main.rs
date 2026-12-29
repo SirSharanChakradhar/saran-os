@@ -1191,6 +1191,7 @@ impl App {
     }
 
     fn launch_pak(&mut self, launch_sh: &str) {
+        pak_colours(); // (Automatic may have changed over since)
         let launch_sh = &norm_launch(launch_sh);
         // Saran Music's icon (Home, App Library): open it as Saran's own Music app
         if launch_sh.starts_with(MUSIC_PAK) {
@@ -1502,6 +1503,7 @@ static ICON_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 /// The icon for anything Saran can launch: "sys:<console>", "app:<Saran app>" or a pak path.
 /// Every grid, dock and list draws an app's icon through here.
 pub(crate) fn draw_launch_icon(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, s: f32) {
+    let _keep = saranpod_ui::mode::as_is();
     match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
         (Some(f), _) => draw_app_icon(g, app, "sys", f, x, y, s),
         (_, Some(k)) => draw_app_icon(g, app, "stock", k, x, y, s),
@@ -2465,9 +2467,14 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
     // the grid stops at the dock's edge (saranpod_ui::design), like Home
     let wp = wallpaper(app, None);
-    wd::home_backdrop(g, wp.as_deref(), accent);
-    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let lib = app.lib.as_ref().unwrap();
+    if lib.open.is_some() {
+        // an open folder has a title straight on the picture: shaded for it
+        wd::backdrop(g, wp.as_deref(), accent, 0x73000000);
+    } else {
+        wd::home_backdrop(g, wp.as_deref(), accent);
+    }
+    wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let cats = lib.cats.clone();
     let (sel, open, adding) = (lib.sel, lib.open, lib.add);
     let total: usize = cats.iter().map(|c| c.1.len()).sum();
@@ -3181,7 +3188,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
         g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, 0x33000000);
     }
-    let blue = if noir { color::WHITE } else { color::BLUE };
+    let lit_c = if noir { color::WHITE } else { saranpod_ui::theme::accent() }; // the accent
     // a round switch: Noir draws on as solid white (dark icon), off as dark with a rim
     let switch = |g: &mut Gfx, cx: f32, cy: f32, r: f32, on: bool, off_fill: u32| -> u32 {
         if noir {
@@ -3226,10 +3233,14 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                     mask.fill_path(&p, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
                     let fh = h * v.clamp(0.0, 1.0);
                     if let Some(rc) = tiny_skia::Rect::from_xywh(x, y + h - fh, w, fh.max(1.0)) {
+                        let _keep = saranpod_ui::mode::as_is(); // filled white in both modes
                         g.px.fill_rect(rc, &gfx::paint(0xf2ffffff), tiny_skia::Transform::identity(), Some(&mask));
                     }
                 }
-                let ic = if noir { (if id == "vol" { "speaker" } else { "sun" }, color::BLACK) } else if id == "vol" { ("speaker", blue) } else { ("sun", 0xffffb800) };
+                if saranpod_ui::mode::light() {
+                    g.ring_rrect(x, y, w, h, r, 1.5, color::FILL); // white on a light page needs an edge
+                }
+                let ic = if noir { (if id == "vol" { "speaker" } else { "sun" }, color::BLACK) } else if id == "vol" { ("speaker", lit_c) } else { ("sun", 0xffffb800) };
                 g.glyph(ic.0, x + w / 2.0, y + h - 52.0, 40.0, if v > 0.2 { ic.1 } else { color::WHITE });
                 if on {
                     g.text(F::Bold, size::CAPTION, &format!("{}%", (v * 100.0).round()), x + w / 2.0, y + 40.0, if v > 0.85 { color::BG } else { color::WHITE }, Align::Center);
@@ -3264,7 +3275,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
                     }
                 }
                 g.circle(x + w - 52.0, y + 52.0, 28.0, color::FILL);
-                g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { color::WHITE } else { blue });
+                g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { color::WHITE } else { lit_c });
                 let (t, a) = match &ms.song {
                     Some(sg) => (sg.title.clone(), sg.artist.clone()),
                     None => ("Not Playing".into(), String::new()),
@@ -3377,6 +3388,36 @@ fn new_spot(app: &App) -> spotlight::Spot {
 
 /// How long A is held on Home before edit mode starts.
 const HOLD_MS: u64 = 500;
+
+/// Paks made with the usual toolkit take their colours from one shared settings file. In light
+/// mode it gets light ones; the colours it had are kept aside and come back in dark mode.
+/// The paks themselves are never changed.
+pub fn pak_colours() {
+    const FILE: &str = "/mnt/UDISK/userdata/shared/minuisettings.txt";
+    // main, accent, second accent, list text, selected text, hints, background
+    let (ink, page) = (color::ON_SELECTED, saranpod_ui::mode::flip(color::BG));
+    let day = [ink, ink, saranpod_ui::mode::flip(color::RAISED), ink, color::WHITE, color::PRESSED, page].map(|c| format!("0x{:06X}FF", c & color::RGB));
+    let Ok(now) = std::fs::read_to_string(FILE) else { return };
+    let n = |l: &str| l.strip_prefix("color").and_then(|r| r.split_once('=')).and_then(|(k, _)| k.parse::<usize>().ok()).filter(|k| (1..=7).contains(k));
+    let kept = saranpod_ui::conf::state("pak-colours");
+    let old = std::fs::read_to_string(&kept).ok();
+    let light = saranpod_ui::mode::light();
+    let new: String = match (light, &old) {
+        (true, None) => {
+            let mine: String = now.lines().filter(|l| n(l).is_some()).map(|l| format!("{l}\n")).collect();
+            if mine.is_empty() || std::fs::write(&kept, mine).is_err() {
+                return;
+            }
+            now.lines().map(|l| n(l).map(|k| format!("color{k}={}\n", day[k - 1])).unwrap_or_else(|| format!("{l}\n"))).collect()
+        }
+        (false, Some(old)) => now.lines().map(|l| n(l).and_then(|k| old.lines().find(|o| n(o) == Some(k))).map(|o| format!("{o}\n")).unwrap_or_else(|| format!("{l}\n"))).collect(),
+        _ => return,
+    };
+    let tmp = format!("{FILE}.new");
+    if std::fs::write(&tmp, new).is_ok() && std::fs::rename(&tmp, FILE).is_ok() && !light {
+        let _ = std::fs::remove_file(kept);
+    }
+}
 
 /// Album Alive with nothing over it (edit mode works only there).
 fn on_home(app: &App) -> bool {

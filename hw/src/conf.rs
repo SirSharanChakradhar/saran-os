@@ -38,6 +38,8 @@ pub const FONT: &str = "font";
 pub const SHAPE: &str = "shape";
 /// text size (a scale, 1 = default)
 pub const TEXT_SIZE: &str = "textsize";
+/// Dark or light: dark, light or auto
+pub const MODE: &str = "mode";
 /// Colour Filters: which one, how strong (0 to 10), the tint's colour (0 to 11)
 pub const FILTER: &str = "filter";
 /// how vivid the wallpaper is shown, 0 to 15 (0 = the photo as it is)

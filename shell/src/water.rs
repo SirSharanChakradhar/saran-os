@@ -467,6 +467,7 @@ pub fn draw_page(g: &mut Gfx, sel: usize) {
     use saranpod_ui::gfx::{H, W};
     let wt = get();
     let (w, h) = (W as f32, H as f32);
+    let _keep = saranpod_ui::mode::as_is(); // dark in both modes, like its picture
     g.vgradient(0.0, 0.0, w, h, color::WATER, color::BLACK);
     g.text(F::Bold, size::TITLE1, "Water", m, 96.0, color::WHITE, Align::Left);
     let sub = if wt.area.is_empty() { "Loading…".to_string() } else { match place_name().filter(|p| *p != wt.area) {

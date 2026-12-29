@@ -43,7 +43,7 @@ const LED_CHORD_MS: u64 = 400;
 /// The person's Music choices (Music Settings), kept on the Brick.
 const PREFS: &str = "music-prefs";
 pub const ART_NAMES: [&str; 3] = ["Album wall: Off", "Album wall: Moving across", "Album wall: Moving up and down"];
-pub const START_NAMES: [&str; 4] = ["Opens on: Listen Now", "Opens on: Albums", "Opens on: Artists", "Opens on: Playlists"];
+pub const START_NAMES: [&str; 5] = ["Opens on: Listen Now", "Opens on: Albums", "Opens on: Artists", "Opens on: Songs", "Opens on: Playlists"];
 #[derive(Clone, Copy, Default)]
 pub struct Prefs {
     pub art: u8,       // album wall behind the pages: 0 off, 1 across, 2 up and down
@@ -51,11 +51,12 @@ pub struct Prefs {
 }
 fn prefs() -> Prefs {
     let t = std::fs::read_to_string(saranpod_ui::conf::cache(PREFS)).unwrap_or_default();
+    // ("start=" is from before there was a Songs tab: 3 was Playlists)
     let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<usize>().ok());
-    Prefs { art: get("art=").unwrap_or(1).min(2) as u8, start: get("start=").unwrap_or(0).min(3) }
+    Prefs { art: get("art=").unwrap_or(1).min(2) as u8, start: get("tab=").or_else(|| get("start=").map(|s| if s == 3 { 4 } else { s })).unwrap_or(0).min(look::TABS.len() - 1) }
 }
 fn save_prefs(p: Prefs) {
-    let _ = std::fs::write(saranpod_ui::conf::cache(PREFS), format!("art={}\nstart={}\n", p.art, p.start));
+    let _ = std::fs::write(saranpod_ui::conf::cache(PREFS), format!("art={}\ntab={}\n", p.art, p.start));
 }
 
 /// Seconds the album wall keeps moving after the last press (then it rests: no idle work).
@@ -266,13 +267,13 @@ impl App {
             }
             1 => self.open("Albums".into(), String::new(), Load::Albums, false),
             2 => self.open("Artists".into(), String::new(), Load::Artists, false),
+            3 => self.open("Songs".into(), String::new(), Load::Songs, false),
             _ => {
                 self.open("Playlists".into(), String::new(), Load::Playlists, false);
                 let m = |t, a, g| Row::Menu(t, a, g);
                 self.stack.last_mut().unwrap().rows = vec![
                     m("Favourites", "starred", "heart"),
                     m("Downloaded", "downloaded", "down"),
-                    m("Songs", "songs", "note"),
                     m("Album Flow", "flow", "album"),
                     m("Shuffle All", "shuffle", "shuffle"),
                     m("Music Settings", "settings", "gear"),
@@ -332,7 +333,7 @@ impl App {
                     let sel = self.stack.last().map(|p| p.st.sel).unwrap_or(0);
                     match a {
                         "set_art" => self.prefs.art = (self.prefs.art + 1) % 3,
-                        "set_start" => self.prefs.start = (self.prefs.start + 1) % 4,
+                        "set_start" => self.prefs.start = (self.prefs.start + 1) % START_NAMES.len(),
                         _ => {
                             let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
                             let _ = std::fs::write(saranpod_ui::conf::cache(SONG_ORDER), o.to_string());
@@ -347,9 +348,13 @@ impl App {
                 "sort" => {
                     let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
                     let _ = std::fs::write(saranpod_ui::conf::cache(SONG_ORDER), o.to_string());
-                    self.stack.pop();
-                    self.open("Songs".into(), String::new(), Load::Songs, false);
-                    self.toast(api::SORT_NAMES[o as usize]);
+                    // the same songs, put in the new order here (no asking the server again)
+                    if let Some(p) = self.stack.last_mut() {
+                        let (top, songs): (Vec<Row>, Vec<Row>) = std::mem::take(&mut p.rows).into_iter().partition(|r| !matches!(r, Row::E(_)));
+                        let mut es: Vec<Entry> = songs.into_iter().filter_map(|r| if let Row::E(e) = r { Some(e) } else { None }).collect();
+                        api::sort_songs(&mut es, o);
+                        p.rows = top.into_iter().map(|r| if matches!(r, Row::Menu(_, "sort", _)) { Row::Menu(api::SORT_NAMES[o as usize], "sort", "recent") } else { r }).chain(es.into_iter().map(Row::E)).collect();
+                    }
                 }
                 // every song on the page, shuffled
                 "shuffle_recent" => {
@@ -421,8 +426,50 @@ impl App {
     }
 
     /// Is this song on the Brick (a local file, or downloaded)?
-    fn is_dl(&self, sg: &Song) -> bool {
+    pub(crate) fn is_dl(&self, sg: &Song) -> bool {
         sg.id.starts_with("file:") || self.dl.contains(&api::local::download_name(&sg.artist, &sg.title).to_lowercase())
+    }
+
+    /// X in the library: shuffle what is here. On a page of songs, all of them; on a list, the
+    /// chosen album, artist or playlist; anywhere else the whole library.
+    fn shuffle_here(&mut self) {
+        let Some(p) = self.stack.last() else { return };
+        let mut songs = p.songs();
+        if !songs.is_empty() {
+            saranpod_ui::shuffle(&mut songs);
+            self.toast(&format!("Shuffling {} song{}", songs.len(), if songs.len() == 1 { "" } else { "s" }));
+            return self.play(songs, 0);
+        }
+        let chosen = match (p.view, p.st.sel) {
+            (View::Shelf, 0 | 1) => p.hero.clone().map(Row::E),
+            (View::Shelf, i) => p.rows.get(i - 2).cloned(),
+            (_, i) => p.rows.get(i).cloned(),
+        };
+        let (srv, tx) = (self.srv.clone(), self.tx.clone());
+        match chosen {
+            Some(Row::E(e)) => {
+                self.toast(&format!("Shuffling {}", e.title));
+                std::thread::spawn(move || {
+                    let r = match e.kind {
+                        Kind::Artist => srv.artist_albums(&e.id).map(|al| al.iter().flat_map(|a| srv.album(&a.id).unwrap_or_default()).collect()),
+                        Kind::Playlist => srv.playlist(&e.id),
+                        _ => srv.album(&e.id),
+                    };
+                    let _ = tx.send(Msg::PlayAlbum(r, true));
+                });
+            }
+            Some(Row::Menu(t, a @ ("starred" | "downloaded"), _)) => {
+                self.toast(&format!("Shuffling {t}"));
+                std::thread::spawn(move || {
+                    let _ = tx.send(Msg::PlayAlbum(if a == "starred" { srv.starred() } else { Ok(api::local::songs()) }, true));
+                });
+            }
+            _ => {
+                self.toast("Shuffling your library…");
+                ipc::send("shuffle");
+                self.now = true;
+            }
+        }
     }
 
     /// Y tapped: love the chosen song, or else the one playing.
@@ -583,6 +630,13 @@ fn list_backdrop(g: &mut Gfx, app: &App, dim: u32) {
         Some(p) => g.image(p, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0),
         None => g.rect(0.0, 0.0, W as f32, H as f32, 0xff0b0b0d),
     }
+    let dim = saranpod_ui::mode::veil(dim);
+    if saranpod_ui::mode::clear() {
+        if let Some(p) = &app.wall {
+            return g.backdrop_layer(p, dim); // softened, not dimmed
+        }
+    }
+    let _keep = saranpod_ui::mode::as_is();
     g.rect(0.0, 0.0, W as f32, H as f32, dim);
 }
 
@@ -673,17 +727,17 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         let w = ax - 56.0 - 60.0 - if marks.0 || marks.1 { 50.0 } else { 0.0 };
         if sub.is_empty() {
             let l = g.fit(F::Semi, size::TITLE3, &label, w);
-            g.text(F::Semi, size::TITLE3, &l, 56.0, y + 51.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+            g.text(F::Semi, size::TITLE3, &l, 56.0, y + 51.0, if playing { saranpod_ui::theme::accent() } else { color::WHITE }, Align::Left);
         } else {
             let l = g.fit(F::Semi, size::BODY, &label, w);
-            g.text(F::Semi, size::BODY, &l, 56.0, y + 38.0, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+            g.text(F::Semi, size::BODY, &l, 56.0, y + 38.0, if playing { saranpod_ui::theme::accent() } else { color::WHITE }, Align::Left);
             let s2 = g.fit(F::Med, size::CAPTION, &sub, w);
             g.text(F::Med, size::CAPTION, &s2, 56.0, y + 66.0, 0xa6ffffff, Align::Left);
         }
         if more {
             g.arrow(ax - 34.0, y + 39.0, 18.0, 0x73ffffff, "right");
         }
-        song_marks(g, marks, ax - 22.0, y + 39.0);
+        song_marks(g, marks, 0, ax - 22.0, y + 39.0);
     }
     let _ = RAIL_EDGE;
     music_rail(g, app);
@@ -693,7 +747,8 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
 }
 
 /// Small marks at the right end of a song row: loved (pink heart), on this Brick (arrow down).
-fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), right: f32, cy: f32) {
+/// With how often you played it, before them. Returns the room it all took.
+pub(crate) fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), plays: u32, right: f32, cy: f32) -> f32 {
     let mut x = right - 12.0;
     if dl {
         g.circle(x, cy, 13.0, 0x40ffffff);
@@ -702,7 +757,13 @@ fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), right: f32, cy: f32) {
     }
     if loved {
         g.heart(x, cy, 22.0, 0xffff375f);
+        x -= 34.0;
     }
+    if plays > 0 {
+        let t = format!("{plays} play{}", if plays == 1 { "" } else { "s" });
+        x -= g.text(F::Med, size::CAPTION, &t, x + 12.0, cy + 9.0, color::TEXT2, Align::Right) + 10.0;
+    }
+    right - 12.0 - x
 }
 
 /// An album or playlist, as in Music on iOS 27: the big cover and its name on the left, the
@@ -747,7 +808,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
     g.text(F::Bold, size::HEADLINE, &t, 44.0, 400.0, color::WHITE, Align::Left);
     let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
     let b = g.fit(F::Semi, size::CAPTION, &back, s + 40.0);
-    g.text(F::Semi, size::CAPTION, &b, 44.0, 438.0, 0xffff6482, Align::Left);
+    g.text(F::Semi, size::CAPTION, &b, 44.0, 438.0, saranpod_ui::theme::accent(), Align::Left);
     g.text(F::Med, size::CAPTION, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 472.0, 0xa6ffffff, Align::Left);
 
     let lx = 360.0;
@@ -773,6 +834,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
             g.circle(scx, scy, ph / 2.0, color::FILL);
             g.glyph("shuffle", scx, scy, 28.0, color::WHITE);
         }
+        saranpod_ui::design::key_chip(g, scx + 14.0, scy + 18.0, 26.0, "X");
     }
     let first_song = if has_pair { 2 } else { 0 };
     let rh = 84.0;
@@ -800,11 +862,12 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
             g.rect(lx + 52.0, ry - 3.0, right - lx - 60.0, 1.5, 0x22ffffff);
         }
         let num = format!("{}", i - first_song + 1);
-        g.text(F::Med, size::CAPTION, &num, lx + 22.0, ry + 49.0, if playing { 0xffff6482 } else { 0x73ffffff }, Align::Center);
-        song_marks(g, marks, right - 10.0, ry + 39.0);
-        let tw = right - lx - 70.0 - if marks.0 || marks.1 { 56.0 } else { 0.0 };
+        g.text(F::Med, size::CAPTION, &num, lx + 22.0, ry + 49.0, if playing { saranpod_ui::theme::accent() } else { 0x73ffffff }, Align::Center);
+        let plays = if let Kind::Song(s) = &e.kind { s.plays } else { 0 };
+        let took = song_marks(g, marks, plays, right - 10.0, ry + 39.0);
+        let tw = right - lx - 70.0 - took;
         let tt = g.fit(F::Semi, size::BODY, &t, tw);
-        g.text(F::Semi, size::BODY, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { 0xffff6482 } else { color::WHITE }, Align::Left);
+        g.text(F::Semi, size::BODY, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { saranpod_ui::theme::accent() } else { color::WHITE }, Align::Left);
         if !sub.is_empty() {
             let ss = g.fit(F::Med, size::CAPTION, &sub, tw);
             g.text(F::Med, size::CAPTION, &ss, lx + 56.0, ry + 65.0, 0xa6ffffff, Align::Left);
@@ -1216,6 +1279,7 @@ fn main() {
                         ipc::send("next");
                     }
                     B_Y => app.y_down = Some(Instant::now()),
+                    B_X if !app.now => app.shuffle_here(),
                     B_X => {
                         ipc::send("shuffle_rest");
                         app.toast("Up Next shuffled");
@@ -1310,9 +1374,11 @@ fn main() {
                                     app.art_ids = covers.into_iter().step_by(step).take(40).collect();
                                 }
                                 }
-                                if p.title == "Songs" {
+                                if p.title == "Songs" && !p.collection {
+                                    // side by side at the top
+                                    p.rows.push(Row::Menu("Shuffle all", "shuffle_recent", "shuffle"));
                                     p.rows.push(Row::Menu(api::SORT_NAMES[song_order() as usize], "sort", "recent"));
-                                    p.rows.push(Row::Menu("Shuffle all songs", "shuffle_recent", "shuffle"));
+                                    p.st.pair = true;
                                 }
                                 if p.collection && es.iter().any(|e| matches!(e.kind, Kind::Song(_))) {
                                     p.rows.push(Row::Play);
@@ -1397,7 +1463,10 @@ fn main() {
         if let Some(sg) = app.state.song.clone() {
             if !sg.cover.is_empty() && app.art_key != sg.cover {
                 if let Some(px) = app.cover(&sg.cover, 600) {
-                    app.backdrop = Some(gfx::backdrop(&px));
+                    app.backdrop = {
+                        let _keep = saranpod_ui::mode::as_is(); // Now Playing is dark in both modes
+                        Some(gfx::backdrop(&px))
+                    };
                     app.art = Some(px);
                     app.art_key = sg.cover.clone();
                     dirty = true;

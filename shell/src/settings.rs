@@ -43,7 +43,7 @@ fn cats() -> Vec<(&'static str, &'static str, u32)> {
 
 // ---------------------------------------------------------------- text settings in config files
 
-use saranpod_ui::{conf, filter};
+use saranpod_ui::{conf, filter, mode};
 
 // which file a text setting lives in (file_path() turns these into paths; hw::conf lists them)
 const ND_CFG: &str = "navidrome"; // private/navidrome.cfg
@@ -634,7 +634,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let mut groups = vec![
                 Group {
                     title: "Look",
-                    rows: vec![row("look", "Style", Ctl::Popup(gfx::LOOKS.iter().position(|l| l.0 == gfx::look()).unwrap_or(0), gfx::LOOKS.iter().map(|l| l.1).collect(), vec![]))],
+                    rows: vec![row("mode", "Mode", Ctl::Popup(mode::choice(), mode::MODES.iter().map(|m| m.1).collect(), vec![])), row("look", "Style", Ctl::Popup(gfx::LOOKS.iter().position(|l| l.0 == gfx::look()).unwrap_or(0), gfx::LOOKS.iter().map(|l| l.1).collect(), vec![]))],
                 },
                 Group { title: "Shape · every style", rows: vec![srow(0), srow(1)] },
             ];
@@ -1386,6 +1386,10 @@ fn choose(app: &mut App, key: &str, i: usize) {
             gfx::set_text_size(i);
             app.toast(&format!("Text size: {}", gfx::TEXT_SIZES.get(i).map(|t| t.0).unwrap_or("Default")));
         }
+        "mode" => {
+            mode::set_choice(i);
+            crate::pak_colours();
+        }
         "look" => {
             if let Some(l) = gfx::LOOKS.get(i) {
                 gfx::set_look(l.0);
@@ -1736,8 +1740,9 @@ fn switch(g: &mut Gfx, rx: f32, cy: f32, on: bool) {
     let x = rx - w;
     let noir = gfx::noir();
     // Noir: white track and a black knob when on; a dim track and a white knob when off
-    g.pill(x, cy - h / 2.0, w, h, h / 2.0, if on { if noir { color::WHITE } else { GREEN } } else if noir { color::FILL } else { 0x47787880 });
+    g.pill(x, cy - h / 2.0, w, h, h / 2.0, if on { if noir { color::WHITE } else { saranpod_ui::theme::accent() } } else if noir { color::FILL } else { 0x47787880 });
     let kx = if on { x + w - h / 2.0 } else { x + h / 2.0 };
+    let _keep = (!noir).then(mode::as_is); // the knob is white in both modes
     g.circle(kx, cy + 1.5, h / 2.0 - 2.0, 0x26000000);
     g.circle(kx, cy, h / 2.0 - 3.0, if on && noir { color::BLACK } else { color::WHITE });
 }
@@ -1757,6 +1762,7 @@ fn slider(g: &mut Gfx, x0: f32, x1: f32, cy: f32, v: i32, lo: i32, hi: i32, acce
         g.pill(kx - 22.0, cy - 13.0, 44.0, 26.0, 13.0, color::WHITE);
         return;
     }
+    let _keep = mode::as_is(); // the knob is white in both modes
     g.circle(kx, cy + 1.5, 15.0, 0x33000000);
     g.circle(kx, cy, 14.0, color::WHITE);
     if on {
@@ -2131,6 +2137,7 @@ fn sample_song() -> (saranpod_ui::ipc::State, Option<Pixmap>, Option<Pixmap>) {
             let mut sq = Pixmap::new(s, s)?;
             let off = (full.width() - s) as i32 / 2;
             sq.draw_pixmap(-off, 0, full.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+            let _keep = mode::as_is(); // Now Playing is dark in both modes
             let bg = gfx::backdrop(&sq);
             Some((sq, bg))
         })

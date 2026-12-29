@@ -828,7 +828,11 @@ fn weather_icon(g: &mut Gfx, code: i32, cx: f32, cy: f32, s: f32) {
         }
         g.circle(x, y, r, color::YELLOW);
     };
+    // white clouds; grey ones on light mode's white cards
+    let day = saranpod_ui::mode::light() && !saranpod_ui::mode::kept();
+    let _keep = saranpod_ui::mode::as_is();
     let cloud = |g: &mut Gfx, x: f32, y: f32, k: f32, c: u32| {
+        let c = if day { color::GRAY } else { c };
         g.circle(x - k * 0.22, y, k * 0.22, c);
         g.circle(x + k * 0.05, y - k * 0.1, k * 0.28, c);
         g.circle(x + k * 0.28, y + k * 0.02, k * 0.2, c);
@@ -1074,13 +1078,14 @@ fn round_button(g: &mut Gfx, cx: f32, cy: f32, r: f32, fill: u32, label: &str, i
     // the thin inner ring iOS draws on the Clock buttons
     g.ring(cx, cy, r - 4.0, 2.0, color::BLACK);
     if focus {
-        g.ring(cx, cy, r + 5.0, 3.0, color::WHITE);
+        g.ring(cx, cy, r + 5.0, 3.0, saranpod_ui::design::ring_ink());
     }
     g.text(F::Med, size, label, cx, cy + size * 0.36, ink, Align::Center);
 }
 
 /// A small analog face (the World Clock rows).
 fn mini_clock(g: &mut Gfx, cx: f32, cy: f32, r: f32, h: i32, m: i32, day: bool) {
+    let _keep = saranpod_ui::mode::as_is();
     let (face, hand) = if day { (color::WHITE, color::BLACK) } else { (color::BG, color::WHITE) };
     g.circle(cx, cy, r, face);
     for k in 0..12 {
@@ -1282,7 +1287,7 @@ impl Stock {
             };
             g.circle(cx, cy, r, fill);
             if focus {
-                g.ring(cx, cy, r + 5.0, 3.0, 0xccffffff);
+                g.ring(cx, cy, r + 5.0, 3.0, saranpod_ui::design::ring_ink());
             }
             let label = if *k == "C" && c.expr.is_empty() && c.result.is_none() { "AC" } else { k };
             let size = if label.len() > 2 { 26.0 } else { 38.0 };
@@ -1327,6 +1332,7 @@ impl Stock {
     // ---------------------------------------------------------------- Weather (iOS look)
 
     fn draw_weather(&mut self, g: &mut Gfx) {
+    let _keep = saranpod_ui::mode::as_is();
         let wt = &self.weather;
         let (w, h) = (APP_W, H as f32);
         let code = wt.now.map(|n| n.2).unwrap_or(2);
@@ -1804,6 +1810,7 @@ impl Stock {
     }
 
     fn draw_panchang(&mut self, g: &mut Gfx) {
+        let _keep = saranpod_ui::mode::as_is(); // its own colours in both modes
         let (w, h) = (APP_W, H as f32);
         let south = self.weather.coords.map(|c| c.0 < 0.0).unwrap_or(false);
         let place = self.weather.place.clone();
@@ -1925,6 +1932,7 @@ impl Stock {
     }
 
     fn draw_torch(&mut self, g: &mut Gfx) {
+        let _keep = saranpod_ui::mode::as_is(); // its own colours in both modes
         let (w, h) = (W as f32, H as f32);
         let t = &self.torch;
         g.rect(0.0, 0.0, w, h, TORCH[t.color].1);
@@ -2082,7 +2090,11 @@ impl Stock {
         let wd = ((sel + 4).rem_euclid(7)) as usize;
         let wname = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd];
         g.text(F::Semi, size::CAPTION, &wname.to_uppercase(), px + 24.0, 140.0, if sel == today { RED } else { GREY_TXT }, Align::Left);
-        g.text(F::Bold, size::TITLE2, &format!("{dd} {}", &MONTHS[(mm - 1) as usize]), px + 24.0, 192.0, color::WHITE, Align::Left);
+        // "29 December", or "29 Dec" where the long name would run off the card
+        let month = MONTHS[(mm - 1) as usize];
+        let long = format!("{dd} {month}");
+        let title = if g.fonts.width(F::Bold, size::TITLE2, &long) > pw - 48.0 { format!("{dd} {}", &month[..3]) } else { long };
+        g.text(F::Bold, size::TITLE2, &title, px + 24.0, 192.0, color::WHITE, Align::Left);
         g.text(F::Med, size::CAPTION, &yy.to_string(), px + 24.0, 228.0, GREY_TXT, Align::Left);
         // that day's panchang at sunrise
         let d = crate::panchang::compute(sel * 86400 - off + 6 * 3600, off, coords);
@@ -2149,7 +2161,7 @@ impl Stock {
             let on = i == self.nsel;
             g.glass(x, y, w, ch, 30.0);
             if on {
-                g.ring_rrect(x, y, w, ch, 30.0, 2.0, 0x8cffffff);
+                g.ring_rrect(x, y, w, ch, 30.0, 2.0, saranpod_ui::design::ring_ink());
             }
             let ic = 64.0;
             g.pill(x + 20.0, y + (ch - ic) / 2.0, ic, ic, ic * 0.26, colour(&it.app));
@@ -2192,7 +2204,8 @@ impl Stock {
             .collect();
         // the colour of the moment: green, amber under 30, red under 15 (charging: green)
         let col = if chg { color::GREEN } else if pct < 15 { RED } else if pct < 30 { 0xffffb340 } else { color::GREEN };
-        g.vgradient(0.0, 0.0, W as f32, h, 0xff05120a, color::BLACK);
+        let top = if saranpod_ui::mode::light() { 0xffd9f5e2 } else { 0xff05120a };
+        g.vgradient(0.0, 0.0, W as f32, h, top, color::BLACK);
         // the ring: level all the way round, a glow behind it
         let (rx, ry, rr) = (220.0, 330.0, 150.0);
         g.circle(rx, ry, rr + 30.0, (col & 0x00ffffff) | 0x14000000);

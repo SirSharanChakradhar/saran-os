@@ -10,6 +10,7 @@ pub mod ipc;
 pub mod island;
 pub mod keyboard;
 pub mod media;
+pub mod mode;
 pub mod motion;
 pub mod notify;
 pub mod nowplaying;

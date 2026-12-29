@@ -65,6 +65,12 @@ pub mod color {
     pub const WALL_DIM: u32 = 0xd0000000;
     /// Behind text that sits straight on the wallpaper.
     pub const SHADOW: u32 = 0x59000000;
+    /// a solid card turned to glass (no mode)
+    pub const GLASS_CARD: u32 = 0x30ffffff;
+    /// how strong the dots of the other pages are
+    pub const DOT_OFF: u32 = 0x66000000;
+    /// the same round dark text on a bright picture
+    pub const HALO: u32 = 0x59ffffff;
     pub const NIGHT: u32 = 0xff0b0b0d;
     /// Deep water blue, the top of the Water page.
     pub const WATER: u32 = 0xff06223a;
@@ -143,7 +149,8 @@ pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     if gfx::noir() {
         return g.noir_card(x, y, w, h, r);
     }
-    if IN_LAYER.load(Ordering::Relaxed) {
+    // a widget is the same card everywhere: on Home (drawn in a layer) and on the Widgets page
+    if IN_LAYER.load(Ordering::Relaxed) || tint == WIDGET_TINT {
         return light_glass(g, x, y, w, h, r, tint);
     }
     g.look_glass(x, y, w, h, r);
@@ -156,8 +163,14 @@ pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 /// darker base and a thin bright rim, over a soft shadow.
 fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     g.shadow(x, y, w, h, r, 0.6);
-    g.pill(x, y, w, h, r, if tint == NONE { 0x1fffffff } else { tint });
-    g.pill_gradient(x, y, w, h, r, color::FILL2, 0x26000000);
+    let body = if tint == NONE { 0x1fffffff } else { tint };
+    // light mode: milk glass for a card, the same clear glass for an icon's tile
+    let body = if crate::mode::clear() && tint == WIDGET_TINT {
+        gfx::CLEAR_GLASS
+    } else if crate::mode::light() && !crate::mode::kept() && tint == WIDGET_TINT { (((gfx::DAY_GLASS * 255.0) as u32) << 24) | color::RGB } else { body };
+    let _keep = crate::mode::as_is();
+    g.pill(x, y, w, h, r, body);
+    g.pill_gradient(x, y, w, h, r, color::FILL2, if body >> 24 > 0x90 { 0x0a000000 } else { 0x26000000 });
     g.ring_rrect(x, y, w, h, r, 1.5, 0x47ffffff);
 }
 
@@ -185,6 +198,12 @@ pub fn widget_head(g: &mut Gfx, x: f32, y: f32, w: f32, glyph: &str, name: &str,
 }
 
 // ---------------------------------------------------------------- focus
+
+/// The ring round the selected round key or cell, where there is no room for a glow: white,
+/// or the accent in light mode (white would not show there, and black looks like a shadow).
+pub fn ring_ink() -> u32 {
+    if crate::mode::light() { crate::theme::accent_glow() } else { color::WHITE }
+}
 
 /// The focus glow around a shape, with the same corners the shape has.
 pub fn focus(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32) {
@@ -260,14 +279,18 @@ pub fn tile(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, tint: u32, k: f32) -> (
     (x, y, w, h)
 }
 
-/// The name under a tile whose resting top-left is (x, y) and width `w`.
+/// The name under a tile whose resting top-left is (x, y) and width `w`: white with a soft
+/// shadow on a dark wallpaper, near black with a soft light on a bright one.
 pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
     let t = g.fit(F::Semi, NAME, s, room);
-    // a soft shadow, so the name reads on any wallpaper
+    let tw = g.fonts.width(F::Semi, NAME, &t);
+    let dark = g.wants_dark(x + (w - tw) / 2.0, y + w + 12.0, tw, 28.0);
+    let _keep = crate::mode::as_is();
+    let (ink, halo) = if dark { (color::ON_SELECTED, color::HALO) } else { (if on { color::WHITE } else { color::TEXT_SOFT }, color::SHADOW) };
     for (dx, dy) in [(0.0, 2.0), (-1.5, 0.5), (1.5, 0.5)] {
-        g.text(F::Semi, NAME, &t, x + w / 2.0 + dx, y + w + 34.0 + dy, color::SHADOW, Align::Center);
+        g.text(F::Semi, NAME, &t, x + w / 2.0 + dx, y + w + 34.0 + dy, halo, Align::Center);
     }
-    g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, if on { color::WHITE } else { 0xe6ffffff }, Align::Center);
+    g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, ink, Align::Center);
 }
 
 /// Where an app's picture goes on a tile drawn at (x, y, w): (x, y, size).
@@ -300,6 +323,7 @@ pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
 /// Clock's icon: a white face on black showing the time it is now (local `h`, `m`). It
 /// changes once a minute; a second hand would redraw the screen every second (battery).
 pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32) {
+    let _keep = crate::mode::as_is();
     g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, color::BLACK);
     let (cx, cy, r) = (x + s / 2.0, y + s / 2.0, s * 0.40);
     g.circle(cx, cy, r, color::WHITE);
@@ -321,6 +345,7 @@ pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32) {
 
 /// Settings' icon: a grey gear, turned by `angle` (radians; it turns while focused).
 pub fn settings_icon(g: &mut Gfx, x: f32, y: f32, s: f32, angle: f32) {
+    let _keep = crate::mode::as_is();
     let r = s * 0.225;
     g.pill_gradient(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, 0xffa5a5ab, 0xff6c6c72);
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
@@ -410,6 +435,7 @@ pub fn dock_corner(g: &mut Gfx, cx: f32, cy: f32, d: f32, glyph: &str, key: &str
 
 /// The "−" mark on an app in Home's edit mode (iPhone's), centred at (cx, cy).
 pub fn remove_mark(g: &mut Gfx, cx: f32, cy: f32) {
+    let _keep = crate::mode::as_is();
     g.circle(cx, cy, 17.0, 0xf23a3a3e);
     g.ring(cx, cy, 16.0, 1.5, color::FILL);
     g.pill(cx - 8.0, cy - 1.75, 16.0, 3.5, 1.75, color::WHITE);

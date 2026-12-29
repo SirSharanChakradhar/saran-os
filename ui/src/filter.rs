@@ -92,6 +92,7 @@ fn run(m: &[[i32; 3]; 3], src: &[u8], out: &mut [u8]) {
 
 /// Hand the finished picture (RGBA) to `show`, through the filter if one is on.
 pub fn through<T>(px: &[u8], show: impl FnOnce(&[u8]) -> T) -> T {
+    crate::mode::tick();
     let mut now = NOW.lock().unwrap();
     let st = now.get_or_insert_with(|| state(load()));
     if st.filter.kind == 0 || st.filter.strength == 0 {

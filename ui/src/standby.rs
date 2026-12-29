@@ -17,6 +17,7 @@ fn now() -> (i32, i32, i32, libc::tm) {
 
 /// Draws the whole screen. Cheap enough to redraw once a second (for the second hand).
 pub fn draw(g: &mut Gfx) {
+    let _keep = crate::mode::as_is();
     g.fill(color::BLACK);
     let (h, m, sec, tm) = now();
     // ---- the clock

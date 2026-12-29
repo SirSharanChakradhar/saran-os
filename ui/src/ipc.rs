@@ -21,13 +21,15 @@ pub struct Song {
     pub bits: u32, // bit depth of the file (16, 24), 0 when unknown
     pub rate: u32, // sample rate in Hz (44100, 96000), 0 when unknown
     pub kbps: u32, // bit rate of the file
+    pub plays: u32, // times you played it (the server counts)
+    pub added: String, // when it came into the library; only for sorting, not sent on
 }
 
 impl Song {
     pub fn to_json(&self) -> Value {
         json!({"id": self.id, "title": self.title, "artist": self.artist, "album": self.album,
                "cover": self.cover, "suffix": self.suffix, "duration": self.duration, "starred": self.starred,
-               "bits": self.bits, "rate": self.rate, "kbps": self.kbps})
+               "bits": self.bits, "rate": self.rate, "kbps": self.kbps, "plays": self.plays})
     }
     pub fn from_json(v: &Value) -> Song {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
@@ -43,6 +45,8 @@ impl Song {
             bits: v["bits"].as_u64().unwrap_or(0) as u32,
             rate: v["rate"].as_u64().unwrap_or(0) as u32,
             kbps: v["kbps"].as_u64().unwrap_or(0) as u32,
+            plays: v["plays"].as_u64().unwrap_or(0) as u32,
+            added: String::new(),
         }
     }
 }

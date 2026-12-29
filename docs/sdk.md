@@ -286,7 +286,7 @@ root. There is nothing to add to your code; just know what is there.
 | the screen, the buttons, sound, the internet | the person's accounts, passwords and keys |
 | its own folder, read-only | the rest of the SD card: music, photos, other apps' data |
 | its own data at `/mnt/SDCARD/Saran/Data` (on the card: `Saran/Data/apps/<id>/`) | Home, other programs, the Wi-Fi password, the raw disks |
-| Saran's look: glass, accent, font, text size, 12-hour clock | any way to change the system's files |
+| Saran's look: dark or light, glass, accent, font, text size, 12-hour clock | any way to change the system's files |
 | `notify::post` | other apps' notifications |
 
 **Music.** An app may play web addresses (`radio:https://…`) and use play, pause, next and

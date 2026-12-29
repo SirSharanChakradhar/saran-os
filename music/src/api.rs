@@ -52,8 +52,20 @@ fn s(v: &Value, k: &str) -> String {
 pub const SORT_AZ: u8 = 0;
 pub const SORT_NEWEST: u8 = 1;
 pub const SORT_ARTIST: u8 = 2;
+pub const SORT_PLAYS: u8 = 3;
 /// How each order reads on the Songs page.
-pub const SORT_NAMES: [&str; 3] = ["Sorted A to Z", "Sorted by recently added", "Sorted by artist"];
+pub const SORT_NAMES: [&str; 4] = ["Sorted A to Z", "Sorted by recently added", "Sorted by artist", "Sorted by most played"];
+
+/// Put songs in one of the orders above (the same count or date: as they were).
+pub fn sort_songs(es: &mut [Entry], order: u8) {
+    let sg = |e: &Entry| if let Kind::Song(s) = &e.kind { s.clone() } else { Song::default() };
+    match order {
+        SORT_NEWEST => es.sort_by_cached_key(|e| std::cmp::Reverse(sg(e).added)),
+        SORT_ARTIST => es.sort_by_cached_key(|e| (crate::look::sort_key(&sg(e).artist), e.title.to_lowercase())),
+        SORT_PLAYS => es.sort_by_cached_key(|e| (std::cmp::Reverse(sg(e).plays), e.title.to_lowercase())),
+        _ => es.sort_by_cached_key(|e| crate::look::sort_key(&e.title)),
+    }
+}
 
 pub fn song(v: &Value) -> Song {
     Song {
@@ -68,6 +80,8 @@ pub fn song(v: &Value) -> Song {
         bits: v["bitDepth"].as_u64().unwrap_or(0) as u32,
         rate: v["samplingRate"].as_u64().unwrap_or(0) as u32,
         kbps: v["bitRate"].as_u64().unwrap_or(0) as u32,
+        plays: v["playCount"].as_u64().unwrap_or(0) as u32,
+        added: s(v, "created"),
     }
 }
 
@@ -357,25 +371,19 @@ impl Server {
 
     /// Every song, A–Z by title (search3 with an empty query pages through the library).
     fn all_songs_net(&self, order: u8) -> Result<Vec<Entry>, String> {
-        let mut out: Vec<(Entry, String)> = vec![];
+        let mut out: Vec<Entry> = vec![];
         let page = 500;
         for k in 0..40 {
             let v = self.call("search3", &format!("&query=&artistCount=0&albumCount=0&songCount={page}&songOffset={}", k * page))?;
             let list = &v["searchResult3"]["song"];
             let got = Self::songs(list);
             let n = got.len();
-            // when each song was added, for "Recently added"
-            out.extend(got.into_iter().zip(arr(list).iter().map(|x| s(x, "created")).collect::<Vec<_>>()));
+            out.extend(got);
             if n < page {
                 break;
             }
         }
-        match order {
-            SORT_NEWEST => out.sort_by(|a, b| b.1.cmp(&a.1)),
-            SORT_ARTIST => out.sort_by_cached_key(|(e, _)| (if let Kind::Song(s) = &e.kind { s.artist.to_lowercase() } else { String::new() }, e.title.to_lowercase())),
-            _ => out.sort_by_cached_key(|(e, _)| e.title.to_lowercase()),
-        }
-        let mut out: Vec<Entry> = out.into_iter().map(|x| x.0).collect();
+        sort_songs(&mut out, order);
         for e in out.iter_mut() {
             if let Kind::Song(s) = &e.kind {
                 e.sub = if s.album.is_empty() { s.artist.clone() } else { format!("{} · {}", s.artist, s.album) };
@@ -452,7 +460,7 @@ impl Server {
     pub fn all_songs(&self) -> Result<Vec<Entry>, String> {
         self.all_songs_by(SORT_AZ)
     }
-    /// Every song in an order: SORT_AZ, SORT_NEWEST (recently added first) or SORT_ARTIST.
+    /// Every song in an order: SORT_AZ, SORT_NEWEST (recently added first), SORT_ARTIST or SORT_PLAYS.
     pub fn all_songs_by(&self, order: u8) -> Result<Vec<Entry>, String> {
         or_local(self.all_songs_net(order), local::songs)
     }

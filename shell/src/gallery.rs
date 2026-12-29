@@ -2,11 +2,12 @@
 //!
 //! A grid of everything, newest first, with tabs for where they came from (screenshots,
 //! the SD card's Pictures folder, wallpapers). A opens one full screen; left and right go
-//! through them; X deletes (pressed twice); Y makes it the wallpaper. Thumbnails are made on a
-//! thread, only for the rows on screen, so a big folder opens at once. The side rail folds
-//! into its Home button while you browse and comes back when you stop.
+//! through them; X moves it to the Bin; Y makes it the wallpaper. In the Bin, Y puts a photo back
+//! where it was and X deletes it for good (pressed twice; in the grid, X empties the Bin). Thumbnails are made on a
+//! thread, only for the rows on screen, so a big folder opens at once.
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
+use saranpod_ui::widgets::hints_center;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -17,14 +18,20 @@ use tiny_skia::Pixmap;
 const BG: u32 = color::BLACK;
 const COLS: usize = 5;
 const GAP: f32 = 6.0;
-const TABS: [&str; 4] = ["All Photos", "Screenshots", "Pictures", "Wallpapers"];
+const TABS: [&str; 5] = ["All Photos", "Screenshots", "Pictures", "Wallpapers", "Bin"];
+const BIN: usize = 4;
+/// Each storage has its own Bin, so moving a photo there never copies it. Inside, a photo is
+/// at <second it was deleted>/<its old path on that storage>, which is all Put Back needs.
+/// Nothing is removed by itself: the Brick's clock can be wrong, so there is no 30-day limit.
+const ROOTS: [&str; 2] = ["/mnt/SDCARD", "/mnt/UDISK"];
+const BIN_DIR: &str = ".saran-bin";
 const EXT: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
 #[derive(Clone)]
 struct Photo {
     path: PathBuf,
-    tab: usize, // 1 screenshots, 2 pictures, 3 wallpapers
-    when: u64,  // modified, seconds since 1970
+    tab: usize, // 1 screenshots, 2 pictures, 3 wallpapers, 4 in the Bin
+    when: u64,  // modified (in the Bin: deleted), seconds since 1970
     bytes: u64,
 }
 
@@ -48,10 +55,7 @@ pub struct Gallery {
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     work: Sender<(PathBuf, bool)>,
-    // motion: the rail folding (0 open, 1 folded), the grid gliding, a photo zooming open
-    fold: f32,
-    fold_to: f32,
-    moved: Instant,
+    // motion: the grid gliding, a photo zooming open
     tick: Instant,
     scroll: f32,
     zoom: Option<(Instant, (f32, f32, f32))>,
@@ -73,7 +77,7 @@ impl Default for Gallery {
             }
         });
         let now = Instant::now();
-        Gallery { all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, note: None, tx, rx, work, fold: 0.0, fold_to: 0.0, moved: now, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
+        Gallery { all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
     }
 }
 
@@ -142,6 +146,37 @@ fn when_text(secs: u64) -> String {
     format!("{} · {h12}:{mi:02} {ap}", day_text(secs))
 }
 
+/// Where a photo goes in the Bin.
+fn bin_path(p: &Path, now: u64) -> Option<PathBuf> {
+    ROOTS.iter().find_map(|r| p.strip_prefix(r).ok().map(|rel| Path::new(r).join(BIN_DIR).join(now.to_string()).join(rel)))
+}
+
+/// (when it was deleted, where it was) for a photo in the Bin.
+fn from_bin(p: &Path) -> Option<(u64, PathBuf)> {
+    ROOTS.iter().find_map(|r| {
+        let rel = p.strip_prefix(Path::new(r).join(BIN_DIR)).ok()?;
+        let mut parts = rel.components();
+        let when = parts.next()?.as_os_str().to_str()?.parse().ok()?;
+        Some((when, Path::new(r).join(parts.as_path())))
+    })
+}
+
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(d) = to.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::rename(from, to)
+}
+
+/// Remove the folders a photo leaves empty in the Bin (a folder with anything in it stays).
+fn tidy_bin(p: &Path) {
+    for d in p.ancestors().skip(1).take_while(|d| from_bin(d).is_some()) {
+        if std::fs::remove_dir(d).is_err() {
+            break;
+        }
+    }
+}
+
 impl Gallery {
     pub fn open(&mut self) {
         let mut all = vec![];
@@ -149,6 +184,11 @@ impl Gallery {
         scan(Path::new("/mnt/UDISK/Screenshots"), 1, 0, &mut all);
         scan(Path::new("/mnt/SDCARD/Pictures"), 2, 2, &mut all);
         scan(Path::new("/mnt/SDCARD/Wallpapers"), 3, 1, &mut all);
+        for r in ROOTS {
+            let first = all.len();
+            scan(&Path::new(r).join(BIN_DIR), BIN, 6, &mut all);
+            all[first..].iter_mut().for_each(|p| p.when = from_bin(&p.path).map(|b| b.0).unwrap_or(p.when));
+        }
         all.sort_by(|a, b| b.when.cmp(&a.when));
         self.all = all;
         self.sel = 0;
@@ -158,9 +198,6 @@ impl Gallery {
         self.confirm = None;
         self.scroll = 0.0;
         self.zoom = None;
-        self.fold = 0.0;
-        self.fold_to = 0.0;
-        self.moved = Instant::now();
         // forget thumbnails of pictures that are gone
         let have: HashSet<&PathBuf> = self.all.iter().map(|p| &p.path).collect();
         self.thumbs.retain(|k, _| have.contains(k));
@@ -168,7 +205,7 @@ impl Gallery {
     }
 
     fn shown(&self) -> Vec<&Photo> {
-        self.all.iter().filter(|p| self.tab == 0 || p.tab == self.tab).collect()
+        self.all.iter().filter(|p| p.tab == self.tab || (self.tab == 0 && p.tab != BIN)).collect()
     }
 
     /// New thumbnails or a full picture: redraw.
@@ -199,15 +236,6 @@ impl Gallery {
         let dt = self.tick.elapsed().as_secs_f32().min(0.1);
         self.tick = Instant::now();
         if open {
-            // the grid: the rail folds while you move, back 4 s after you stop. A photo: its
-            // controls show and hide with A only, never on a timer
-            let idle = self.moved.elapsed() > Duration::from_millis(4000);
-            self.fold_to = if self.view { if self.chrome { 0.0 } else { 1.0 } } else if idle { 0.0 } else { 1.0 };
-            if (self.fold - self.fold_to).abs() > 0.001 {
-                let step = dt / 0.3;
-                self.fold = if self.fold < self.fold_to { (self.fold + step).min(self.fold_to) } else { (self.fold - step).max(self.fold_to) };
-                redraw = true;
-            }
             let target = self.top as f32;
             if (self.scroll - target).abs() > 0.002 {
                 self.scroll += (target - self.scroll) * (dt * 14.0).min(1.0);
@@ -236,7 +264,6 @@ impl Gallery {
     pub fn button(&mut self, b: u8) -> bool {
         use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
         let n = self.shown().len();
-        self.moved = Instant::now() - Duration::from_secs(10); // a face button: the rail comes back
         match b {
             B_MENU => return true,
             B_B if self.view => {
@@ -252,6 +279,7 @@ impl Gallery {
                 self.zoom = self.cell_at.map(|c| (Instant::now(), c));
                 self.open_full();
             }
+            B_Y if self.view && n > 0 && self.tab == BIN => self.put_back(),
             B_Y if self.view && n > 0 => {
                 if let Some(p) = self.shown().get(self.sel) {
                     self.want_wallpaper = Some(p.path.to_string_lossy().to_string());
@@ -262,15 +290,17 @@ impl Gallery {
                 let d = if b == B_R1 { 1 } else { -1 };
                 self.hat(d, 0);
             }
-            B_X if self.view && n > 0 => {
+            B_X if self.view && n > 0 && self.tab != BIN => self.to_bin(),
+            B_X if n > 0 && self.tab == BIN => {
                 if self.confirm.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
-                    self.delete();
+                    if self.view { self.delete() } else { self.empty_bin() }
                 } else {
                     self.confirm = Some(Instant::now());
                 }
             }
             B_L1 | B_R1 if !self.view => {
                 let d = if b == B_R1 { 1 } else { TABS.len() - 1 };
+                self.confirm = None;
                 self.tab = (self.tab + d) % TABS.len();
                 self.sel = 0;
                 self.top = 0;
@@ -280,32 +310,89 @@ impl Gallery {
         false
     }
 
+    /// The photo shown went somewhere else: on to the next one.
+    fn gone(&mut self, p: &Path, note: &str) {
+        self.all.retain(|x| x.path != p);
+        self.thumbs.remove(p);
+        self.asked.remove(p);
+        self.note = Some((note.into(), Instant::now()));
+        self.full = None;
+        let n = self.shown().len();
+        self.sel = self.sel.min(n.saturating_sub(1));
+        if n == 0 {
+            self.view = false;
+        } else if self.view {
+            self.open_full();
+        }
+    }
+
+    fn to_bin(&mut self) {
+        let Some(p) = self.shown().get(self.sel).map(|p| (*p).clone()) else { return };
+        let now = now_secs();
+        let Some(to) = bin_path(&p.path, now) else { return };
+        match move_file(&p.path, &to) {
+            Ok(()) => {
+                self.gone(&p.path, "Moved to Bin");
+                self.all.insert(0, Photo { path: to, tab: BIN, when: now, bytes: p.bytes });
+            }
+            Err(e) => self.note = Some((format!("Couldn't move it: {e}"), Instant::now())),
+        }
+    }
+
+    fn put_back(&mut self) {
+        self.confirm = None;
+        let Some(p) = self.shown().get(self.sel).map(|p| p.path.clone()) else { return };
+        let Some((_, old)) = from_bin(&p) else { return };
+        // never over a newer photo of the same name
+        let (stem, ext) = (old.file_stem().unwrap_or_default().to_string_lossy().to_string(), old.extension().unwrap_or_default().to_string_lossy().to_string());
+        let to = (1..).map(|i| if i == 1 { old.clone() } else { old.with_file_name(format!("{stem} {i}.{ext}")) }).find(|t| !t.exists()).unwrap();
+        match move_file(&p, &to) {
+            Ok(()) => {
+                tidy_bin(&p);
+                let (view, sel) = (self.view, self.sel);
+                self.gone(&p, "Put back");
+                // read everything again, so it is back in its own tab, with its own date
+                let (note, still) = (self.note.take(), self.view);
+                self.open();
+                self.note = note;
+                self.sel = sel.min(self.shown().len().saturating_sub(1));
+                self.view = view && still;
+                if self.view {
+                    self.open_full();
+                }
+            }
+            Err(e) => self.note = Some((format!("Couldn't put it back: {e}"), Instant::now())),
+        }
+    }
+
+    /// For good. Only ever a photo that is in the Bin.
     fn delete(&mut self) {
         self.confirm = None;
         let Some(p) = self.shown().get(self.sel).map(|p| p.path.clone()) else { return };
+        if from_bin(&p).is_none() {
+            return;
+        }
         match std::fs::remove_file(&p) {
             Ok(()) => {
                 saranpod_hw::journal::line("SaranPod", &format!("gallery: deleted {}", p.display()));
-                self.all.retain(|x| x.path != p);
-                self.thumbs.remove(&p);
-                self.note = Some(("Deleted".into(), Instant::now()));
-                let n = self.shown().len();
-                if n == 0 {
-                    self.view = false;
-                    self.full = None;
-                    self.sel = 0;
-                } else {
-                    self.sel = self.sel.min(n - 1);
-                    self.full = None;
-                    self.open_full();
-                }
+                tidy_bin(&p);
+                self.gone(&p, "Deleted");
             }
             Err(e) => self.note = Some((format!("Couldn't delete: {e}"), Instant::now())),
         }
     }
 
+    fn empty_bin(&mut self) {
+        self.sel = 0;
+        for _ in 0..self.shown().len() {
+            self.delete();
+        }
+        if self.shown().is_empty() {
+            self.note = Some(("Bin emptied".into(), Instant::now()));
+        }
+    }
+
     pub fn hat(&mut self, dx: i32, dy: i32) {
-        self.moved = Instant::now();
         let n = self.shown().len() as i32;
         if n == 0 {
             return;
@@ -319,6 +406,7 @@ impl Gallery {
             }
             return;
         }
+        self.confirm = None;
         let next = self.sel as i32 + dx + dy * COLS as i32;
         self.sel = next.clamp(0, n - 1) as usize;
     }
@@ -331,7 +419,6 @@ impl Gallery {
         if self.view {
             return self.draw_view(g);
         }
-        use saranpod_ui::widgets::{RailItem, side_rail_fold};
         g.rect(0.0, 0.0, W as f32, H as f32, BG);
         let (x0, right) = (44.0f32, W as f32 - 44.0);
         let shown: Vec<Photo> = self.shown().into_iter().cloned().collect();
@@ -343,8 +430,8 @@ impl Gallery {
         if shown.is_empty() {
             let cx = W as f32 / 2.0;
             g.glyph("photo", cx, 430.0, 72.0, 0x80ffffff);
-            g.text(F::Semi, size::BODY, "No photos yet", cx, 520.0, color::WHITE, Align::Center);
-            g.text(F::Med, size::CAPTION, "Screenshots (a light button) and the SD card's Pictures folder show here", cx, 560.0, color::TEXT2, Align::Center);
+            g.text(F::Semi, size::BODY, if self.tab == BIN { "The Bin is empty" } else { "No photos yet" }, cx, 520.0, color::WHITE, Align::Center);
+            g.text(F::Med, size::CAPTION, if self.tab == BIN { "Photos you delete wait here until you empty it" } else { "Screenshots (a light button) and the SD card's Pictures folder show here" }, cx, 560.0, color::TEXT2, Align::Center);
             self.cell_at = None;
         } else {
             let row = self.sel / COLS;
@@ -388,6 +475,7 @@ impl Gallery {
         g.text(F::Bold, 68.0, "Gallery", x0, 140.0, color::WHITE, Align::Left);
         let tw = g.fonts.width(F::Bold, 68.0, "Gallery");
         let sub = match (&self.note, shown.get(self.sel)) {
+            _ if self.confirm.is_some() => format!("Press X again to delete all {} for good", shown.len()),
             (Some((n, _)), _) => n.clone(),
             (None, Some(p)) => format!("{} · {} of {}", day_text(p.when), self.sel + 1, shown.len()),
             (None, None) => String::new(),
@@ -402,12 +490,13 @@ impl Gallery {
             tx += w + 10.0;
         }
         g.text(F::Med, size::CAPTION, "L1 / R1", tx + 6.0, 197.0, 0x66ffffff, Align::Left);
-        let rail = [RailItem { glyph: "back", key: "B", name: "Close", tint: false }, RailItem { glyph: "check", key: "A", name: "Open", tint: true }];
-        side_rail_fold(g, &rail, self.fold);
+        if self.tab == BIN && !shown.is_empty() {
+            hints_center(g, 44.0, &[("X", if self.confirm.is_some() { "Again: delete all" } else { "Empty Bin" })]);
+        }
     }
 
     fn draw_view(&mut self, g: &mut Gfx) {
-        use saranpod_ui::widgets::{RailItem, side_rail_fold};
+        let _keep = saranpod_ui::mode::as_is(); // a photo is shown on black in both modes
         g.rect(0.0, 0.0, W as f32, H as f32, BG);
         // opening: the photo grows from its place in the grid (0.28 s, eased)
         let z = self.zoom.and_then(|(t, c)| {
@@ -440,36 +529,32 @@ impl Gallery {
                 g.glyph("photo", W as f32 / 2.0, H as f32 / 2.0, 80.0, color::TEXT3);
             }
         }
-        let del = if self.confirm.is_some() { "Again" } else { "Delete" };
-        let rail = [
-            RailItem { glyph: "back", key: "B", name: "All Photos", tint: false },
-            RailItem { glyph: "info", key: "A", name: "Hide", tint: true },
-            RailItem { glyph: "xmark", key: "X", name: del, tint: self.confirm.is_some() },
-            RailItem { glyph: "photo", key: "Y", name: "Wallpaper", tint: false },
-        ];
         if !self.chrome {
-            if self.fold < 0.999 {
-                side_rail_fold(g, &rail, self.fold);
-            }
             return;
         }
+        // what the buttons do, at the top between the time and the status icons
+        let keys: &[(&str, &str)] = match (self.tab == BIN, self.confirm.is_some()) {
+            (true, true) => &[("Y", "Put Back"), ("X", "Again")],
+            (true, false) => &[("Y", "Put Back"), ("X", "Delete")],
+            _ => &[("Y", "Wallpaper"), ("X", "Delete")],
+        };
+        hints_center(g, 44.0, keys);
         // date and place on a soft dark band at the bottom, like Photos
         g.vgradient(0.0, H as f32 - 170.0, W as f32, 170.0, 0x00000000, 0xcc000000);
         let name = p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let place = ["", "Screenshots", "Pictures", "Wallpapers"][p.tab];
+        let place = ["", "Screenshots", "Pictures", "Wallpapers", "Deleted"][p.tab];
         g.text(F::Semi, size::BODY, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
         if self.confirm.is_some() {
-            g.text(F::Semi, size::CAPTION, "Press X again to delete this photo", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
+            g.text(F::Semi, size::CAPTION, "Press X again to delete this photo for good", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
         }
         let info = format!("{place} · {} of {} · {:.1} MB", self.sel + 1, shown.len(), p.bytes as f32 / 1_048_576.0);
         g.text(F::Med, size::CAPTION, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
         let nm = g.fit(F::Med, size::CAPTION, &name, 600.0);
-        g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, 0x80ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, color::ON_ART2, Align::Left);
         if let Some((n, _)) = &self.note {
             let w = g.fonts.width(F::Semi, size::CAPTION, n) + 48.0;
             g.pill(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
             g.text(F::Semi, size::CAPTION, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);
         }
-        side_rail_fold(g, &rail, self.fold);
     }
 }

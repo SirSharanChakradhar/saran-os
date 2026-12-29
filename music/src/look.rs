@@ -7,12 +7,11 @@ use saranpod_ui::design::{self, color, size};
 use saranpod_ui::gfx::{self, Align, Gfx, F, H, W};
 use saranpod_ui::widgets as wd;
 
-pub const TABS: [&str; 4] = ["Listen Now", "Albums", "Artists", "Playlists"];
+pub const TABS: [&str; 5] = ["Listen Now", "Albums", "Artists", "Songs", "Playlists"];
 /// Albums across in the grid.
 pub const COLS: usize = 4;
 const M: f32 = design::MARGIN;
 const TOP: f32 = 96.0; // content starts under the tabs
-const PINK: u32 = color::MUSIC;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum View {
@@ -90,7 +89,7 @@ pub fn tidy(es: &mut Vec<Entry>) {
 
 // ---------------------------------------------------------------- the tab bar
 
-/// L1 [Listen Now  Albums  Artists  Playlists] R1, a glass capsule at the top centre.
+/// L1 [Listen Now  Albums  Artists  Songs  Playlists] R1, a glass capsule at the top centre.
 pub fn tabs(g: &mut Gfx, on: usize) {
     let f = size::CAPTION;
     let ws: Vec<f32> = TABS.iter().map(|t| g.fonts.width(F::Semi, f, t) + 36.0).collect();
@@ -117,6 +116,7 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
         return album_wall(g, app);
     }
     match &app.wall {
+        Some(p) if saranpod_ui::mode::clear() => return g.backdrop_layer(p, color::DIM_ART), // softened, not dimmed
         Some(p) => g.image(p, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0),
         None => g.rect(0.0, 0.0, W as f32, H as f32, color::NIGHT),
     }
@@ -125,7 +125,7 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
 
 /// The album wall shows on list pages (not the Albums grid, already all covers).
 pub fn wall_on(app: &App) -> bool {
-    app.prefs.art != 0 && !app.now && !app.art_ids.is_empty() && app.stack.last().is_some_and(|p| p.view != View::Grid)
+    app.prefs.art != 0 && !saranpod_ui::mode::clear() && !app.now && !app.art_ids.is_empty() && app.stack.last().is_some_and(|p| p.view != View::Grid)
 }
 
 /// The newest albums' covers in rows that drift slowly (across, or up and down), dimmed so
@@ -182,15 +182,25 @@ fn msg_line(g: &mut Gfx, app: &App, y: f32) {
     g.text(F::Semi, size::BODY, &msg, W as f32 / 2.0, y, color::TEXT_DIM, Align::Center);
 }
 
+/// X shuffles what is here, on every library screen: said at the top right.
+fn shuffle_chip(g: &mut Gfx) {
+    let (w, y) = (82.0, 20.0);
+    let x = W as f32 - 14.0 - w;
+    design::glass(g, x, y, w, 48.0, 24.0, color::FILL);
+    design::key_chip(g, x + 10.0, y + 10.0, 28.0, "X");
+    g.glyph("shuffle", x + w - 25.0, y + 24.0, 24.0, color::WHITE);
+}
+
 /// The top of a library screen: the tabs at the root, else Back and the title.
 fn header(g: &mut Gfx, app: &App) {
+    shuffle_chip(g);
     if app.stack.len() == 1 {
         tabs(g, app.tab);
     } else {
         let back = app.stack[app.stack.len() - 2].title.clone();
-        g.arrow(M + 6.0, 44.0, 20.0, PINK, "left");
+        g.arrow(M + 6.0, 44.0, 20.0, saranpod_ui::theme::accent(), "left");
         let b = g.fit(F::Semi, size::CAPTION, &back, 300.0);
-        g.text(F::Semi, size::CAPTION, &b, M + 26.0, 53.0, PINK, Align::Left);
+        g.text(F::Semi, size::CAPTION, &b, M + 26.0, 53.0, saranpod_ui::theme::accent(), Align::Left);
         let t = app.stack.last().unwrap().title.clone();
         let tf = g.fit(F::Bold, size::TITLE3, &t, W as f32 - 2.0 * M - 420.0);
         g.text(F::Bold, size::TITLE3, &tf, W as f32 / 2.0, 56.0, color::WHITE, Align::Center);
@@ -344,41 +354,63 @@ const ROWH: f32 = 90.0;
 pub fn draw_rows(g: &mut Gfx, app: &mut App) {
     backdrop(g, app);
     header(g, app);
-    let (sel, rows) = {
+    // Songs: its first two rows are buttons side by side, so there is one row less than items
+    let (sel, n, pair) = {
         let p = app.stack.last().unwrap();
-        (p.st.sel, p.rows.clone())
+        let pair = p.st.pair && p.rows.len() > 1;
+        (if pair { p.st.sel.saturating_sub(1) } else { p.st.sel }, p.rows.len() - pair as usize, pair)
     };
-    let n = rows.len();
     let y0 = TOP;
     if n == 0 {
         return msg_line(g, app, H as f32 / 2.0);
     }
     let fit = ((H as f32 - y0 - 8.0) / ROWH) as usize;
     let first = sel.saturating_sub(fit.saturating_sub(2)).min(n.saturating_sub(fit));
+    // only the rows on screen (Songs has thousands)
+    let rows: Vec<Row> = app.stack.last().unwrap().rows.iter().skip(first + (pair && first > 0) as usize).take(fit + 2).cloned().collect();
     let current = app.state.song.as_ref().map(|s| s.id.clone()).unwrap_or_default();
     let right = W as f32 - M;
     // the letter you are in, big and faint, on the right (artists)
-    if let Some(Row::E(e)) = rows.get(sel).filter(|_| rows.iter().any(|r| matches!(r, Row::E(Entry { kind: Kind::Artist, .. })))) {
+    if let Some(Row::E(e @ Entry { kind: Kind::Artist, .. })) = rows.get(sel - first) {
         let k = sort_key(&e.title);
         let l = if k.0 == 0 { k.1.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { "#".into() };
-        g.text(F::Bold, size::TITLE1 * 2.3, &l, right, y0 + 110.0, color::TEXT4, Align::Right);
+        g.text(F::Bold, size::TITLE1 * 2.3, &l, right - 50.0, y0 + 110.0, color::TEXT4, Align::Right);
     }
-    let rw = right - M - 120.0;
+    let rw = right - M;
     for (k, i) in (first..n).take(fit + 1).enumerate() {
         let y = y0 + k as f32 * ROWH;
         let on = i == sel;
+        if pair && i == 0 {
+            let at = app.stack.last().unwrap().st.sel;
+            let bw = (rw - 16.0) / 2.0;
+            for (b, r) in rows.iter().take(2).enumerate() {
+                let Row::Menu(t, _, gl) = r else { continue };
+                let x = M + b as f32 * (bw + 16.0);
+                design::glass(g, x, y, bw, 68.0, 34.0, color::FILL);
+                let l = g.fit(F::Semi, size::CAPTION, t, bw - 84.0);
+                let lw = g.fonts.width(F::Semi, size::CAPTION, &l);
+                let tx = x + (bw - lw) / 2.0 + 18.0;
+                g.glyph(gl, tx - 26.0, y + 34.0, 28.0, color::WHITE);
+                g.text(F::Semi, size::CAPTION, &l, tx, y + 43.0, color::WHITE, Align::Left);
+                if at == b {
+                    design::focus(g, x, y, bw, 68.0, 34.0);
+                }
+            }
+            continue;
+        }
+        let item = &rows[k + (pair && first == 0) as usize];
         if on {
-            design::glass(g, M - 12.0, y - 4.0, rw + 12.0, ROWH - 6.0, 22.0, design::NONE);
+            design::glass(g, M - 12.0, y - 4.0, rw + 24.0, ROWH - 6.0, 22.0, design::NONE);
         }
         let (cx, cy) = (M + 32.0, y + 38.0);
-        let (title, sub, more, playing) = match &rows[i] {
+        let (title, sub, more, playing) = match item {
             Row::Menu(t, a, gl) => {
-                g.circle(cx, cy, 32.0, PINK);
+                g.circle(cx, cy, 32.0, saranpod_ui::theme::accent());
                 g.glyph(gl, cx, cy, 30.0, color::WHITE);
                 (t.to_string(), String::new(), *a != "shuffle", false)
             }
             Row::Play | Row::Shuffle => {
-                let play = matches!(rows[i], Row::Play);
+                let play = matches!(item, Row::Play);
                 g.circle(cx, cy, 32.0, color::FILL);
                 g.glyph(if play { "play" } else { "shuffle" }, cx, cy, 28.0, color::WHITE);
                 ((if play { "Play" } else { "Shuffle" }).to_string(), String::new(), false, false)
@@ -405,8 +437,12 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
             }
         };
         let tx = M + 88.0;
-        let tw = rw - 88.0 - 40.0;
-        let ink = if playing { PINK } else { color::WHITE };
+        let took = match item {
+            Row::E(Entry { kind: Kind::Song(s), .. }) => crate::song_marks(g, (s.starred, app.is_dl(s)), s.plays, M + rw - 10.0, y + 39.0),
+            _ => 40.0,
+        };
+        let tw = rw - 88.0 - took - 14.0;
+        let ink = if playing { saranpod_ui::theme::accent() } else { color::WHITE };
         if sub.is_empty() {
             let t = g.fit(F::Semi, size::BODY, &title, tw);
             g.text(F::Semi, size::BODY, &t, tx, y + 48.0, ink, Align::Left);
@@ -420,7 +456,7 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
             g.arrow(M + rw - 22.0, y + 40.0, 16.0, color::CHEVRON, "right");
         }
         if on {
-            design::focus(g, M - 12.0, y - 4.0, rw + 12.0, ROWH - 6.0, 22.0);
+            design::focus(g, M - 12.0, y - 4.0, rw + 24.0, ROWH - 6.0, 22.0);
         } else if k + 1 < fit && i + 1 < n && i + 1 != sel {
             g.rect(tx, y + ROWH - 5.0, rw - 88.0, 1.0, color::ROW_LINE);
         }

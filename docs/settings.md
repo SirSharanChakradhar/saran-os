@@ -81,6 +81,7 @@ are used once, in place of these defaults.
 |---|---|---|
 | `look` | `glass` | `glass`, `noir` or `liquid` |
 | `accent` | `red` | Accent colour |
+| `mode` | `dark` | `dark`, `light`, `none` (Natural: clear glass) or `auto` (light from 6 am to 6 pm) |
 | `vivid` | `8` | How vivid the wallpaper is, 0 to 15 (0 = the photo as it is) |
 | `filter` | `off 6 1` | Colour Filters: `off`, `grey`, `protan`, `deutan`, `tritan` or `tint`, how strong (0 to 10), the tint's colour (0 to 11) |
 | `font` | `figtree` | Font family (folder name under fonts) |

@@ -91,6 +91,7 @@ impl Island {
     }
 
     pub fn draw(&self, g: &mut Gfx) {
+    let _keep = crate::mode::as_is();
         let (Some(shown), Some(changed)) = (self.shown, self.changed) else { return };
         if !self.live() {
             return;

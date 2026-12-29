@@ -9,8 +9,17 @@ pub const H: u32 = 768;
 pub const RED: u32 = color::SARAN_RED;
 
 pub fn col(argb: u32) -> Color {
+    let argb = crate::mode::day(argb);
     Color::from_rgba8((argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8)
 }
+
+/// Light mode: from this brightness on, what is behind text gets dark ink.
+const DARK_INK_FROM: u32 = 112;
+
+/// How much white is in a card's glass in light mode.
+pub const DAY_GLASS: f32 = 0.62;
+/// A card's glass in no mode: barely there.
+pub const CLEAR_GLASS: u32 = 0x1fffffff;
 
 pub fn paint(argb: u32) -> Paint<'static> {
     let mut p = Paint::default();
@@ -584,6 +593,9 @@ impl Gfx {
     }
 
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, a: f32) {
+        // light mode: a hint of one, or it reads as a dark glow round a white card
+        let a = if crate::mode::light() && !crate::mode::kept() { a * 0.2 } else { a };
+        let _keep = crate::mode::as_is();
         for i in 1..=3 {
             let i = i as f32;
             self.pill(x - 2.0 * i, y + 4.0 * i, w + 4.0 * i, h + 4.0 * i, r + 3.0 * i, (((16.0 * a) as u32) << 24) & color::BLACK);
@@ -607,9 +619,17 @@ impl Gfx {
     }
 
     fn glass_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        let body = if crate::mode::clear() {
+            CLEAR_GLASS
+        } else if crate::mode::light() && !crate::mode::kept() {
+            (((DAY_GLASS * 255.0) as u32) << 24) | color::RGB
+        } else {
+            0x78161619
+        };
+        let _keep = crate::mode::as_is(); // (its sheen and rim are light in both modes)
         self.shadow(x, y, w, h, r, 1.0);
         let Some(path) = rrect(x, y, w, h, r) else { return };
-        self.px.fill_path(&path, &paint(0x78161619), FillRule::Winding, Transform::identity(), None);
+        self.px.fill_path(&path, &paint(body), FillRule::Winding, Transform::identity(), None);
         // top sheen
         if let Some(sh) = LinearGradient::new(
             Point::from_xy(0.0, y),
@@ -700,7 +720,7 @@ impl Gfx {
     fn liquid_cached(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         // the box the card and its shadow touch
         let bx = ((x - 8.0).floor(), (y - 2.0).floor(), (x + w + 8.0).ceil(), (y + h + 26.0).ceil());
-        let mut params = vec![1, x.to_bits(), y.to_bits(), w.to_bits(), h.to_bits(), r.to_bits(), tinted() as u32];
+        let mut params = vec![1, x.to_bits(), y.to_bits(), w.to_bits(), h.to_bits(), r.to_bits(), tinted() as u32 | crate::mode::key() << 1];
         params.extend(shape_steps().iter().map(|&s| s as u32));
         self.remembered(&params, bx, |g| g.liquid_raw(x, y, w, h, r));
     }
@@ -760,7 +780,12 @@ impl Gfx {
     }
 
     fn liquid_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        let sh = shape();
+        let day = crate::mode::light() && !crate::mode::kept();
+        let mut sh = shape();
+        let clear = crate::mode::clear();
+        if clear {
+            sh.tint = 0.0; // no mode: only the glass itself
+        }
         let tint = tinted();
         let blur_r = if tint { sh.blur.max(6) } else { sh.blur };
         self.shadow(x, y, w, h, r, 0.6);
@@ -808,7 +833,7 @@ impl Gfx {
                 // cheap test first: deep inside with nothing to do
                 let qx = px.abs() - bx + r;
                 let qy = py.abs() - by + r;
-                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && blur_r == 0 {
+                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && !day && blur_r == 0 {
                     continue;
                 }
                 let (d, nx, ny) = sq_sdf(px, py, bx, by, r, n);
@@ -852,8 +877,15 @@ impl Gfx {
                     let dark = if rim_zone { 0.22 * (-((depth - 3.2) / 1.6).powi(2)).exp() } else { 0.0 };
                     for v in c.iter_mut() {
                         let s = (lum + (*v - lum) * 1.45).max(0.0) / 255.0;
-                        let m = (0.06 + s * 0.46) * (1.0 - dark);
+                        // (light mode: into 64-97 %, for dark text)
+                        let m = if clear { s.min(1.0) } else if day { 0.64 + s.min(1.0) * 0.33 } else { 0.06 + s * 0.46 } * (1.0 - dark);
                         *v = (m + (1.0 - m) * lit) * 255.0;
+                    }
+                } else if day {
+                    // light mode: milk glass, enough white for dark text
+                    let k = sh.tint.max(DAY_GLASS);
+                    for v in c.iter_mut() {
+                        *v += (255.0 - *v) * k;
                     }
                 } else {
                     // tint: towards black
@@ -920,7 +952,7 @@ impl Gfx {
         let (lw, lh) = ((w + 2.0 * pad).ceil() as u32 + 2, (h + 2.0 * pad).ceil() as u32 + 2);
         let mut hsh: u64 = 0xcbf29ce484222325;
         let steps = shape_steps();
-        for v in [w.to_bits(), h.to_bits(), r.to_bits(), (x - ox).to_bits(), (y - oy).to_bits(), tag, noir() as u32]
+        for v in [w.to_bits(), h.to_bits(), r.to_bits(), (x - ox).to_bits(), (y - oy).to_bits(), tag, noir() as u32 | crate::mode::key() << 1]
             .into_iter()
             .chain(steps.iter().map(|&s| s as u32))
         {
@@ -991,11 +1023,18 @@ impl Gfx {
     }
 
     pub fn backdrop_layer(&mut self, img: &Pixmap, shade: u32) {
+        // no mode: the picture itself, softened instead of shaded so that text reads on it
+        let soft = crate::mode::clear() && shade >> 24 != 0;
+        let shade = if soft { 0x01000000 } else { crate::mode::veil(shade) };
+        let _keep = crate::mode::as_is();
         let key = (fingerprint(img), W, H, shade | 0x8000_0000);
         if !self.scaled.contains_key(&key) {
             let Some(mut l) = Pixmap::new(W, H) else { return };
             l.fill(col(color::BLACK));
             Self::image_into(&mut l, img, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
+            if soft {
+                blur(&mut l, 26);
+            }
             if shade >> 24 != 0 {
                 if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, W as f32, H as f32) {
                     l.fill_rect(rect, &paint(shade), Transform::identity(), None);
@@ -1145,6 +1184,10 @@ impl Gfx {
             Align::Center => x - w / 2.0,
             Align::Right => x - w,
         };
+        let (argb, _keep) = {
+            let (l, r) = clip.unwrap_or((pen, pen + w));
+            self.ink(argb, l, y - size * 0.75, r - l, size * 0.8)
+        };
         let (cr, cg, cb, ca) = ((argb >> 16) & 255, (argb >> 8) & 255, argb & 255, argb >> 24);
         let pw = self.px.width() as i32;
         let ph = self.px.height() as i32;
@@ -1230,7 +1273,11 @@ impl Gfx {
     /// The selection: a soft white glow just outside the shape, no hard outline.
     /// Subtle, but brightest at the edge so the selected thing is still plain to see.
     pub fn focus(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        self.layered(3, x, y, w, h, r, 22.0, Self::focus_raw);
+        // a white glow can't show round something on a nearly white page: the accent there
+        if crate::mode::light() && self.seen(x, y - 14.0, w, 12.0).is_some_and(|s| s.0 > 205) {
+            return self.layered(0x0100_0000 | crate::theme::accent() & color::RGB, x, y, w, h, r, 22.0, |g, x, y, w, h, r| g.glow(x, y, w, h, r, crate::theme::accent_glow()));
+        }
+        self.layered(3, x, y, w, h, r, 22.0, |g, x, y, w, h, r| g.glow(x, y, w, h, r, color::WHITE));
     }
 
     /// A rounded rectangle's outline, `width` thick, centred on its edge.
@@ -1243,18 +1290,21 @@ impl Gfx {
         }
     }
 
-    fn focus_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    fn glow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32) {
+        // (a white card needs a brighter one to show)
+        let peak = if crate::mode::light() { 235.0 } else { 112.0 };
+        let _keep = crate::mode::as_is();
         let n = 16;
         for i in 0..n {
             let k = 1.0 + i as f32 * 1.1; // distance out from the edge
             let t = 1.0 - i as f32 / n as f32;
-            let a = (0x70 as f32 * t * t) as u32;
+            let a = (peak * t * t) as u32;
             if a == 0 {
                 continue;
             }
             if let Some(p) = rrect(x - k, y - k, w + 2.0 * k, h + 2.0 * k, r + k) {
                 let st = Stroke { width: 1.6, ..Default::default() };
-                let mut pt = paint(a << 24 | 0xffffff);
+                let mut pt = paint(a << 24 | (c & color::RGB));
                 pt.anti_alias = true;
                 self.px.stroke_path(&p, &pt, &st, Transform::identity(), None);
             }
@@ -1324,6 +1374,7 @@ impl Gfx {
     }
 
     pub fn play(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let mut pb = PathBuilder::new();
         let h = s * 0.5;
         pb.move_to(cx - h * 0.75, cy - h);
@@ -1333,11 +1384,13 @@ impl Gfx {
         self.fill_path(pb, c);
     }
     pub fn pause(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let w = s * 0.26;
         self.pill(cx - s * 0.36, cy - s / 2.0, w, s, w * 0.3, c);
         self.pill(cx + s * 0.1, cy - s / 2.0, w, s, w * 0.3, c);
     }
     pub fn skip(&mut self, cx: f32, cy: f32, s: f32, c: u32, fwd: bool) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let d = if fwd { 1.0 } else { -1.0 };
         for k in [0.0, 1.0] {
             let ox = cx + d * (k * s * 0.5 - s * 0.25);
@@ -1351,6 +1404,7 @@ impl Gfx {
     }
     /// Open arrowhead pointing "up", "down", "left" or "right", `s` = size.
     pub fn arrow(&mut self, cx: f32, cy: f32, s: f32, c: u32, dir: &str) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let (ax, ay) = match dir {
             "up" => (0.0, -1.0),
             "down" => (0.0, 1.0),
@@ -1368,6 +1422,7 @@ impl Gfx {
     }
 
     pub fn chevron(&mut self, cx: f32, cy: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - 12.0, cy - 12.0, 24.0, 24.0);
         let mut pb = PathBuilder::new();
         pb.move_to(cx - 4.0, cy - 9.0);
         pb.line_to(cx + 4.0, cy);
@@ -1375,6 +1430,7 @@ impl Gfx {
         self.stroke(pb, 3.5, c);
     }
     pub fn note(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let mut pb = PathBuilder::new();
         pb.move_to(cx - s * 0.18, cy + s * 0.28);
         pb.line_to(cx - s * 0.18, cy - s * 0.38);
@@ -1385,6 +1441,7 @@ impl Gfx {
         self.circle(cx + s * 0.2, cy + s * 0.22, s * 0.14, c);
     }
     pub fn heart(&mut self, cx: f32, cy: f32, s: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
         let mut pb = PathBuilder::new();
         let r = s * 0.25;
         pb.move_to(cx, cy + s * 0.42);
@@ -1396,6 +1453,9 @@ impl Gfx {
         self.fill_path(pb, c);
     }
     pub fn glyph(&mut self, name: &str, cx: f32, cy: f32, s: f32, c: u32) {
+        let (c, _keep) = self.ink(c, cx - s / 2.0, cy - s / 2.0, s, s);
+        // a detail cut into the shape: the other way round from the ink
+        let cut = if crate::mode::luma(c) > 127 { color::BG } else { color::WHITE };
         match name {
             "house" => {
                 // a roof and a body with a door
@@ -1482,7 +1542,7 @@ impl Gfx {
             }
             "games" => {
                 self.pill(cx - s * 0.48, cy - s * 0.26, s * 0.96, s * 0.52, s * 0.26, c);
-                let bg = 0xff1c1c20;
+                let bg = cut;
                 self.pill(cx - s * 0.32, cy - s * 0.04, s * 0.22, s * 0.08, s * 0.03, bg);
                 self.pill(cx - s * 0.25, cy - s * 0.11, s * 0.08, s * 0.22, s * 0.03, bg);
                 self.circle(cx + s * 0.2, cy - s * 0.06, s * 0.055, bg);
@@ -1520,7 +1580,7 @@ impl Gfx {
                     self.stroke(pb, s * 0.14, c);
                 }
                 self.circle(cx, cy, s * 0.32, c);
-                self.circle(cx, cy, s * 0.12, 0xff1c1c20);
+                self.circle(cx, cy, s * 0.12, cut);
             }
             "sliders" => {
                 for (k, kx) in [(-1.0f32, 0.15f32), (1.0, -0.15)] {
@@ -1567,7 +1627,7 @@ impl Gfx {
             "palette" => {
                 self.circle(cx, cy, s * 0.42, c);
                 for (dx, dy) in [(-0.18f32, -0.14f32), (0.06, -0.24), (0.24, -0.06), (-0.22, 0.1)] {
-                    self.circle(cx + dx * s, cy + dy * s, s * 0.07, 0xff1c1c20);
+                    self.circle(cx + dx * s, cy + dy * s, s * 0.07, cut);
                 }
             }
             "photo" => {
@@ -1579,8 +1639,8 @@ impl Gfx {
                 pb.line_to(cx + s * 0.18, cy);
                 pb.line_to(cx + s * 0.36, cy + s * 0.26);
                 pb.close();
-                self.fill_path(pb, 0xff1c1c20);
-                self.circle(cx + s * 0.2, cy - s * 0.16, s * 0.07, 0xff1c1c20);
+                self.fill_path(pb, cut);
+                self.circle(cx + s * 0.2, cy - s * 0.16, s * 0.07, cut);
             }
             "search" => {
                 self.arc(cx - s * 0.08, cy - s * 0.08, s * 0.26, 0.0, std::f32::consts::TAU, s * 0.1, c);
@@ -1682,8 +1742,8 @@ impl Gfx {
             }
             "info" => {
                 self.circle(cx, cy, s * 0.42, c);
-                self.pill(cx - s * 0.05, cy - s * 0.06, s * 0.1, s * 0.3, s * 0.05, 0xff1c1c20);
-                self.circle(cx, cy - s * 0.2, s * 0.06, 0xff1c1c20);
+                self.pill(cx - s * 0.05, cy - s * 0.06, s * 0.1, s * 0.3, s * 0.05, cut);
+                self.circle(cx, cy - s * 0.2, s * 0.06, cut);
             }
             "dot" => self.circle(cx, cy, s * 0.22, c),
             "tv" => {
@@ -1745,30 +1805,30 @@ impl Gfx {
                 for i in 0..3 {
                     let y = cy - s * 0.36 + i as f32 * s * 0.26;
                     self.pill(cx - s * 0.4, y, s * 0.8, s * 0.2, s * 0.06, c);
-                    self.circle(cx + s * 0.26, y + s * 0.1, s * 0.035, 0xff1c1c20);
+                    self.circle(cx + s * 0.26, y + s * 0.1, s * 0.035, cut);
                 }
             }
             "gamepad" => {
                 self.pill(cx - s * 0.46, cy - s * 0.22, s * 0.92, s * 0.48, s * 0.22, c);
-                self.pill(cx - s * 0.32, cy - s * 0.03, s * 0.2, s * 0.06, s * 0.03, 0xff1c1c20);
-                self.pill(cx - s * 0.25, cy - s * 0.1, s * 0.06, s * 0.2, s * 0.03, 0xff1c1c20);
-                self.circle(cx + s * 0.18, cy - s * 0.02, s * 0.05, 0xff1c1c20);
-                self.circle(cx + s * 0.29, cy + s * 0.07, s * 0.05, 0xff1c1c20);
+                self.pill(cx - s * 0.32, cy - s * 0.03, s * 0.2, s * 0.06, s * 0.03, cut);
+                self.pill(cx - s * 0.25, cy - s * 0.1, s * 0.06, s * 0.2, s * 0.03, cut);
+                self.circle(cx + s * 0.18, cy - s * 0.02, s * 0.05, cut);
+                self.circle(cx + s * 0.29, cy + s * 0.07, s * 0.05, cut);
             }
             "remote" => {
                 let (w, h) = (s * 0.42, s * 0.9);
                 self.pill(cx - w / 2.0, cy - h / 2.0, w, h, w / 2.0, c);
-                self.circle(cx, cy - s * 0.2, s * 0.12, 0xff1c1c20);
+                self.circle(cx, cy - s * 0.2, s * 0.12, cut);
                 self.circle(cx, cy - s * 0.2, s * 0.05, c);
-                self.circle(cx, cy + s * 0.08, s * 0.04, 0xff1c1c20);
-                self.circle(cx, cy + s * 0.22, s * 0.04, 0xff1c1c20);
+                self.circle(cx, cy + s * 0.08, s * 0.04, cut);
+                self.circle(cx, cy + s * 0.22, s * 0.04, cut);
             }
             "memo" => {
                 let (w, h) = (s * 0.7, s * 0.82);
                 self.pill(cx - w / 2.0, cy - h / 2.0, w, h, s * 0.12, c);
                 for i in 0..3 {
                     let lw = if i == 2 { w * 0.4 } else { w * 0.64 };
-                    self.pill(cx - w * 0.32, cy - h * 0.22 + i as f32 * h * 0.22, lw, s * 0.07, s * 0.035, 0xff1c1c20);
+                    self.pill(cx - w * 0.32, cy - h * 0.22 + i as f32 * h * 0.22, lw, s * 0.07, s * 0.035, cut);
                 }
             }
             "sparkle" => {
@@ -1825,6 +1885,7 @@ impl Gfx {
     // ---- status: wifi + battery
     /// iOS Wi-Fi: a pie wedge and two curved bands, filled. (cx, cy) = centre of the glyph.
     pub fn wifi(&mut self, cx: f32, cy: f32, on: bool, c: u32) {
+        let (c, _keep) = self.ink(c, cx - 16.0, cy - 16.0, 32.0, 32.0);
         let dim = (c & 0x00ffffff) | 0x55000000;
         let col = if on { c } else { dim };
         let ay = cy + 10.0; // apex
@@ -1850,6 +1911,67 @@ impl Gfx {
             pb.close();
             self.fill_path(pb, col);
         }
+    }
+
+    /// (how bright, how coloured) what is already in this box looks. In a see-through layer the
+    /// picture under it counts too; None if nothing is known.
+    fn seen(&self, x: f32, y: f32, w: f32, h: f32) -> Option<(u32, u32)> {
+        let (pw, ph) = (self.px.width() as i32, self.px.height() as i32);
+        let (x0, y0) = ((x as i32).clamp(0, pw - 1), (y as i32).clamp(0, ph - 1));
+        let (x1, y1) = (((x + w) as i32).clamp(x0 + 1, pw), ((y + h) as i32).clamp(y0 + 1, ph));
+        let d = self.px.data();
+        let (mut rgb, mut cover, mut n) = ([0u32; 3], 0u32, 0u32);
+        for yy in (y0..y1).step_by(6) {
+            for xx in (x0..x1).step_by(6) {
+                let i = ((yy * pw + xx) * 4) as usize;
+                (0..3).for_each(|k| rgb[k] += d[i + k] as u32);
+                cover += d[i + 3] as u32;
+                n += 1;
+            }
+        }
+        let (rgb, cover) = (rgb.map(|v| v / n), cover / n); // (premultiplied)
+        let lum = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000;
+        let spread = rgb.iter().max().unwrap() - rgb.iter().min().unwrap();
+        if cover > 250 {
+            return Some((lum, spread));
+        }
+        match crate::mode::behind(x, y, w, h) {
+            Some(b) => Some((lum + b * (255 - cover) / 255, spread)),
+            None if cover >= 90 => Some((lum * 255 / cover, spread * 255 / cover)),
+            None => None,
+        }
+    }
+
+    /// Is what is in this box light enough for dark ink? White is kept for longer in dark mode.
+    pub fn wants_dark(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        self.seen(x, y, w, h).is_some_and(|s| s.0 > if crate::mode::light() { DARK_INK_FROM } else if crate::mode::clear() { 140 } else { 170 })
+    }
+
+    /// The ink for text or a mark in this box. A colour is made deeper on something light and
+    /// lighter on something dark, until it reads. In light mode a neutral one that would not
+    /// read on what is already there is turned over (white to near black, and back). Nothing
+    /// drawn there yet (a see-through layer): kept. With it, a guard that keeps the colour from
+    /// being changed a second time while it is drawn.
+    fn ink(&self, c: u32, x: f32, y: f32, w: f32, h: f32) -> (u32, crate::mode::Keep) {
+        use crate::mode;
+        let own = !mode::neutral(c);
+        let faint = own && mode::luma(c) < 90; // a deep accent, say
+        if mode::kept() || !(mode::light() || mode::clear() || faint) {
+            return (c, mode::as_is());
+        }
+        let Some((lum, spread)) = self.seen(x, y, w, h) else { return (c, mode::as_is()) };
+        // on a coloured badge or button white reads well until it is quite pale
+        let on_light = lum > if spread > 90 { 165 } else { DARK_INK_FROM };
+        let light_ink = mode::luma(c) > 127;
+        if own {
+            if faint && lum < 80 {
+                return (lighten(c, 130), mode::as_is());
+            }
+            // a bright colour (yellow, green, saffron) as text on white: the same colour, deeper
+            let k = if on_light { (105.0 / mode::luma(c).max(1) as f32).min(1.0) } else { 1.0 };
+            return (shade(c, k), mode::as_is());
+        }
+        (if on_light == light_ink { mode::flip(c) } else { c }, mode::as_is())
     }
 
     /// iOS battery with the percentage inside. x = left edge, cy = vertical centre.
@@ -2014,6 +2136,7 @@ impl Gfx {
 
     /// The new Apple Music style app icon: pink→red squircle, glassy sheen, white notes.
     pub fn music_app_icon(&mut self, x: f32, y: f32, s: f32) {
+        let _keep = crate::mode::as_is();
         // Apple Music style: a flat tile, light coral at the top to deep red at the bottom,
         // with a white pair of beamed eighth notes (tilted oval heads, slanted beam)
         if let Some(p) = rrect(x, y, s, s, s * 0.225) {
@@ -2071,9 +2194,10 @@ impl Gfx {
     /// iOS 27 Liquid Glass text: see-through fill with a bright bevelled rim (like the
     /// lock-screen clock). Returns the text width.
     pub fn glass_text(&mut self, f: F, size: f32, s: &str, x: f32, y: f32, tint: u32, align: Align) -> f32 {
-        if noir() {
-            // Noir: plain white; big numbers in a lighter weight, like a watch face
-            return self.text(if size > 80.0 { F::Med } else { f }, size, s, x, y, tint, align);
+        if noir() || crate::mode::clear() || (crate::mode::light() && !crate::mode::kept()) {
+            // light mode: plain ink that reads on what is behind it (glass letters would be pale
+            // on pale). Noir: plain white; big numbers in a lighter weight, like a watch face
+            return self.text(if noir() && size > 80.0 { F::Med } else { f }, size, s, x, y, tint, align);
         }
         let w = self.fonts.width(f, size, s);
         let left = match align {
@@ -2260,13 +2384,16 @@ pub fn backdrop(cover: &Pixmap) -> Pixmap {
     let mut big = Pixmap::new(W, H).unwrap();
     let k = W as f32 / 64.0;
     big.draw_pixmap(0, 0, small.as_ref(), &PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() }, Transform::from_scale(k, H as f32 / 48.0), None);
-    big.fill_rect(Rect::from_xywh(0.0, 0.0, W as f32, H as f32).unwrap(), &paint(0x73000000), Transform::identity(), None);
+    if !crate::mode::clear() {
+        big.fill_rect(Rect::from_xywh(0.0, 0.0, W as f32, H as f32).unwrap(), &paint(0x73000000), Transform::identity(), None);
+    }
     big
 }
 
 /// The album art stretched over the whole screen, softly blurred and only lightly faded
 /// (the "Saran" Now Playing background).
 pub fn soft_backdrop(cover: &Pixmap) -> Pixmap {
+    let _keep = crate::mode::as_is(); // Now Playing is dark in both modes
     let (sw, sh) = (160u32, 120u32);
     let mut small = Pixmap::new(sw, sh).unwrap();
     let s = (sw as f32 / cover.width() as f32).max(sh as f32 / cover.height() as f32);
@@ -2297,6 +2424,16 @@ pub fn avg_color(img: &Pixmap) -> u32 {
 pub fn shade(c: u32, k: f32) -> u32 {
     let f = |v: u32| ((v as f32 * k).clamp(0.0, 255.0)) as u32;
     (c & color::BLACK) | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255)
+}
+
+/// The colour mixed with white until it is at least this bright (0-255).
+pub fn lighten(c: u32, to: u32) -> u32 {
+    let l = crate::mode::luma(c);
+    if l >= to {
+        return c;
+    }
+    let up = |v: u32| v + (255 - v) * (to - l) / (255 - l);
+    (c & color::BLACK) | up((c >> 16) & 255) << 16 | up((c >> 8) & 255) << 8 | up(c & 255)
 }
 
 /// How vivid the wallpaper is shown: 0 = the photo as it is.

@@ -486,7 +486,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{:?}{}{}{:?}", app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
@@ -497,6 +497,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         std::mem::swap(&mut g.px, &mut layer);
         *fg = Some((key, layer));
     }
+    saranpod_ui::mode::forget_behind();
     if let Some((_, layer)) = fg.as_ref() {
         over(g, layer);
     }
@@ -561,10 +562,12 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         }
     }
     // a dot for each page; the last is the App Library
+    let dot = if g.wants_dark(W as f32 / 2.0 - 60.0, 735.0, 120.0, 30.0) { color::BLACK } else { color::WHITE };
+    let _keep = saranpod_ui::mode::as_is();
     let n = app.cfg.home_more.len() + 2;
     for i in 0..n {
         let cx = W as f32 / 2.0 + (i as f32 - (n - 1) as f32 / 2.0) * 26.0;
-        g.circle(cx, 750.0, 6.0, if i == app.cfg.page { color::WHITE } else { 0x66ffffff });
+        g.circle(cx, 750.0, 6.0, if i == app.cfg.page { dot } else { (dot & color::RGB) | color::DOT_OFF });
     }
 }
 

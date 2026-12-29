@@ -648,7 +648,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 let on = *i == sel;
                 g.glass(bx, y, bw, ih - 8.0, 28.0);
                 if on {
-                    g.ring_rrect(bx, y, bw, ih - 8.0, 28.0, 2.0, 0x8cffffff);
+                    g.ring_rrect(bx, y, bw, ih - 8.0, 28.0, 2.0, saranpod_ui::design::ring_ink());
                 }
                 let is = ih - 36.0;
                 draw_icon(g, app, &h.icon, bx + 18.0, y + 14.0, is);

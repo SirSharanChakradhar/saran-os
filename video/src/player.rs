@@ -219,6 +219,7 @@ fn draw_wait(ui: &mut Ui, title: &str, msg: &str, frame: &[u8], have: bool) {
 fn overlay(ui: &mut Ui, title: &str, t: f64, dur: f64, paused: bool, tv: bool) {
     let (w, h) = (W as f32, H as f32);
     let g = &mut ui.g;
+    let _keep = saranpod_ui::mode::as_is(); // dark in both modes, like its picture
     g.vgradient(0.0, 0.0, w, 130.0, 0xb3000000, 0x00000000);
     g.vgradient(0.0, h - 170.0, w, 170.0, 0x00000000, 0xcc000000);
     let tt = g.fit(F::Semi, 28.0, title, w - 96.0);
