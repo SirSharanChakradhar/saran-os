@@ -133,13 +133,17 @@ pub fn radius(w: f32, h: f32, r: f32) -> f32 {
 pub const NONE: u32 = 0;
 
 static IN_LAYER: AtomicBool = AtomicBool::new(false);
+/// The layer lies over a picture that already has its glass (`plates`): only a colour is added.
+static ON_PLATES: AtomicBool = AtomicBool::new(false);
 
 /// Draw into a see-through layer that is laid over moving content later (Home's drifting
 /// colours). Glass drawn inside cannot see what is behind it, so it uses the light kind.
-pub fn layer<T>(f: impl FnOnce() -> T) -> T {
+pub fn layer<T>(plates: bool, f: impl FnOnce() -> T) -> T {
     IN_LAYER.store(true, Ordering::Relaxed);
+    ON_PLATES.store(plates, Ordering::Relaxed);
     let v = f();
     IN_LAYER.store(false, Ordering::Relaxed);
+    ON_PLATES.store(false, Ordering::Relaxed);
     v
 }
 
@@ -151,12 +155,17 @@ pub fn glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     if gfx::noir() {
         return g.noir_card(x, y, w, h, r);
     }
-    // a widget is the same card everywhere: on Home (drawn in a layer) and on the Widgets page
-    if IN_LAYER.load(Ordering::Relaxed) || tint == WIDGET_TINT {
-        return light_glass(g, x, y, w, h, r, tint);
+    let own = tint != NONE && tint != WIDGET_TINT; // a colour of its own
+    if IN_LAYER.load(Ordering::Relaxed) {
+        if !ON_PLATES.load(Ordering::Relaxed) {
+            return light_glass(g, x, y, w, h, r, tint);
+        }
+    } else {
+        // one glass for widgets, app tiles and App Library folders
+        g.look_glass(x, y, w, h, r);
     }
-    g.look_glass(x, y, w, h, r);
-    if tint != NONE {
+    if own {
+        let _keep = crate::mode::as_is(); // worked out for this mode already
         g.pill(x, y, w, h, r, tint);
     }
 }

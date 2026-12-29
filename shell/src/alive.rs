@@ -490,20 +490,49 @@ fn step_lift(app: &App) {
 /// move; drawn again when focus, the song or the minute changes.
 static FG: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
 
+/// The wallpaper with the glass of every widget and app on it, drawn once: real glass (it bends
+/// what is behind it) takes long, and nothing about it changes while focus moves.
+static PLATES: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+
+/// Real glass, when what is behind it stands still. False while a song's colours drift: glass
+/// is then painted into the layer.
+fn plates(g: &mut Gfx, app: &App) -> bool {
+    if gfx::noir() || ANIM.lock().unwrap().as_ref().is_none_or(|a| a.mix > 0.0) {
+        return false;
+    }
+    let mut boxes: Vec<(f32, f32, f32, f32)> = if app.cfg.page == 0 { row_layout(&app.cfg).into_iter().map(|l| (l.3, WY, l.4, WS)).collect() } else { vec![] };
+    boxes.extend((0..apps(&app.cfg).len()).map(|k| design::cell(k, top(&app.cfg))).map(|(x, y)| (x, y, IS, IS)));
+    // which picture it is: one pixel in 61
+    let word = g.px.data().chunks_exact(4).step_by(61).fold(0xcbf2_9ce4_8422_2325u64, |k, p| (k ^ u32::from_le_bytes([p[0], p[1], p[2], p[3]]) as u64).wrapping_mul(0x0100_0000_01b3));
+    let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
+    let mut p = PLATES.lock().unwrap();
+    match p.as_ref() {
+        Some((k, px)) if *k == key => g.px.data_mut().copy_from_slice(px.data()),
+        _ => {
+            for (x, y, w, h) in boxes {
+                design::glass(g, x, y, w, h, 0.0, design::NONE);
+            }
+            *p = Some((key, g.px.clone()));
+        }
+    }
+    true
+}
+
 pub fn draw(g: &mut Gfx, app: &mut App) {
     backdrop(g, app);
+    let on_plates = plates(g, app);
     step_lift(app);
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}{}", s.title, s.artist, s.starred, s.plays)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
+    let key = format!("{on_plates}{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
         let mut layer = fg.take().map(|x| x.1).unwrap_or_else(|| Pixmap::new(W, H).expect("pixmap"));
         layer.fill(tiny_skia::Color::TRANSPARENT);
         std::mem::swap(&mut g.px, &mut layer);
-        design::layer(|| foreground(g, app));
+        design::layer(on_plates, || foreground(g, app));
         std::mem::swap(&mut g.px, &mut layer);
         *fg = Some((key, layer));
     }
