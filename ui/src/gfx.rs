@@ -1990,7 +1990,16 @@ impl Gfx {
             let k = if on_light { (105.0 / mode::luma(c).max(1) as f32).min(1.0) } else { 1.0 };
             return (shade(c, k), mode::as_is());
         }
-        (if on_light == light_ink { mode::flip(c) } else { c }, mode::as_is())
+        let c = if on_light == light_ink { mode::flip(c) } else { c };
+        // clear glass over a picture: second-line greys come closer to white (or black), or
+        // they would sink into the middle greys behind them
+        let c = if mode::clear() && lum > 60 {
+            let (v, to) = (mode::luma(c), if on_light { 0 } else { 255 });
+            if (70..215).contains(&v) { lerp_grey(c, to, 0.6) } else { c }
+        } else {
+            c
+        };
+        (c, mode::as_is())
     }
 
     /// iOS battery with the percentage inside. x = left edge, cy = vertical centre.
@@ -2452,6 +2461,12 @@ pub fn lighten(c: u32, to: u32) -> u32 {
     }
     let up = |v: u32| v + (255 - v) * (to - l) / (255 - l);
     (c & color::BLACK) | up((c >> 16) & 255) << 16 | up((c >> 8) & 255) << 8 | up(c & 255)
+}
+
+/// A grey moved `k` of the way towards `to` (0 black, 255 white), keeping its see-through part.
+fn lerp_grey(c: u32, to: u32, k: f32) -> u32 {
+    let f = |v: u32| (v as f32 + (to as f32 - v as f32) * k) as u32;
+    (c & color::BLACK) | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255)
 }
 
 /// How vivid the wallpaper is shown: 0 = the photo as it is.

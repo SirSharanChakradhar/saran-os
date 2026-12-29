@@ -331,6 +331,9 @@ fn rich(r: u32, g: u32, b: u32) -> u32 {
     color::BLACK | c(r) << 16 | c(g) << 8 | c(b)
 }
 
+/// How white the clouds' darkest part is in light mode (0..255).
+const PALE: f32 = 158.0;
+
 /// The cloud picture: a dark base with three soft glows, darker towards the bottom so white
 /// names stay readable.
 fn make_clouds(cols: [u32; 3]) -> Pixmap {
@@ -353,6 +356,12 @@ fn make_clouds(cols: [u32; 3]) -> Pixmap {
             }
             let shade = 1.0 - 0.45 * fy * fy; // the bottom a little darker
             let i = (y * sw as usize + x) * 4;
+            if saranpod_ui::mode::light() {
+                // light mode: the same colours as a pale wash, so cards, icons and names match
+                let pale = |v: f32| (PALE + (1.0 - PALE / 255.0) * v.min(255.0) * 1.15).min(255.0) as u8;
+                (data[i], data[i + 1], data[i + 2], data[i + 3]) = (pale(r), pale(g), pale(b), 255);
+                continue;
+            }
             data[i] = (r * shade).min(255.0) as u8;
             data[i + 1] = (g * shade).min(255.0) as u8;
             data[i + 2] = (b * shade).min(255.0) as u8;
@@ -366,6 +375,7 @@ fn make_clouds(cols: [u32; 3]) -> Pixmap {
 
 fn backdrop(g: &mut Gfx, app: &mut App) {
     let key = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}", s.title, s.artist, app.art.is_some())).unwrap_or_default();
+    let key = format!("{key}\t{}", saranpod_ui::mode::light());
     let mut c = CLOUDS.lock().unwrap();
     let mut anim = ANIM.lock().unwrap();
     let target = if app.music.playing { 1.0 } else { 0.0 };
@@ -576,10 +586,11 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
     // the song's colour while one is loaded; otherwise the same card as every widget
-    let tint = if art.is_some() { (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000 } else { design::WIDGET_TINT };
+    let day = saranpod_ui::mode::light();
+    let tint = if art.is_some() && day { (gfx::lighten(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 205) & color::RGB) | 0xb0000000 } else if art.is_some() { (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000 } else { design::WIDGET_TINT };
     let (x, y, w, h) = design::tile(g, x0, WY, w0, WS, tint, lf);
-    // the card is dark once it has a cover's colour, in every mode
-    let love = if art.is_some() { saranpod_ui::theme::accent_on_dark() } else { saranpod_ui::theme::accent() };
+    // the card is dark once it has a cover's colour, except in light mode
+    let love = if art.is_some() && !day { saranpod_ui::theme::accent_on_dark() } else { saranpod_ui::theme::accent() };
     if w0 > WS * 1.5 {
         // big: the cover fills the height on the left, the song beside it
         let k2 = h / WS;
@@ -689,7 +700,9 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as f32 / 1000.0;
+    // the cover's colour, always bright enough to see on the dark card (deep enough on a light one)
     let accent = gfx::shade(palette(art.as_ref())[0], 1.6) | color::BLACK;
+    let accent = if saranpod_ui::mode::light() { gfx::shade(accent, (105.0 / saranpod_ui::mode::luma(accent).max(1) as f32).min(1.0)) } else { gfx::lighten(accent, 165) };
     for i in 0..3 * song.is_some() as usize {
         let lvl = if app.music.playing { 0.35 + 0.65 * ((t * (2.1 + i as f32 * 0.7) + i as f32 * 1.7).sin() * 0.5 + 0.5) } else { 0.3 };
         let bh = 44.0 * k * lvl;
