@@ -34,6 +34,37 @@ pub struct Shared {
     pub endless: AtomicBool,
 }
 
+/// The position moves at most this far between two looks while playing; more is a jump.
+const HEARD_STEP: f32 = 5.0;
+
+/// How long a song must be heard to count as played (Music Settings, COUNT_NAMES), in seconds.
+/// None: not counted.
+fn counts_after(choice: usize, dur: f32) -> Option<f32> {
+    if dur <= 0.0 {
+        return None;
+    }
+    match choice {
+        0 => Some(dur * 0.5),
+        1 => Some((dur * 0.5).min(30.0)), // (a very short song: half of it)
+        2 => Some(dur * 0.9),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::counts_after;
+
+    #[test]
+    fn when_a_play_counts() {
+        assert_eq!(counts_after(0, 200.0), Some(100.0));
+        assert_eq!(counts_after(1, 200.0), Some(30.0));
+        assert_eq!(counts_after(1, 40.0), Some(20.0));
+        assert_eq!(counts_after(2, 200.0), Some(180.0));
+        assert_eq!((counts_after(3, 200.0), counts_after(0, 0.0)), (None, None));
+    }
+}
+
 /// A spoken announcement: a WAV file (16-bit PCM, as Piper writes it) as stereo samples at
 /// the player's rate.
 pub fn load_voice(path: &str) -> Result<Vec<i16>, String> {
@@ -430,7 +461,8 @@ fn play_one(srv: &Server, sh: &Arc<Shared>, rx: &Receiver<Cmd>, idx: usize) -> F
 
     let mut rs = Resampler::new(src_rate);
     let mut sbuf: Option<SampleBuffer<f32>> = None;
-    let mut scrobbled = false;
+    let need = counts_after(crate::prefs().count, sh.status.lock().unwrap().duration.max(sg.duration as f32));
+    let (mut counted, mut heard, mut last_pos) = (false, 0f32, 0f32);
     let mut first = true;
     loop {
         // commands
@@ -518,11 +550,20 @@ fn play_one(srv: &Server, sh: &Arc<Shared>, rx: &Receiver<Cmd>, idx: usize) -> F
             sh.status.lock().unwrap().buffering = false;
         }
         let pos = sh.played.load(Relaxed) as f32 / RATE as f32;
-        let dur = sh.status.lock().unwrap().duration;
-        if !scrobbled && dur > 0.0 && pos > dur * 0.5 {
-            scrobbled = true;
+        // a play is counted by the time really heard: skipping ahead adds nothing
+        let step = pos - last_pos;
+        last_pos = pos;
+        if (0.0..HEARD_STEP).contains(&step) {
+            heard += step;
+        }
+        if !counted && need.is_some_and(|n| heard >= n) {
+            counted = true;
             let s2 = srv.clone();
             let id = sg.id.clone();
+            // the count on the screen goes up at once
+            if let Some(s) = sh.status.lock().unwrap().queue.get_mut(idx).filter(|s| s.id == id) {
+                s.plays += 1;
+            }
             std::thread::spawn(move || s2.scrobble(&id, true));
         }
     }

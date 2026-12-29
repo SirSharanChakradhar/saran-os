@@ -10,6 +10,8 @@ use crate::{mmss, widgets as wd};
 use tiny_skia::Pixmap;
 
 pub const STYLES: [&str; 17] = ["Classic", "Cover", "Glass", "Minimal", "Saran", "Island", "Card", "Retro", "Classic v2", "Classic v3", "Lyrics", "Square", "Noir", "StandBy", "Tinted", "Duo", "Queue"];
+/// Saran's own style in STYLES.
+const SARAN: usize = 4;
 pub const WIDGET_STYLES: [&str; 3] = ["Cover", "Glass", "Minimal"];
 
 /// (Now Playing style, Home music widget style)
@@ -971,7 +973,6 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let al = g.fit(F::Med, size::TITLE3, &sg.album, tw);
                 g.text(F::Med, size::TITLE3, &al, x, 357.0, 0x80ffffff, Align::Left);
             }
-            loved(g, &sg, x, if sg.album.is_empty() || sg.album == sg.title { 346.0 } else { 412.0 }, Align::Left);
             // quality: Saran's sound mark, its name and the numbers (24-bit · 44.1 kHz)
             let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
             let mut qx = 46.0;
@@ -979,11 +980,14 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 qx += sound_mark(g, qx, 510.0, 38.0, lc) + 14.0;
             }
             if !np.badge.is_empty() {
-                let b = g.fit(F::Semi, size::TITLE3, &np.badge, 560.0);
+                let b = g.fit(F::Semi, size::TITLE3, &np.badge, 480.0);
                 g.text(F::Semi, size::TITLE3, &b, qx, 524.0, lc, Align::Left);
                 qx += g.fonts.width(F::Semi, size::TITLE3, &b) + 16.0;
             }
-            if !np.detail.is_empty() && st.error.is_none() {
+            // love in its own place beside "more", with how often you played it
+            let marks = loved(g, &sg, 884.0, 510.0, Align::Right);
+            let room = qx + g.fonts.width(F::Med, size::CAPTION, &np.detail) < 884.0 - marks - 20.0;
+            if !np.detail.is_empty() && st.error.is_none() && room {
                 g.text(F::Med, size::CAPTION, &np.detail, qx, 522.0, 0x80ffffff, Align::Left);
             }
             more(g, 938.0, 510.0, 22.0, color::WHITE);
@@ -1403,10 +1407,54 @@ pub struct NpUi {
     devs: std::sync::Arc<std::sync::Mutex<Option<Vec<Dev>>>>,
     /// Pairing with an AirPlay TV: the code it shows, typed in here
     pin: Option<Pin>,
-    /// play/pause as last seen (song id, playing), and when it last changed: a round
-    /// play or pause button shows over the cover for a moment, then fades away
+    /// play/pause as last seen (song id, playing)
     last_play: Option<(String, bool)>,
-    flash: Option<(std::time::Instant, bool)>,
+    /// what a press just did: its icon shows over the cover for a moment, then fades away
+    flash: Option<(std::time::Instant, Mark)>,
+    style: usize, // as last drawn
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Play,
+    Pause,
+    Next,
+    Prev,
+    Love(bool),
+    Shuffle,
+    Repeat(u8), // 0 off, 1 all, 2 this song
+    Seek(i32),  // seconds jumped, back or forward (held presses add up)
+}
+
+impl Mark {
+    /// In the accent colour on a dark round, centred at (cx, cy); k: how much of it shows,
+    /// 0 to 1; z: its size (it grows the last bit as it arrives).
+    fn draw(self, g: &mut Gfx, cx: f32, cy: f32, k: f32, z: f32) {
+        let a = |c: u32, max: f32| ((max * k) as u32) << 24 | (c & color::RGB);
+        let (ink, faint) = (a(crate::theme::accent_on_dark(), 255.0), a(color::WHITE, 120.0));
+        g.circle(cx, cy, 66.0 * z, a(color::BLACK, 170.0));
+        let mut word = |t: &str, y: f32| {
+            g.text(F::Bold, size::CAPTION, t, cx, y, ink, Align::Center);
+        };
+        match self {
+            Mark::Play => g.play(cx + 6.0 * z, cy, 60.0 * z, ink),
+            Mark::Pause => g.pause(cx, cy, 56.0 * z, ink),
+            Mark::Next => g.skip(cx, cy, 62.0 * z, ink, true),
+            Mark::Prev => g.skip(cx, cy, 62.0 * z, ink, false),
+            Mark::Love(on) => g.heart(cx, cy + 3.0, 68.0 * z, if on { ink } else { faint }),
+            Mark::Shuffle => g.glyph("shuffle", cx, cy, 60.0 * z, ink),
+            Mark::Repeat(m) => {
+                if m == 2 {
+                    word("1", cy + 9.0);
+                }
+                repeat(g, cx, cy, 60.0 * z, if m == 0 { faint } else { ink });
+            }
+            Mark::Seek(d) => {
+                word(&format!("{} s", d.abs()), cy + 40.0);
+                g.skip(cx, cy - 12.0, 54.0 * z, ink, d > 0);
+            }
+        }
+    }
 }
 
 impl Default for NpUi {
@@ -1419,7 +1467,7 @@ const MORE: [&str; 7] = ["Favourite", "Go to Album", "Lyrics", "Up Next", "Shuff
 
 impl NpUi {
     pub fn new() -> NpUi {
-        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default(), pin: None, last_play: None, flash: None }
+        NpUi { sel: None, targets: vec![], sheet: Sheet::None, osel: 0, queue: vec![], toast: None, devs: Default::default(), pin: None, last_play: None, flash: None, style: 0 }
     }
 
     /// Leaving Now Playing: forget the focus and close sheets.
@@ -1433,6 +1481,10 @@ impl NpUi {
         self.flash.is_some() || LYR_LOADING.load(std::sync::atomic::Ordering::Relaxed) || LYR_ANIM.load(std::sync::atomic::Ordering::Relaxed) || self.toast.as_ref().map(|t| t.1.elapsed().as_millis() < 1800).unwrap_or(false) || self.sheet == Sheet::Lyrics || (self.sheet == Sheet::Cast && (self.devs.lock().unwrap().is_none() || self.pin.is_some()))
     }
 
+    fn mark(&mut self, m: Mark) {
+        self.flash = Some((std::time::Instant::now(), m));
+    }
+
     fn say(&mut self, s: &str) {
         self.toast = Some((s.to_string(), std::time::Instant::now()));
     }
@@ -1440,26 +1492,24 @@ impl NpUi {
     pub fn draw(&mut self, g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
     let _keep = crate::mode::as_is();
         self.targets = draw(g, sys, style, np);
+        self.style = style;
         // play / pause changed (from here, earphones or a light button): flash it
         let now_play = np.st.song.as_ref().map(|s| (s.id.clone(), np.st.playing));
         if let (Some((pid, pp)), Some((id, p))) = (&self.last_play, &now_play) {
             if pid == id && pp != p {
-                self.flash = Some((std::time::Instant::now(), *p));
+                self.flash = Some((std::time::Instant::now(), if *p { Mark::Play } else { Mark::Pause }));
             }
         }
         self.last_play = now_play;
-        if let Some((t, playing)) = self.flash {
+        if let Some((t, m)) = self.flash {
             let s = t.elapsed().as_secs_f32();
             let k = if s < 0.12 { s / 0.12 } else if s < 0.9 { 1.0 } else { (1.0 - (s - 0.9) / 0.4).max(0.0) };
             if k <= 0.0 {
                 self.flash = None;
             } else {
                 // over the cover in Saran style, else the middle of the screen
-                let (cx, cy) = if style == 4 { (211.0, 287.0) } else { (W as f32 / 2.0, H as f32 / 2.0) };
-                let a = |max: f32| ((max * k) as u32) << 24;
-                g.circle(cx, cy, 66.0, a(150.0));
-                let c = a(255.0) | 0xffffff;
-                if playing { g.play(cx + 6.0, cy, 60.0, c) } else { g.pause(cx, cy, 56.0, c) }
+                let (cx, cy) = if style == SARAN { (211.0, 287.0) } else { (W as f32 / 2.0, H as f32 / 2.0) };
+                m.draw(g, cx, cy, k, 0.86 + 0.14 * (s / 0.12).min(1.0));
             }
         }
         if let Some(i) = self.sel {
@@ -1531,6 +1581,12 @@ impl NpUi {
                 Act::Seek => {
                     let _ = st;
                     crate::ipc::request(&serde_json::json!({"cmd": "seek_by", "d": dx as f32 * 10.0}));
+                    // the same way again while it still shows: 10, 20, 30 s
+                    let so_far = match self.flash {
+                        Some((_, Mark::Seek(s))) if s.signum() == dx.signum() => s,
+                        _ => 0,
+                    };
+                    self.mark(Mark::Seek(so_far + 10 * dx.signum()));
                     return;
                 }
                 _ => {}
@@ -1678,9 +1734,11 @@ impl NpUi {
         match a {
             Act::Prev => {
                 crate::ipc::send("prev");
+                self.mark(Mark::Prev);
             }
             Act::Next => {
                 crate::ipc::send("next");
+                self.mark(Mark::Next);
             }
             Act::Toggle => {
                 crate::ipc::send("toggle");
@@ -1688,14 +1746,19 @@ impl NpUi {
             Act::Star => {
                 let on = !st.song.as_ref().map(|s| s.starred).unwrap_or(false);
                 crate::ipc::send("star");
-                self.say(if on { "Added to Favourites" } else { "Removed from Favourites" });
+                self.mark(Mark::Love(on));
+                if self.style != SARAN {
+                    self.say(if on { "Added to Favourites" } else { "Removed from Favourites" });
+                }
             }
             Act::Shuffle => {
                 crate::ipc::send("shuffle_rest");
+                self.mark(Mark::Shuffle);
                 self.say("Up Next shuffled");
             }
             Act::Repeat => {
                 crate::ipc::send("repeat");
+                self.mark(Mark::Repeat(((st.repeat as usize + 1) % 3) as u8));
                 self.say(["Repeat all", "Repeat this song", "Repeat off"][st.repeat as usize % 3]);
             }
             Act::Volume => self.say(&format!("Volume {}", sys.volume())),

@@ -44,8 +44,10 @@ const LED_CHORD_MS: u64 = 400;
 const PREFS: &str = "music-prefs";
 pub const ART_NAMES: [&str; 3] = ["Album wall: Off", "Album wall: Moving across", "Album wall: Moving up and down"];
 pub const START_NAMES: [&str; 5] = ["Opens on: Listen Now", "Opens on: Albums", "Opens on: Artists", "Opens on: Songs", "Opens on: Playlists"];
+pub const COUNT_NAMES: [&str; 4] = ["Counts as played: After half the song", "Counts as played: After 30 seconds", "Counts as played: Near the end", "Counts as played: Never"];
 #[derive(Clone, Copy, Default)]
 pub struct Prefs {
+    pub count: usize,  // when a play is counted (player::counts_after)
     pub art: u8,       // album wall behind the pages: 0 off, 1 across, 2 up and down
     pub start: usize,  // the tab Music opens on
 }
@@ -53,10 +55,10 @@ fn prefs() -> Prefs {
     let t = std::fs::read_to_string(saranpod_ui::conf::cache(PREFS)).unwrap_or_default();
     // ("start=" is from before there was a Songs tab: 3 was Playlists)
     let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<usize>().ok());
-    Prefs { art: get("art=").unwrap_or(1).min(2) as u8, start: get("tab=").or_else(|| get("start=").map(|s| if s == 3 { 4 } else { s })).unwrap_or(0).min(look::TABS.len() - 1) }
+    Prefs { count: get("count=").unwrap_or(0).min(COUNT_NAMES.len() - 1), art: get("art=").unwrap_or(1).min(2) as u8, start: get("tab=").or_else(|| get("start=").map(|s| if s == 3 { 4 } else { s })).unwrap_or(0).min(look::TABS.len() - 1) }
 }
 fn save_prefs(p: Prefs) {
-    let _ = std::fs::write(saranpod_ui::conf::cache(PREFS), format!("art={}\ntab={}\n", p.art, p.start));
+    let _ = std::fs::write(saranpod_ui::conf::cache(PREFS), format!("art={}\ntab={}\ncount={}\n", p.art, p.start, p.count));
 }
 
 /// Seconds the album wall keeps moving after the last press (then it rests: no idle work).
@@ -288,6 +290,7 @@ impl App {
             Row::Menu(ART_NAMES[self.prefs.art as usize], "set_art", "album"),
             Row::Menu(START_NAMES[self.prefs.start], "set_start", "playlist"),
             Row::Menu(api::SORT_NAMES[song_order() as usize], "set_sort", "note"),
+            Row::Menu(COUNT_NAMES[self.prefs.count], "set_count", "heart"),
         ]);
         p.st.sel = sel;
         self.stack.push(p);
@@ -329,11 +332,12 @@ impl App {
                 }
                 "songs" => self.open(t.into(), String::new(), Load::Songs, false),
                 "settings" => self.open_settings(0),
-                "set_art" | "set_start" | "set_sort" => {
+                "set_art" | "set_start" | "set_sort" | "set_count" => {
                     let sel = self.stack.last().map(|p| p.st.sel).unwrap_or(0);
                     match a {
                         "set_art" => self.prefs.art = (self.prefs.art + 1) % 3,
                         "set_start" => self.prefs.start = (self.prefs.start + 1) % START_NAMES.len(),
+                        "set_count" => self.prefs.count = (self.prefs.count + 1) % COUNT_NAMES.len(),
                         _ => {
                             let o = (song_order() + 1) % api::SORT_NAMES.len() as u8;
                             let _ = std::fs::write(saranpod_ui::conf::cache(SONG_ORDER), o.to_string());
