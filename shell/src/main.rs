@@ -14,6 +14,7 @@ pub use saranpod_ui::panchang;
 mod stock;
 mod store;
 mod homeapp;
+mod immich;
 mod alive;
 mod gallery;
 mod switcher;
@@ -384,6 +385,48 @@ fn emulator(system: &str) -> Option<String> {
         .find(|p| std::path::Path::new(p).exists())
 }
 
+/// Consoles people add emulators for: (emulator's tag, the console's name).
+const MORE_CONSOLES: [(&str, &str); 24] = [
+    ("3DO", "3DO"), ("ARDENS", "Arduboy"), ("ARDUBOY", "Arduboy"), ("DICE", "DICE Arcade"), ("SUPA", "Super Game Boy"), ("SGB", "Super Game Boy"),
+    ("VB", "Virtual Boy"), ("NGP", "Neo Geo Pocket"), ("NGPC", "Neo Geo Pocket Color"), ("PKM", "Pokemon Mini"), ("PCE", "TurboGrafx-16"), ("SMS", "Master System"),
+    ("GG", "Game Gear"), ("32X", "Sega 32X"), ("SEGACD", "Sega CD"), ("P8", "Pico-8"), ("FBN", "Arcade"), ("A2600", "Atari 2600"),
+    ("LYNX", "Atari Lynx"), ("WS", "WonderSwan"), ("N64", "Nintendo 64"), ("NDS", "Nintendo DS"), ("PSP", "PlayStation Portable"), ("DC", "Dreamcast"),
+];
+
+/// The games folder for an emulator, named the way every console's is: "Arduboy (ARDENS)".
+fn console_folder(tag: &str) -> String {
+    let name = MORE_CONSOLES.iter().find(|c| c.0 == tag).map_or(tag, |c| c.1);
+    format!("{name} ({tag})")
+}
+
+/// The emulators the person added to the card (their tags), A-Z.
+fn added_emulators() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(format!("{SD}/Emus/tg5040"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join("launch.sh").exists())
+        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".pak").filter(|n| !n.starts_with('.')).map(String::from))
+        .collect();
+    v.sort();
+    v
+}
+
+/// The folders to add to `have` so that every one of these emulators has a console.
+fn without_folder(emus: &[String], have: &[String]) -> Vec<String> {
+    let tags: Vec<String> = have.iter().filter_map(|f| tag(f)).collect();
+    emus.iter().filter(|t| !tags.contains(t)).map(|t| console_folder(t)).collect()
+}
+
+/// A game kept in its own folder (discs mostly): the file in it the emulator opens. A list of
+/// discs first, then the disc's cue, then the only file there is; else the folder itself.
+fn game_in(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut f: Vec<std::path::PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect();
+    f.sort();
+    let named = |x: &str| f.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)));
+    named("m3u").or_else(|| named("cue")).or(if f.len() == 1 { f.first() } else { None }).cloned().unwrap_or_else(|| dir.to_path_buf())
+}
+
 fn display_name(file: &str) -> String {
     let stem = match file.rfind('.') {
         Some(i) if i > 0 => &file[..i],
@@ -411,6 +454,9 @@ fn systems() -> Vec<(String, usize)> {
             }
         }
     }
+    // an emulator just added has no games folder yet: its console shows anyway
+    let more = without_folder(&added_emulators(), &names);
+    names.extend(more);
     let mut v: Vec<(String, usize)> = names.into_iter().map(|n| { let c = roms(&n).len(); (n, c) }).collect();
     v.sort_by_key(|s| s.0.to_lowercase());
     v
@@ -426,7 +472,8 @@ fn roms(system: &str) -> Vec<Rom> {
             if f.starts_with('.') || f.ends_with(".txt") || f.ends_with(".png") || v.iter().any(|r| r.path.ends_with(&format!("/{f}"))) {
                 continue;
             }
-            v.push(Rom { name: display_name(&f), path: format!("{dir}/{f}"), system: system.to_string() });
+            let path = if e.path().is_dir() { game_in(&e.path()).to_string_lossy().into_owned() } else { format!("{dir}/{f}") };
+            v.push(Rom { name: display_name(&f), path, system: system.to_string() });
         }
     }
     v.sort_by_key(|r| r.name.to_lowercase());
@@ -828,6 +875,9 @@ fn dock_apps() -> Vec<usize> {
 
 /// A dock entry's name: a Saran app ("app:<key>") by its stock name, a pak by its own.
 fn dock_name(p: &str) -> String {
+    if let Some(f) = p.strip_prefix("sys:") {
+        return console_name(f);
+    }
     match p.strip_prefix("app:") {
         Some("settings") => "Settings".to_string(),
         Some(k) => stock::STOCK.iter().find(|s| s.0 == k).map(|s| s.1.to_string()).unwrap_or_else(|| k.to_string()),
@@ -1129,10 +1179,8 @@ impl App {
         match go {
             Go::App(cmd) => match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
                 (Some(f), _) => {
-                    let items: Vec<Item> = roms(f).into_iter().map(Item::Rom).collect();
-                    let folder = format!("{SD}/Roms/{f}");
                     let name = console_name(f);
-                    self.push(&name, "‹ Home", items, Some(folder), false);
+                    self.open_console(f, &name, "‹ Home");
                 }
                 (_, Some(k)) => self.apps.open(k),
                 _ => self.launch_pak(&cmd),
@@ -1178,6 +1226,15 @@ impl App {
         }
     }
 
+    /// A console's games. Its folder is made on the card when there is none yet, so there is
+    /// one with the right name to copy games into.
+    fn open_console(&mut self, folder: &str, title: &str, crumb: &str) {
+        let dir = format!("{SD}/Roms/{folder}");
+        let _ = std::fs::create_dir_all(&dir);
+        let items = roms(folder).into_iter().map(Item::Rom).collect();
+        self.push(title, crumb, items, Some(dir), false);
+    }
+
     fn push(&mut self, title: &str, crumb: &str, items: Vec<Item>, folder: Option<String>, side_art: bool) {
         self.stack.push(Screen { title: title.into(), crumb: crumb.into(), items, st: ListState::new(), folder, side_art });
     }
@@ -1214,6 +1271,10 @@ impl App {
     }
 
     fn launch_pak(&mut self, launch_sh: &str) {
+        // a console put on Home opens its games
+        if let Some(f) = launch_sh.strip_prefix("sys:") {
+            return self.open_console(f, &console_name(f), "‹ Home");
+        }
         pak_colours(); // (Automatic may have changed over since)
         let launch_sh = &norm_launch(launch_sh);
         if owner::is_new(launch_sh) {
@@ -1395,9 +1456,8 @@ impl App {
         match it {
             Item::Rom(r) => self.launch_rom(&r),
             Item::System(sys) => {
-                let items: Vec<Item> = roms(&sys).into_iter().map(Item::Rom).collect();
                 let title = sys.split(" (").next().unwrap_or(&sys).to_string();
-                self.push(&title, "‹ Games", items, Some(format!("{SD}/Roms/{sys}")), false);
+                self.open_console(&sys, &title, "‹ Games");
             }
             Item::Collection(c) => {
                 let items = collection(&c).into_iter().map(Item::Rom).collect();
@@ -2490,6 +2550,9 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
         "Collections" => "No collections yet",
         _ => "Nothing here yet",
     };
+    // an empty console says where its games go
+    let roms_dir = folder.as_deref().and_then(|f| f.strip_prefix(&format!("{SD}/Roms/"))).map(|f| format!("Copy games to Roms/{f}"));
+    let empty = roms_dir.as_deref().unwrap_or(empty);
     let st = &mut app.stack.last_mut().unwrap().st;
     wd::list(g, accent, &rows, st, card, empty);
     wd::rail_hints(g, &[("SELECT", "Control")], &[("B", "Back"), ("A", "Open")]);
@@ -4314,9 +4377,7 @@ fn main() {
                                     if let Some((name, cmd)) = lib.cats[c].1.get(a).cloned() {
                                         match cmd.strip_prefix("sys:") {
                                             Some(f) => {
-                                                let items: Vec<Item> = roms(f).into_iter().map(Item::Rom).collect();
-                                                let folder = format!("{SD}/Roms/{f}");
-                                                app.push(&name, "‹ Games", items, Some(folder), false);
+                                                app.open_console(f, &name, "‹ Games");
                                             }
                                             None => match cmd.strip_prefix("app:") {
                                                 Some(k) => app.apps.open(k),
@@ -5059,3 +5120,34 @@ fn main() {
     log("SaranPod theme exit");
 }
 
+
+#[cfg(test)]
+mod console_tests {
+    use super::*;
+
+    #[test]
+    fn an_added_emulator_has_a_console() {
+        let have = vec!["Game Boy (GB)".to_string(), "My 3DO things (3DO)".to_string()];
+        let emus: Vec<String> = ["3DO", "ARDENS", "GB", "NEW"].map(String::from).to_vec();
+        // one with a folder already, whatever its name, isn't listed twice
+        assert_eq!(without_folder(&emus, &have), ["Arduboy (ARDENS)", "NEW (NEW)"]);
+        // and the folder's name leads back to the emulator
+        for (t, _) in MORE_CONSOLES {
+            assert_eq!(tag(&console_folder(t)).as_deref(), Some(t));
+        }
+    }
+
+    #[test]
+    fn a_game_in_a_folder_opens_its_disc() {
+        let d = std::env::temp_dir().join(format!("saran-disc-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(game_in(&d), d);
+        std::fs::write(d.join("a.bin"), "").unwrap();
+        assert_eq!(game_in(&d), d.join("a.bin"));
+        std::fs::write(d.join("b.cue"), "").unwrap();
+        assert_eq!(game_in(&d), d.join("b.cue"));
+        std::fs::write(d.join("c.m3u"), "").unwrap();
+        assert_eq!(game_in(&d), d.join("c.m3u"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

@@ -60,7 +60,7 @@ fn file_path(f: &str) -> String {
 }
 
 /// Text settings kept in config files: (row key, file, config key, shown as, secret, max length).
-const FIELDS: [(&str, &str, &str, &str, bool, usize); 14] = [
+const FIELDS: [(&str, &str, &str, &str, bool, usize); 17] = [
     ("nd-local", ND_CFG, "url_local", "Home address", false, 120),
     ("nd-wifi", ND_CFG, "home_wifi", "Home Wi-Fi", false, 32),
     ("nd-public", ND_CFG, "url_public", "Internet address", false, 120),
@@ -71,6 +71,9 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 14] = [
     ("cl-key", ACCT, "bridge_key", "Key", true, 128),
     ("memos-url", ACCT, "memos_url", "Address", false, 120),
     ("memos-token", ACCT, "memos_token", "Access token", true, 256),
+    ("im-url", ACCT, "immich_url", "Home address", false, 120),
+    ("im-public", ACCT, "immich_public", "Internet address", false, 120),
+    ("im-key", ACCT, "immich_key", "API key", true, 128),
     ("tv", ACCT, "tv", "TV address", false, 64),
     ("ha-url", ACCT, "ha_url", "Address", false, 120),
     ("ha-token", ACCT, "ha_token", "Long-lived token", true, 400),
@@ -854,6 +857,10 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     rows: vec![info("Status", state), field_row("cl-url"), field_row("cl-key"), row("cl-test", "Test connection", Ctl::Button(test_text("cl-test", "Test")))],
                 },
                 Group { title: "Memos · notes widget", rows: vec![field_row("memos-url"), field_row("memos-token")] },
+                Group {
+                    title: "Immich · your photos in Gallery",
+                    rows: vec![field_row("im-url"), field_row("im-public"), field_row("im-key"), row("im-test", "Test connection", Ctl::Button(test_text("im-test", "Test")))],
+                },
                 Group { title: "TV remote · Android TV with ADB over Wi-Fi", rows: vec![field_row("tv")] },
                 Group { title: "Home Assistant · Smart Home app", rows: vec![field_row("ha-url"), field_row("ha-token")] },
                 Group { title: "", rows: vec![info("Keys", "Kept on this Brick only")] },
@@ -1156,11 +1163,15 @@ fn typed(app: &mut App, key: &str, text: String) {
             cfg_set(ND_CFG, "url_local", &home);
             *TEST.lock().unwrap() = None;
         }
-        let v = if k.starts_with("url") || k == "bridge" || k == "memos_url" { text.trim().trim_end_matches('/').to_string() } else { text };
+        let v = if k.starts_with("url") || k == "bridge" || k == "memos_url" || k.starts_with("immich_") { text.trim().trim_end_matches('/').to_string() } else { text };
         cfg_set(file, k, &v);
         if key == "wx-place" {
             app.apps.stock.weather.when = None;
             app.apps.stock.weather.now = None;
+        }
+        if key.starts_with("im-") {
+            app.apps.stock.gallery.cloud.forget();
+            *TEST.lock().unwrap() = None;
         }
         if key.starts_with("cl-") {
             // the Claude widgets and alerts pick up the new address or key now
@@ -1234,6 +1245,12 @@ fn press(app: &mut App, key: &str) {
         gfx::set_vivid(gfx::VIVID);
         filter::set(filter::Filter { kind: 0, ..filter::get() });
         app.toast("Colours are back to Saran's own");
+    } else if key == "im-test" {
+        *TEST.lock().unwrap() = Some(("im-test", "Testing…".into()));
+        std::thread::spawn(|| {
+            let msg = crate::immich::test();
+            *TEST.lock().unwrap() = Some(("im-test", msg));
+        });
     } else if key == "cl-test" {
         claude_test();
     } else if let Some(k) = key.strip_prefix("open-") {
@@ -2021,7 +2038,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 }
                 Ctl::Button(v) => {
                     // a good result is green; a failed test is shown in the accent colour even unfocused
-                    let failed = (r.key == "nd-test" || r.key == "cl-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…" && v != "Signing in…";
+                    let failed = (r.key == "nd-test" || r.key == "cl-test" || r.key == "im-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…" && v != "Signing in…";
                     let col = if v.starts_with("Connected") { GREEN } else if on || failed { accent } else { color::TEXT2 };
                     let v = g.fit(F::Semi, size::CAPTION, v, pw * 0.5);
                     g.text(F::Semi, size::CAPTION, &v, rx - 26.0, cy + 8.0, col, Align::Right);

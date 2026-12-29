@@ -5,6 +5,9 @@
 //! through them; X moves it to the Bin; Y makes it the wallpaper. In the Bin, Y puts a photo back
 //! where it was and X deletes it for good (pressed twice; in the grid, X empties the Bin). Thumbnails are made on a
 //! thread, only for the rows on screen, so a big folder opens at once.
+//!
+//! The Immich tab is the photo library on your own server (immich.rs): to look at, and to
+//! take a wallpaper from. X and Y go a year back and on. Nothing there can be deleted here.
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::widgets::hints_center;
@@ -18,8 +21,9 @@ use tiny_skia::Pixmap;
 const BG: u32 = color::BLACK;
 const COLS: usize = 5;
 const GAP: f32 = 6.0;
-const TABS: [&str; 5] = ["All Photos", "Screenshots", "Pictures", "Wallpapers", "Bin"];
-const BIN: usize = 4;
+const TABS: [&str; 6] = ["All", "Immich", "Screenshots", "Pictures", "Wallpapers", "Bin"];
+const IMMICH: usize = 1;
+const BIN: usize = 5;
 /// Each storage has its own Bin, so moving a photo there never copies it. Inside, a photo is
 /// at <second it was deleted>/<its old path on that storage>, which is all Put Back needs.
 /// Nothing is removed by itself: the Brick's clock can be wrong, so there is no 30-day limit.
@@ -30,7 +34,7 @@ const EXT: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 #[derive(Clone)]
 struct Photo {
     path: PathBuf,
-    tab: usize, // 1 screenshots, 2 pictures, 3 wallpapers, 4 in the Bin
+    tab: usize, // its place in TABS: 2 screenshots, 3 pictures, 4 wallpapers, 5 in the Bin
     when: u64,  // modified (in the Bin: deleted), seconds since 1970
     bytes: u64,
 }
@@ -41,6 +45,8 @@ enum Msg {
 }
 
 pub struct Gallery {
+    /// your photos on Immich
+    pub cloud: crate::immich::Immich,
     all: Vec<Photo>,
     tab: usize,
     sel: usize,
@@ -77,7 +83,7 @@ impl Default for Gallery {
             }
         });
         let now = Instant::now();
-        Gallery { all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
+        Gallery { cloud: Default::default(), all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
     }
 }
 
@@ -180,10 +186,10 @@ fn tidy_bin(p: &Path) {
 impl Gallery {
     pub fn open(&mut self) {
         let mut all = vec![];
-        scan(Path::new("/mnt/SDCARD/Screenshots"), 1, 0, &mut all);
-        scan(Path::new("/mnt/UDISK/Screenshots"), 1, 0, &mut all);
-        scan(Path::new("/mnt/SDCARD/Pictures"), 2, 2, &mut all);
-        scan(Path::new("/mnt/SDCARD/Wallpapers"), 3, 1, &mut all);
+        scan(Path::new("/mnt/SDCARD/Screenshots"), 2, 0, &mut all);
+        scan(Path::new("/mnt/UDISK/Screenshots"), 2, 0, &mut all);
+        scan(Path::new("/mnt/SDCARD/Pictures"), 3, 2, &mut all);
+        scan(Path::new("/mnt/SDCARD/Wallpapers"), 4, 1, &mut all);
         for r in ROOTS {
             let first = all.len();
             scan(&Path::new(r).join(BIN_DIR), BIN, 6, &mut all);
@@ -191,6 +197,9 @@ impl Gallery {
         }
         all.sort_by(|a, b| b.when.cmp(&a.when));
         self.all = all;
+        if self.tab == IMMICH {
+            self.cloud.open();
+        }
         self.sel = 0;
         self.top = 0;
         self.view = false;
@@ -208,9 +217,26 @@ impl Gallery {
         self.all.iter().filter(|p| p.tab == self.tab || (self.tab == 0 && p.tab != BIN)).collect()
     }
 
+    /// How many photos the tab shown has.
+    fn count(&self) -> usize {
+        if self.tab == IMMICH { self.cloud.count() } else { self.shown().len() }
+    }
+
     /// New thumbnails or a full picture: redraw.
     pub fn poll(&mut self, open: bool) -> bool {
-        let mut redraw = false;
+        let mut redraw = open && self.tab == IMMICH && self.cloud.changed();
+        match self.cloud.kept() {
+            Some(Ok(f)) => {
+                self.want_wallpaper = Some(f);
+                self.note = Some(("Set as your wallpaper".into(), Instant::now()));
+                redraw = true;
+            }
+            Some(Err(e)) => {
+                self.note = Some((e, Instant::now()));
+                redraw = true;
+            }
+            None => {}
+        }
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Thumb(p, img) => {
@@ -252,6 +278,12 @@ impl Gallery {
     }
 
     fn open_full(&mut self) {
+        if self.tab == IMMICH {
+            if let Some(a) = self.cloud.at(self.sel) {
+                self.cloud.open_full(&a.id);
+            }
+            return;
+        }
         let Some(p) = self.shown().get(self.sel).map(|p| p.path.clone()) else { return };
         if self.full.as_ref().is_some_and(|f| f.0 == p) {
             return;
@@ -263,21 +295,37 @@ impl Gallery {
     /// true: close the app
     pub fn button(&mut self, b: u8) -> bool {
         use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
-        let n = self.shown().len();
+        let n = self.count();
         match b {
             B_MENU => return true,
             B_B if self.view => {
                 self.view = false;
                 self.full = None;
+                self.cloud.close_full();
                 self.confirm = None;
             }
             B_B => return true,
             B_A if self.view => self.chrome = !self.chrome,
+            B_A if self.tab == IMMICH && n == 0 => self.cloud.open(), // try again
             B_A if n > 0 => {
                 self.view = true;
                 self.chrome = true;
                 self.zoom = self.cell_at.map(|c| (Instant::now(), c));
                 self.open_full();
+            }
+            B_Y if self.view && self.tab == IMMICH => {
+                if let Some(a) = self.cloud.at(self.sel) {
+                    self.cloud.keep(&a);
+                    self.note = Some(("Saving…".into(), Instant::now()));
+                }
+            }
+            B_X if self.view && self.tab == IMMICH => {} // nothing is deleted in Immich
+            B_X | B_Y if self.tab == IMMICH => {
+                if let Some(k) = self.cloud.year(self.sel, b == B_X) {
+                    self.sel = k;
+                    self.top = k / COLS;
+                    self.scroll = self.top as f32; // (a jump, not a long glide past everything)
+                }
             }
             B_Y if self.view && n > 0 && self.tab == BIN => self.put_back(),
             B_Y if self.view && n > 0 => {
@@ -304,6 +352,9 @@ impl Gallery {
                 self.tab = (self.tab + d) % TABS.len();
                 self.sel = 0;
                 self.top = 0;
+                if self.tab == IMMICH {
+                    self.cloud.open();
+                }
             }
             _ => {}
         }
@@ -393,7 +444,7 @@ impl Gallery {
     }
 
     pub fn hat(&mut self, dx: i32, dy: i32) {
-        let n = self.shown().len() as i32;
+        let n = self.count() as i32;
         if n == 0 {
             return;
         }
@@ -421,15 +472,33 @@ impl Gallery {
         }
         g.rect(0.0, 0.0, W as f32, H as f32, BG);
         let (x0, right) = (44.0f32, W as f32 - 44.0);
-        let shown: Vec<Photo> = self.shown().into_iter().cloned().collect();
+        let cloud = self.tab == IMMICH;
+        let shown: Vec<Photo> = if cloud { vec![] } else { self.shown().into_iter().cloned().collect() };
+        let count = if cloud { self.cloud.count() } else { shown.len() };
+        self.sel = self.sel.min(count.saturating_sub(1)); // (the library may have got smaller)
         let gy = 232.0f32;
         let cell = (((right - x0) - GAP * (COLS as f32 - 1.0)) / COLS as f32).floor();
         let pitch = cell + GAP;
         // whole rows kept in view (the next one peeks in below)
         let rows_fit = ((H as f32 - gy - 40.0) / pitch).floor().max(1.0) as usize;
-        if shown.is_empty() {
+        if cloud && count == 0 {
             let cx = W as f32 / 2.0;
-            g.glyph("photo", cx, 430.0, 72.0, 0x80ffffff);
+            let (t, s) = if !crate::immich::set_up() {
+                ("Your Immich photos".to_string(), "Add your server in Settings › Accounts")
+            } else if let Some(e) = self.cloud.error() {
+                (e, "A tries again")
+            } else if self.cloud.loading() {
+                ("Loading your photos…".to_string(), "")
+            } else {
+                ("No photos yet".to_string(), "Photos you add to Immich show here")
+            };
+            g.glyph("photo", cx, 430.0, 72.0, color::TEXT2);
+            g.text(F::Semi, size::BODY, &t, cx, 520.0, color::WHITE, Align::Center);
+            g.text(F::Med, size::CAPTION, s, cx, 560.0, color::TEXT2, Align::Center);
+            self.cell_at = None;
+        } else if shown.is_empty() && !cloud {
+            let cx = W as f32 / 2.0;
+            g.glyph("photo", cx, 430.0, 72.0, color::TEXT2);
             g.text(F::Semi, size::BODY, if self.tab == BIN { "The Bin is empty" } else { "No photos yet" }, cx, 520.0, color::WHITE, Align::Center);
             g.text(F::Med, size::CAPTION, if self.tab == BIN { "Photos you delete wait here until you empty it" } else { "Screenshots (a light button) and the SD card's Pictures folder show here" }, cx, 560.0, color::TEXT2, Align::Center);
             self.cell_at = None;
@@ -444,24 +513,34 @@ impl Gallery {
             // gliding: rows are placed from the animated scroll, not the target
             let first = (self.scroll.floor() as usize).saturating_sub(1);
             let shift = self.scroll * pitch;
-            for (k, p) in shown.iter().enumerate().skip(first * COLS).take((rows_fit + 3) * COLS) {
+            let on_screen = first * COLS..((first + rows_fit + 3) * COLS).min(count);
+            if cloud {
+                self.cloud.want(on_screen.clone());
+            }
+            for k in on_screen {
                 let (r, c) = ((k / COLS) as f32, (k % COLS) as f32);
                 let (x, y) = (x0 + c * pitch, (gy + r * pitch - shift).round());
                 if y > H as f32 || y + cell < gy - pitch {
                     continue;
                 }
-                match self.thumbs.get(&p.path) {
+                // its picture: None while it is on its way, Some(None) when there is none
+                let asset = if cloud { self.cloud.at(k) } else { None };
+                let far = asset.as_ref().and_then(|a| self.cloud.small(&a.id));
+                let pic: Option<Option<&Pixmap>> = if cloud { far.as_ref().map(|p| p.as_deref()) } else { self.thumbs.get(&shown[k].path).map(|p| p.as_ref()) };
+                match pic {
                     Some(Some(img)) => g.image(img, x, y, cell, cell, 10.0, 1.0),
                     Some(None) => {
                         g.pill(x, y, cell, cell, 10.0, color::BG);
                         g.glyph("photo", x + cell / 2.0, y + cell / 2.0, 40.0, color::TEXT3);
                     }
-                    None => {
-                        g.pill(x, y, cell, cell, 10.0, color::BG);
-                        if self.asked.insert(p.path.clone()) {
-                            let _ = self.work.send((p.path.clone(), false));
-                        }
-                    }
+                    None => g.pill(x, y, cell, cell, 10.0, color::BG),
+                }
+                if !cloud && pic.is_none() && self.asked.insert(shown[k].path.clone()) {
+                    let _ = self.work.send((shown[k].path.clone(), false));
+                }
+                if asset.is_some_and(|a| a.video) {
+                    g.circle(x + cell - 26.0, y + cell - 26.0, 17.0, color::SCRIM);
+                    g.play(x + cell - 25.0, y + cell - 26.0, 18.0, color::WHITE);
                 }
                 if k == self.sel {
                     g.focus(x, y, cell, cell, 10.0);
@@ -477,6 +556,14 @@ impl Gallery {
         let sub = match (&self.note, shown.get(self.sel)) {
             _ if self.confirm.is_some() => format!("Press X again to delete all {} for good", shown.len()),
             (Some((n, _)), _) => n.clone(),
+            _ if cloud && count > 0 => {
+                let d = match (self.cloud.at(self.sel), self.cloud.month(self.sel)) {
+                    (Some(a), _) => day_text(a.when),
+                    (None, Some((y, m))) => format!("{} {y}", MON[(m.max(1) - 1).min(11)]),
+                    _ => String::new(),
+                };
+                format!("{d} · {} of {count}", self.sel + 1)
+            }
             (None, Some(p)) => format!("{} · {} of {}", day_text(p.when), self.sel + 1, shown.len()),
             (None, None) => String::new(),
         };
@@ -490,6 +577,9 @@ impl Gallery {
             tx += w + 10.0;
         }
         g.text(F::Med, size::CAPTION, "L1 / R1", tx + 6.0, 197.0, 0x66ffffff, Align::Left);
+        if cloud && count > 0 {
+            hints_center(g, 44.0, &[("X", "Older year"), ("Y", "Newer")]);
+        }
         if self.tab == BIN && !shown.is_empty() {
             hints_center(g, 44.0, &[("X", if self.confirm.is_some() { "Again: delete all" } else { "Empty Bin" })]);
         }
@@ -503,10 +593,28 @@ impl Gallery {
             let k = t.elapsed().as_secs_f32() / 0.28;
             (k < 1.0).then(|| (1.0 - (1.0 - k).powi(3), c))
         });
-        let shown: Vec<Photo> = self.shown().into_iter().cloned().collect();
-        let Some(p) = shown.get(self.sel) else { return };
+        let cloud = self.tab == IMMICH;
+        let asset = if cloud { self.cloud.at(self.sel) } else { None };
+        if let Some(a) = &asset {
+            self.cloud.open_full(&a.id); // (its month may have arrived only now)
+        } else if cloud {
+            self.cloud.want(self.sel..self.sel + 1);
+        }
+        let shown: Vec<Photo> = match &asset {
+            // (as a photo of the Brick's own, for what is written under it)
+            Some(a) => vec![Photo { path: PathBuf::from(&a.id), tab: IMMICH, when: a.when, bytes: 0 }],
+            None if cloud => {
+                g.text(F::Med, size::BODY, "Loading…", W as f32 / 2.0, H as f32 / 2.0, color::TEXT2, Align::Center);
+                return;
+            }
+            None => self.shown().into_iter().cloned().collect(),
+        };
+        let count = if cloud { self.cloud.count() } else { shown.len() };
+        let Some(p) = shown.get(if cloud { 0 } else { self.sel }) else { return };
+        let far = asset.as_ref().and_then(|a| self.cloud.full(&a.id).or_else(|| self.cloud.small(&a.id).flatten()));
         // the full picture, else the thumbnail while it loads; fitted whole on the screen
         let img = match &self.full {
+            _ if cloud => far.as_deref(),
             Some((fp, Some(img))) if *fp == p.path => Some(img),
             _ => self.thumbs.get(&p.path).and_then(|t| t.as_ref()),
         };
@@ -533,21 +641,25 @@ impl Gallery {
             return;
         }
         // what the buttons do, at the top between the time and the status icons
-        let keys: &[(&str, &str)] = match (self.tab == BIN, self.confirm.is_some()) {
+        let keys: &[(&str, &str)] = if cloud { &[("Y", "Wallpaper"), ("B", "Back")] } else { match (self.tab == BIN, self.confirm.is_some()) {
             (true, true) => &[("Y", "Put Back"), ("X", "Again")],
             (true, false) => &[("Y", "Put Back"), ("X", "Delete")],
             _ => &[("Y", "Wallpaper"), ("X", "Delete")],
-        };
+        } };
         hints_center(g, 44.0, keys);
         // date and place on a soft dark band at the bottom, like Photos
         g.vgradient(0.0, H as f32 - 170.0, W as f32, 170.0, 0x00000000, 0xcc000000);
-        let name = p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let place = ["", "Screenshots", "Pictures", "Wallpapers", "Deleted"][p.tab];
+        let name = match &asset {
+            Some(a) if a.video => "Video · watch it on your phone or computer".to_string(),
+            Some(_) => String::new(),
+            None => p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        };
+        let place = ["", "", "Screenshots", "Pictures", "Wallpapers", "Deleted"][p.tab];
         g.text(F::Semi, size::BODY, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
         if self.confirm.is_some() {
             g.text(F::Semi, size::CAPTION, "Press X again to delete this photo for good", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
         }
-        let info = format!("{place} · {} of {} · {:.1} MB", self.sel + 1, shown.len(), p.bytes as f32 / 1_048_576.0);
+        let info = if cloud { format!("Immich · {} of {count}", self.sel + 1) } else { format!("{place} · {} of {count} · {:.1} MB", self.sel + 1, p.bytes as f32 / 1_048_576.0) };
         g.text(F::Med, size::CAPTION, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
         let nm = g.fit(F::Med, size::CAPTION, &name, 600.0);
         g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, color::ON_ART2, Align::Left);
