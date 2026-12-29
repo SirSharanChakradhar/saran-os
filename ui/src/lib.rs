@@ -4,6 +4,7 @@ pub mod panchang;
 pub mod app;
 pub mod cast;
 pub mod claude;
+pub mod filter;
 pub mod gfx;
 pub mod ipc;
 pub mod island;

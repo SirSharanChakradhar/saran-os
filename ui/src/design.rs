@@ -63,6 +63,8 @@ pub mod color {
     pub const DIM_ART: u32 = 0xc8000000;
     /// Over the moving album wall: dark enough for text in front.
     pub const WALL_DIM: u32 = 0xd0000000;
+    /// Behind text that sits straight on the wallpaper.
+    pub const SHADOW: u32 = 0x59000000;
     pub const NIGHT: u32 = 0xff0b0b0d;
     /// Deep water blue, the top of the Water page.
     pub const WATER: u32 = 0xff06223a;
@@ -163,7 +165,7 @@ fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
 
 /// Every widget's card, on Home and on the Widgets page: one dark glass with a thin rim
 /// (the design direction: black, dark cards, bright rims). Nothing else draws a widget card.
-pub const WIDGET_TINT: u32 = 0x8c000000;
+pub const WIDGET_TINT: u32 = 0x60000000;
 /// Inside a widget: the padding all round.
 pub const WPAD: f32 = 26.0;
 
@@ -261,6 +263,10 @@ pub fn tile(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, tint: u32, k: f32) -> (
 /// The name under a tile whose resting top-left is (x, y) and width `w`.
 pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
     let t = g.fit(F::Semi, NAME, s, room);
+    // a soft shadow, so the name reads on any wallpaper
+    for (dx, dy) in [(0.0, 2.0), (-1.5, 0.5), (1.5, 0.5)] {
+        g.text(F::Semi, NAME, &t, x + w / 2.0 + dx, y + w + 34.0 + dy, color::SHADOW, Align::Center);
+    }
     g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, if on { color::WHITE } else { 0xe6ffffff }, Align::Center);
 }
 

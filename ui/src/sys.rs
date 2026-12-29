@@ -196,3 +196,9 @@ pub fn boost_reset_stale() {
         let _ = std::fs::write(format!("{CPU}/scaling_min_freq"), low.to_string());
     }
 }
+
+/// The Wi-Fi network the Brick is on ("" if none).
+pub fn ssid() -> String {
+    let out = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    out.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(|v| v.to_string())).unwrap_or_default()
+}

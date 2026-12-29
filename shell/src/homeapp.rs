@@ -64,12 +64,7 @@ impl Default for HomeApp {
 
 /// Home Assistant's address and token, from Settings › Accounts.
 fn account() -> Option<(String, String)> {
-    let t = saranpod_ui::conf::text(saranpod_ui::conf::ACCOUNTS);
-    let get = |k: &str| t.lines().find_map(|l| l.split_once('=').filter(|(a, _)| a.trim() == k).map(|(_, v)| v.trim().to_string())).unwrap_or_default();
-    let (url, token) = (get("ha_url"), get("ha_token"));
-    if url.is_empty() || token.is_empty() {
-        return None;
-    }
+    let (url, token) = (saranpod_ui::conf::account("ha_url")?, saranpod_ui::conf::account("ha_token")?);
     let url = if url.starts_with("http") { url } else { format!("http://{url}") };
     Some((url.trim_end_matches('/').to_string(), token))
 }

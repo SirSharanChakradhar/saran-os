@@ -6,3 +6,4 @@ description = "TrimUI Brick hardware: settings, volume, backlight, display colou
 
 [dependencies]
 libc = { workspace = true }
+md5 = "0.8"

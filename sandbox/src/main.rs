@@ -44,7 +44,7 @@ const NOTIFY: &str = "saran-notify.jsonl";
 /// internet, and the time zone. (/etc/resolv.conf and /etc/localtime are links to them.)
 const SYSTEM_TMP: [&str; 4] = ["resolv.conf", "resolv.conf.auto", "localtime", "TZ"];
 /// Saran's look, copied in so that an app matches the rest: no accounts, no names.
-const LOOK: [&str; 6] = ["look", "accent", "font", "shape", "textsize", "style.cfg"];
+const LOOK: [&str; 8] = ["look", "accent", "font", "shape", "textsize", "style.cfg", "filter", "vivid"];
 /// …and these lines of theme.cfg.
 const LOOK_KEYS: [&str; 4] = ["clock12", "wallpaper", "follow_theme", "datefmt"];
 /// The group that may use the screen, buttons and sound.

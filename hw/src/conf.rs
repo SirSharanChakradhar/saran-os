@@ -38,6 +38,10 @@ pub const FONT: &str = "font";
 pub const SHAPE: &str = "shape";
 /// text size (a scale, 1 = default)
 pub const TEXT_SIZE: &str = "textsize";
+/// Colour Filters: which one, how strong (0 to 10), the tint's colour (0 to 11)
+pub const FILTER: &str = "filter";
+/// how vivid the wallpaper is shown, 0 to 15 (0 = the photo as it is)
+pub const VIVID: &str = "vivid";
 /// Now Playing style and widget style (key=value)
 pub const STYLE: &str = "style.cfg";
 /// default music app
@@ -54,7 +58,7 @@ pub const SSH_OFF: &str = "ssh-off";
 // private/: accounts, passwords, keys
 /// Memos address and token, Claude bridge and key, TV address (key=value)
 pub const ACCOUNTS: &str = "accounts.cfg";
-/// Navidrome server, user, password, quality, home Wi-Fi (UIPod's format)
+/// Navidrome server, user, API key (or token), quality, home Wi-Fi (UIPod's format)
 pub const NAVIDROME: &str = "navidrome.cfg";
 /// Saran's ADB key for the TV remote
 pub const ADB_KEY: &str = "adbkey";
@@ -146,13 +150,96 @@ pub fn set_account(key: &str, value: &str) -> std::io::Result<()> {
     let old = std::fs::read_to_string(&p).unwrap_or_default();
     let mut out: String = old.lines().filter(|l| l.split_once('=').map(|(k, _)| k.trim() != key).unwrap_or(true)).map(|l| format!("{l}\n")).collect();
     out.push_str(&format!("{key}={value}\n"));
-    let tmp = format!("{p}.new");
-    std::fs::write(&tmp, out)?;
-    std::fs::rename(tmp, p)
+    write_private(&p, &out)
 }
 
 /// Write a file of the person's choices (making the folder when it's the first).
 pub fn write(name: &str, body: &str) -> std::io::Result<()> {
     let _ = std::fs::create_dir_all(SETTINGS);
     std::fs::write(settings(name), body)
+}
+
+/// Write a file only its owner may read, whole or not at all.
+pub fn write_private(path: &str, body: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(d) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = format!("{path}.new");
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?.write_all(body.as_bytes())?;
+    std::fs::rename(tmp, path)
+}
+
+/// Accounts and keys an earlier Saran left in settings/ go to private/ (run at each start;
+/// normally there is nothing to do). What private/ already has wins.
+pub fn move_private() {
+    let old = settings(ACCOUNTS);
+    if let Ok(t) = std::fs::read_to_string(&old) {
+        let kept = t.lines().filter_map(|l| l.split_once('=')).all(|(k, v)| account(k.trim()).is_some() || v.trim().is_empty() || set_account(k.trim(), v.trim()).is_ok());
+        if kept {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    for e in std::fs::read_dir(SETTINGS).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with("airplay-") && n.ends_with(".keys") {
+            let to = private(&n);
+            if std::path::Path::new(&to).exists() || std::fs::read_to_string(e.path()).is_ok_and(|b| write_private(&to, &b).is_ok()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+/// How a request signs in to Navidrome, from navidrome.cfg's text: the API key, else a salted
+/// token, else (a file from an older Saran or UIPod) a token made from its password.
+pub fn navidrome_auth(cfg: &str) -> String {
+    let get = |k: &str| cfg.lines().find_map(|l| l.split_once('=').filter(|(a, _)| a.trim() == k).map(|(_, v)| v.trim())).unwrap_or("");
+    let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    if !get("api_key").is_empty() {
+        // (a user name beside a key is refused)
+        return format!("apiKey={}", enc(get("api_key")));
+    }
+    let (token, salt) = match (get("token"), get("salt")) {
+        ("", _) | (_, "") => navidrome_token(get("password")),
+        (t, s) => (t.to_string(), s.to_string()),
+    };
+    format!("u={}&t={}&s={}", enc(get("username")), enc(&token), enc(&salt))
+}
+
+/// A salted token that stands in for a password: (token, salt).
+pub fn navidrome_token(password: &str) -> (String, String) {
+    let salt = random_text(16);
+    (format!("{:x}", md5::compute(format!("{password}{salt}"))), salt)
+}
+
+/// Random letters and digits, from the system.
+pub fn random_text(len: usize) -> String {
+    use std::io::Read;
+    const SET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut out = String::new();
+    let mut f = std::fs::File::open("/dev/urandom").expect("/dev/urandom");
+    while out.len() < len {
+        let mut b = [0u8; 32];
+        f.read_exact(&mut b).expect("random");
+        // (248 = 4 x 62: every letter equally likely)
+        out.extend(b.iter().filter(|b| **b < 248).map(|b| SET[*b as usize % 62] as char).take(len - out.len()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn navidrome_sign_in() {
+        assert_eq!(navidrome_auth("username=a b\napi_key=nds_X\npassword=p"), "apiKey=nds_X");
+        assert_eq!(navidrome_auth("username=a b\ntoken=t\nsalt=s\n"), "u=a%20b&t=t&s=s");
+        let q = navidrome_auth("username=me\npassword=pw");
+        let salt = q.split("&s=").nth(1).unwrap();
+        assert!(q.contains(&format!("&t={:x}&", md5::compute(format!("pw{salt}")))) && !q.contains("pw"));
+        assert_eq!(random_text(22).len(), 22);
+    }
 }

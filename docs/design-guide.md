@@ -163,9 +163,17 @@ Saran's current map stays; apps never redefine the system keys.
 - Show Now Playing as soon as audio is ready; title and progress first, art fades in.
 - Never autoplay, except resuming after an interruption.
 - The full-screen player hides chrome after a few seconds idle; any press brings it back.
-- L1/R1 = previous/next track. Fixed action order wherever a song appears:
+- L1/R1 = previous/next track while music plays. On Home with nothing playing they turn the
+  page: Widgets, Home's pages, App Library. Fixed action order wherever a song appears:
   Play, Play Next, Add to Queue, Favourite.
 - Lyrics read as a transcript with the current line highlighted.
+
+### Home's pages and the wallpaper
+
+- Page 1 has the widgets, 11 apps and Settings; an extra page holds 24 apps. Hold A for edit
+  mode; an app carried past the edge goes to the next page or starts one; an empty page goes.
+- The wallpaper is shown bright: dull colours lifted, skin and reds left nearly as they are.
+  A name on the wallpaper has a soft shadow; nothing else is darkened for it.
 
 ## 12. Sheets, menus, alerts
 

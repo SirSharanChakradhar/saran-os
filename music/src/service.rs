@@ -488,7 +488,7 @@ pub fn run(srv: Server) {
 /// Where the keys from pairing with one AirPlay receiver live (this Brick only).
 fn air_keys_file(id: &str) -> String {
     let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    format!("/usr/saranpod/data/settings/airplay-{id}.keys")
+    saranpod_ui::conf::private(&format!("airplay-{id}.keys"))
 }
 
 fn air_keys(id: &str) -> Option<saran_airplay2::Keys> {
@@ -496,10 +496,7 @@ fn air_keys(id: &str) -> Option<saran_airplay2::Keys> {
 }
 
 fn save_air_keys(id: &str, k: &saran_airplay2::Keys) {
-    use std::os::unix::fs::PermissionsExt;
-    let f = air_keys_file(id);
-    let _ = std::fs::write(&f, k.to_text());
-    let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+    let _ = saranpod_ui::conf::write_private(&air_keys_file(id), &k.to_text());
 }
 
 /// What a Store app may ask: play a web address (radio, a podcast) and work the play buttons.

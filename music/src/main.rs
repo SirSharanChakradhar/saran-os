@@ -1474,7 +1474,7 @@ fn main() {
         }
         g.maybe_shot();
         saranpod_ui::motion::end_frame();
-        tex.update(None, g.px.data(), (W * 4) as usize).ok();
+        saranpod_ui::filter::through(g.px.data(), |px| tex.update(None, px, (W * 4) as usize).ok());
         canvas.copy(&tex, None, None).ok();
         canvas.present();
     }

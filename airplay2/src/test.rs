@@ -1,11 +1,11 @@
 //! Try AirPlay 2 by hand on the Brick:
 //!   saran-airplay-test pair <ip:port>          (shows the code on the TV, reads it from stdin)
 //!   saran-airplay-test play <ip:port> <url>    (plays it, prints where it is, stops after 8 s)
-//! The keys go to /usr/saranpod/data/settings/airplay-test.keys (mode 600).
+//! The keys go to /usr/saranpod/data/private/airplay-test.keys (mode 600).
 use std::io::BufRead;
 use std::os::unix::fs::PermissionsExt;
 
-const KEYS: &str = "/usr/saranpod/data/settings/airplay-test.keys";
+const KEYS: &str = "/usr/saranpod/data/private/airplay-test.keys";
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

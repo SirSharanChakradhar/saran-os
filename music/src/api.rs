@@ -91,8 +91,7 @@ pub fn cfg_path() -> String {
 struct Base {
     file: String,                          // where these came from (re-read when it changes)
     stamp: Option<std::time::SystemTime>,  // its modified time when read
-    user: String,
-    pass: String,
+    auth: String, // how requests sign in (conf::navidrome_auth)
     quality: String,
     local: String,
     public: String,
@@ -103,11 +102,7 @@ struct Base {
     checked: Option<std::time::Instant>,
 }
 
-/// The Wi-Fi network the Brick is on ("" if none).
-pub fn ssid() -> String {
-    let out = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    out.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(|v| v.to_string())).unwrap_or_default()
-}
+pub use saranpod_ui::sys::ssid;
 
 /// The server answers on this address (TCP connect within `ms`), for a home address with no
 /// home Wi-Fi named.
@@ -125,7 +120,8 @@ impl Base {
         let txt = std::fs::read_to_string(&self.file).unwrap_or_default();
         self.stamp = std::fs::metadata(&self.file).and_then(|m| m.modified()).ok();
         let (mut url, mut local, mut public) = (String::new(), String::new(), String::new());
-        (self.user, self.pass, self.quality, self.home_wifi) = (String::new(), String::new(), "original".into(), String::new());
+        self.auth = saranpod_ui::conf::navidrome_auth(&txt);
+        (self.quality, self.home_wifi) = ("original".into(), String::new());
         for line in txt.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.trim().to_string();
@@ -135,8 +131,6 @@ impl Base {
                 "url_local" => local = u(),
                 "url_public" => public = u(),
                 "home_wifi" => self.home_wifi = v.clone(),
-                "username" => self.user = v,
-                "password" => self.pass = v,
                 "quality" if !v.is_empty() => self.quality = v,
                 _ => {}
             }
@@ -214,17 +208,11 @@ impl Server {
         self.base.lock().unwrap().route.clone()
     }
 
-    /// Signed request URL (salted md5 token, the password itself is never sent).
+    /// Signed request URL (an API key or a salted token; never the password).
     pub fn url(&self, method: &str, q: &str) -> String {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let salt = format!("{:x}", n ^ (std::process::id() as u128) << 40);
         let base = self.base_url();
-        let (user, pass) = {
-            let b = self.base.lock().unwrap();
-            (b.user.clone(), b.pass.clone())
-        };
-        let token = format!("{:x}", md5::compute(format!("{pass}{salt}")));
-        format!("{base}/rest/{method}?u={}&t={token}&s={salt}&v=1.16.1&c=SaranPod&f=json{q}", enc(&user))
+        let auth = self.base.lock().unwrap().auth.clone();
+        format!("{base}/rest/{method}?{auth}&v=1.16.1&c=SaranPod&f=json{q}")
     }
 
     pub fn call(&self, method: &str, q: &str) -> Result<Value, String> {

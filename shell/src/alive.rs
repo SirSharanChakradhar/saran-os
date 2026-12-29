@@ -75,8 +75,105 @@ pub fn busy(app: &App) -> bool {
         || (shown.iter().any(|p| LIVE.contains(&"app:clockapp") && p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
 }
 
-/// The twelve apps: Home's pinned apps first, then Saran's own.
+/// An extra page holds four rows of apps and no widgets.
+const MORE: usize = 4 * COLS;
+
+/// The top of the first row of apps on the page shown.
+fn top(cfg: &crate::Cfg) -> f32 {
+    if cfg.page > 0 { IY - 2.0 * design::ROWH } else { IY }
+}
+
+/// The apps of the page shown that can be moved (page 1 has Settings after them).
+pub fn page_apps(cfg: &mut crate::Cfg) -> &mut Vec<String> {
+    match cfg.page {
+        0 => &mut cfg.home_apps,
+        p => &mut cfg.home_more[p - 1],
+    }
+}
+
+/// Is the app on any page of Home?
+pub fn on_any_page(cfg: &crate::Cfg, launch: &str) -> bool {
+    launch == "app:settings" || cfg.home_apps.iter().chain(cfg.home_more.iter().flatten()).any(|p| p == launch)
+}
+
+fn has_room(cfg: &crate::Cfg, page: usize) -> bool {
+    match page {
+        0 => cfg.home_apps.len() < 2 * COLS - 1,
+        p => cfg.home_more.get(p - 1).is_none_or(|v| v.len() < MORE),
+    }
+}
+
+/// Put an app on the page shown, or on the next one with room (a new one at the end if they
+/// are all full), and go there.
+pub fn add_app(app: &mut App, launch: String) {
+    let p = (app.cfg.page..).find(|p| has_room(&app.cfg, *p)).unwrap_or(0);
+    if p > app.cfg.home_more.len() {
+        app.cfg.home_more.push(vec![]);
+    }
+    app.cfg.page = p;
+    let v = page_apps(&mut app.cfg);
+    v.push(launch);
+    app.grid_sel = v.len() - 1;
+    app.zone = Zone::Grid;
+}
+
+/// Go to the page left (-1) or right (1) of this one. False if there is none that way.
+/// An app being carried comes along; carried past the last page, it starts a new one.
+pub fn turn_page(app: &mut App, d: i32) -> bool {
+    let (from, to) = (app.cfg.page, app.cfg.page as i32 + d);
+    if to < 0 {
+        return app.carry.is_some();
+    }
+    let mut to = to as usize;
+    let last = app.cfg.home_more.len();
+    if let Some(c) = app.carry {
+        let alone = from > 0 && app.cfg.home_more[from - 1].len() == 1;
+        if (to > last && alone) || !has_room(&app.cfg, to) {
+            return true; // nowhere to put it: it stays in your hand here
+        }
+        let x = page_apps(&mut app.cfg).remove(c);
+        if to > last {
+            app.cfg.home_more.push(vec![]);
+        }
+        if alone {
+            app.cfg.home_more.remove(from - 1);
+            to -= (d > 0) as usize;
+        }
+        app.cfg.page = to;
+        let v = page_apps(&mut app.cfg);
+        let at = if d > 0 { 0 } else { v.len() };
+        v.insert(at, x);
+        app.carry = Some(at);
+        app.grid_sel = at;
+    } else {
+        if to > last {
+            return false;
+        }
+        app.cfg.page = to;
+        app.grid_sel = if d > 0 { 0 } else { (COLS - 1).min(apps(&app.cfg).len().saturating_sub(1)) };
+    }
+    app.zone = Zone::Grid;
+    true
+}
+
+/// Take the app at `k` off the page shown; a page left empty goes too.
+pub fn remove_app(app: &mut App, k: usize) -> String {
+    let v = page_apps(&mut app.cfg);
+    let gone = v.remove(k);
+    if v.is_empty() && app.cfg.page > 0 {
+        app.cfg.home_more.remove(app.cfg.page - 1);
+        app.cfg.page -= 1;
+    }
+    app.grid_sel = k.min(apps(&app.cfg).len().saturating_sub(1));
+    gone
+}
+
+/// The apps on the page shown. On page 1: Home's pinned apps first, then Saran's own, with
+/// Settings last.
 pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
+    if cfg.page > 0 {
+        return cfg.home_more.get(cfg.page - 1).cloned().unwrap_or_default();
+    }
     // edited on Home (edit mode): exactly that order, then Settings
     if !cfg.home_apps.is_empty() {
         let mut v: Vec<String> = cfg.home_apps.iter().filter(|p| *p != "app:settings").take(2 * COLS - 1).cloned().collect();
@@ -172,9 +269,9 @@ pub fn move_widget(app: &mut App, dx: i32) {
 
 /// Where everything sits, for moving focus: the widget row, then the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t: Vec<(Zone, usize, Rect4)> = row_layout(&app.cfg).into_iter().map(|(_, z, i, x, w)| (z, i, (x, WY, w, WS))).collect();
+    let mut t: Vec<(Zone, usize, Rect4)> = row_layout(&app.cfg).into_iter().filter(|_| app.cfg.page == 0).map(|(_, z, i, x, w)| (z, i, (x, WY, w, WS))).collect();
     for k in 0..apps(&app.cfg).len() {
-        let (x, y) = design::cell(k, IY);
+        let (x, y) = design::cell(k, top(&app.cfg));
         t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
@@ -289,7 +386,7 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
     }
     if mix < 1.0 {
         let wp = crate::wallpaper(app, None);
-        wd::backdrop(g, wp.as_deref(), app.theme.accent, 0x66000000);
+        wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
     }
     if mix <= 0.0 {
         return;
@@ -389,7 +486,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
-    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{:?}{}", app.cfg.home_row, app.wcarry);
+    let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{:?}{}{}{:?}", app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
         // draw into an empty layer by lending it to the drawing code
@@ -412,7 +509,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
 fn foreground(g: &mut Gfx, app: &mut App) {
     home_dock(g, app);
     let row = row_of(&app.cfg);
-    for (i, zone, zi, x0, w0) in row_layout(&app.cfg) {
+    // (the widgets are on page 1)
+    let widgets = if app.cfg.page == 0 { row_layout(&app.cfg) } else { Default::default() };
+    for (i, zone, zi, x0, w0) in widgets {
         let (key, _big) = row[i].clone();
         let lk = (zkey(zone), zi);
         match key.as_str() {
@@ -448,7 +547,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     }
     for (k, launch) in apps(&app.cfg).iter().enumerate() {
         let on = focused(app, Zone::Grid, k);
-        let (cx0, cy0) = design::cell(k, IY);
+        let (cx0, cy0) = design::cell(k, top(&app.cfg));
         let tint = tile_tint(app);
         let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, lift((2, k)));
         if !LIVE.contains(&launch.as_str()) {
@@ -461,10 +560,11 @@ fn foreground(g: &mut Gfx, app: &mut App) {
             design::remove_mark(g, x + 2.0, y + 2.0);
         }
     }
-    // page 1 of 2: the App Library is page 2
-    for i in 0..2 {
-        let cx = W as f32 / 2.0 - 13.0 + i as f32 * 26.0;
-        g.circle(cx, 750.0, 6.0, if i == 0 { color::WHITE } else { 0x66ffffff });
+    // a dot for each page; the last is the App Library
+    let n = app.cfg.home_more.len() + 2;
+    for i in 0..n {
+        let cx = W as f32 / 2.0 + (i as f32 - (n - 1) as f32 / 2.0) * 26.0;
+        g.circle(cx, 750.0, 6.0, if i == app.cfg.page { color::WHITE } else { 0x66ffffff });
     }
 }
 
@@ -540,7 +640,7 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
         if !LIVE.contains(&launch.as_str()) {
             continue;
         }
-        let (cx0, cy0) = design::cell(k, IY);
+        let (cx0, cy0) = design::cell(k, top(&app.cfg));
         let (x, y, w, _) = design::lifted(cx0, cy0, IS, IS, lift((2, k)));
         let (ax, ay, s) = design::art(x, y, w);
         if launch == "app:clockapp" {
@@ -558,6 +658,9 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
 /// Three little level bars, top right of the music widget: they move while the song plays
 /// (drawn every frame, over the saved layer).
 fn music_bars(g: &mut Gfx, app: &mut App) {
+    if app.cfg.page > 0 {
+        return;
+    }
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let (x, y, w, _h) = design::lifted(M, WY, WS, WS, lift((0, 0)));

@@ -34,6 +34,7 @@ them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cf
 | `wallpaper` | `1` | Show the wallpaper |
 | `wp` | *(empty: Saran's)* | Wallpaper file chosen |
 | `follow_theme` | `0` | Take the accent colour from a theme on the SD card |
+| `home_apps` / `home_more` | *(none)* | Home's apps in order (`;` between them); its extra pages (`|` between pages) |
 | `clock12` | `0` | 12-hour clock |
 | `clocks` | `0` | Show the world clock on Home |
 | `world` | `Asia/Kolkata` | World Clock city |
@@ -80,6 +81,8 @@ are used once, in place of these defaults.
 |---|---|---|
 | `look` | `glass` | `glass`, `noir` or `liquid` |
 | `accent` | `red` | Accent colour |
+| `vivid` | `8` | How vivid the wallpaper is, 0 to 15 (0 = the photo as it is) |
+| `filter` | `off 6 1` | Colour Filters: `off`, `grey`, `protan`, `deutan`, `tritan` or `tint`, how strong (0 to 10), the tint's colour (0 to 11) |
 | `font` | `figtree` | Font family (folder name under fonts) |
 | `textsize` | `1` | Text size scale (0.9, 1, 1.12, 1.25) |
 | `music-app` | `Saran Music` | App that opens for Music |
@@ -112,8 +115,9 @@ are used once, in place of these defaults.
 
 | File | Holds |
 |---|---|
-| `accounts.cfg` | `memos_url`, `memos_token`, `bridge`, `bridge_key` (Claude), `tv` (TV address) |
-| `navidrome.cfg` | Navidrome server addresses, user, password, quality, home Wi-Fi (UIPod's format) |
+| `accounts.cfg` | `memos_url`, `memos_token`, `bridge`, `bridge_key` (Claude), `ha_url`, `ha_token` (Home Assistant), `tv` (TV address) |
+| `navidrome.cfg` | Navidrome server addresses, user, `api_key` (or `token` and `salt` on a server without keys), quality, home Wi-Fi. The password is used once and not kept |
+| `airplay-<id>.keys` | the keys from pairing with an AirPlay TV |
 | `adbkey` | Saran's key for the TV remote |
 | `claude-approvals` | Present: Claude approvals switched on |
 

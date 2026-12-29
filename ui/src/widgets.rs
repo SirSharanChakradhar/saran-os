@@ -350,6 +350,15 @@ pub fn backdrop(g: &mut Gfx, img: Option<&Pixmap>, accent: u32, shade: u32) {
     }
 }
 
+/// The wallpaper on Home's own screens (Home, App Library, Widgets), where what sits on it
+/// is glass, icons and shadowed names: shown bright. Screens of text use `backdrop`.
+pub fn home_backdrop(g: &mut Gfx, img: Option<&Pixmap>, accent: u32) {
+    match img.filter(|_| !crate::gfx::noir()) {
+        Some(b) => g.wallpaper_layer(b),
+        None => backdrop(g, None, accent, 0),
+    }
+}
+
 /// Word-wrap `text` to `width`, at most `max` lines (the last one ends in … if cut).
 pub fn wrap(g: &mut Gfx, f: F, size: f32, text: &str, width: f32, max: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

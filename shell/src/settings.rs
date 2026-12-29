@@ -43,7 +43,7 @@ fn cats() -> Vec<(&'static str, &'static str, u32)> {
 
 // ---------------------------------------------------------------- text settings in config files
 
-use saranpod_ui::conf;
+use saranpod_ui::{conf, filter};
 
 // which file a text setting lives in (file_path() turns these into paths; hw::conf lists them)
 const ND_CFG: &str = "navidrome"; // private/navidrome.cfg
@@ -59,12 +59,13 @@ fn file_path(f: &str) -> String {
 }
 
 /// Text settings kept in config files: (row key, file, config key, shown as, secret, max length).
-const FIELDS: [(&str, &str, &str, &str, bool, usize); 13] = [
+const FIELDS: [(&str, &str, &str, &str, bool, usize); 14] = [
     ("nd-local", ND_CFG, "url_local", "Home address", false, 120),
     ("nd-wifi", ND_CFG, "home_wifi", "Home Wi-Fi", false, 32),
     ("nd-public", ND_CFG, "url_public", "Internet address", false, 120),
     ("nd-user", ND_CFG, "username", "Username", false, 64),
     ("nd-pass", ND_CFG, "password", "Password", true, 64),
+    ("nd-key", ND_CFG, "api_key", "API key", true, 64),
     ("cl-url", ACCT, "bridge", "Bridge address", false, 120),
     ("cl-key", ACCT, "bridge_key", "Key", true, 128),
     ("memos-url", ACCT, "memos_url", "Address", false, 120),
@@ -163,6 +164,16 @@ fn field_row(key: &'static str) -> SRow {
     row(key, label, Ctl::Button(shown))
 }
 
+/// The password's row: it is used once and never kept, so what it shows is the result.
+fn nd_signed_in() -> &'static str {
+    let has = |k: &str| !cfg_get(ND_CFG, k).is_empty();
+    if has("api_key") || has("token") || has("password") {
+        "Signed in"
+    } else {
+        "Not set"
+    }
+}
+
 /// The result of the last Test button (Music or Claude), shown on its row.
 static TEST: std::sync::Mutex<Option<(&'static str, String)>> = std::sync::Mutex::new(None);
 
@@ -183,27 +194,91 @@ fn nd_route(ssid: &str) -> String {
     }
 }
 
+/// The Navidrome address to use on this Wi-Fi.
+fn nd_url(ssid: &str) -> String {
+    let (local, public, home) = (cfg_get(ND_CFG, "url_local"), cfg_get(ND_CFG, "url_public"), cfg_get(ND_CFG, "home_wifi"));
+    let url = if !local.is_empty() && (public.is_empty() || (!home.is_empty() && ssid == home) || home.is_empty()) { local } else { public };
+    url.trim_end_matches('/').to_string()
+}
+
+/// Does the server take this sign-in? Ok, or what went wrong in plain words.
+fn nd_ping(url: &str, auth: &str) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("No address set".into());
+    }
+    match ureq::get(&format!("{url}/rest/ping?{auth}&v=1.16.1&c=SaranPod&f=json")).timeout(std::time::Duration::from_secs(6)).call().map(|r| r.into_json::<serde_json::Value>()) {
+        Ok(Ok(v)) if v["subsonic-response"]["status"] == "ok" => Ok(()),
+        Ok(Ok(v)) => Err(v["subsonic-response"]["error"]["message"].as_str().map(|m| format!("Server says: {m}")).unwrap_or_else(|| "Unexpected answer".into())),
+        Ok(Err(_)) => Err("Not a Navidrome server".into()),
+        Err(ureq::Error::Status(c, _)) => Err(format!("Server error {c}")),
+        Err(_) => Err("Can't reach it".into()),
+    }
+}
+
 /// Ask the Navidrome server (the address in use) for a ping, in the background.
 fn nd_test(ssid: String) {
     *TEST.lock().unwrap() = Some(("nd-test", "Testing…".into()));
     std::thread::spawn(move || {
-        let (local, public, home) = (cfg_get(ND_CFG, "url_local"), cfg_get(ND_CFG, "url_public"), cfg_get(ND_CFG, "home_wifi"));
-        let url = if !local.is_empty() && (public.is_empty() || (!home.is_empty() && ssid == home) || home.is_empty()) { local } else { public };
-        let url = url.trim_end_matches('/').to_string();
-        let (user, pass) = (cfg_get(ND_CFG, "username"), cfg_get(ND_CFG, "password"));
-        let salt = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7));
-        let token = format!("{:x}", md5::compute(format!("{pass}{salt}")));
-        let q = format!("{url}/rest/ping?u={}&t={token}&s={salt}&v=1.16.1&c=SaranPod&f=json", user.replace(' ', "%20"));
         let t0 = std::time::Instant::now();
-        let msg = match ureq::get(&q).timeout(std::time::Duration::from_secs(6)).call().map(|r| r.into_json::<serde_json::Value>()) {
-            Ok(Ok(v)) if v["subsonic-response"]["status"] == "ok" => format!("Connected · {} ms", t0.elapsed().as_millis()),
-            Ok(Ok(v)) => v["subsonic-response"]["error"]["message"].as_str().map(|m| format!("Server says: {m}")).unwrap_or_else(|| "Unexpected answer".into()),
-            Ok(Err(_)) => "Not a Navidrome server".into(),
-            Err(ureq::Error::Status(c, _)) => format!("Server error {c}"),
-            Err(_) if url.is_empty() => "No address set".into(),
-            Err(_) => "Can't reach it".into(),
-        };
+        let auth = conf::navidrome_auth(&std::fs::read_to_string(file_path(ND_CFG)).unwrap_or_default());
+        let msg = nd_ping(&nd_url(&ssid), &auth).map(|_| format!("Connected · {} ms", t0.elapsed().as_millis())).unwrap_or_else(|e| e);
         *TEST.lock().unwrap() = Some(("nd-test", msg));
+    });
+}
+
+/// Sign in to Navidrome with a password that is used now and never written down: the Brick
+/// gets an API key of its own (listed on the server under Players, where it can be revoked),
+/// or on a server without keys a salted token. Nothing changes unless the new one works.
+fn nd_sign_in(ssid: &str, password: &str) -> Result<(), String> {
+    let (url, user) = (nd_url(ssid), cfg_get(ND_CFG, "username"));
+    if user.is_empty() {
+        return Err("Enter the username first".into());
+    }
+    let (token, salt) = conf::navidrome_token(password);
+    nd_ping(&url, &conf::navidrome_auth(&format!("username={user}\ntoken={token}\nsalt={salt}")))?;
+    let (key, token, salt) = match nd_make_key(&url, &user, password) {
+        Some(k) => (k, String::new(), String::new()),
+        None => (String::new(), token, salt),
+    };
+    cfg_set(ND_CFG, "token", &token);
+    cfg_set(ND_CFG, "salt", &salt);
+    cfg_set(ND_CFG, "api_key", &key);
+    cfg_set(ND_CFG, "password", "");
+    saranpod_ui::log(if key.is_empty() { "music server: signed in with a token (it has no API keys)" } else { "music server: signed in with an API key" });
+    Ok(())
+}
+
+/// Have the server make an API key for this Brick (Navidrome 0.65 and later), and try it.
+fn nd_make_key(url: &str, user: &str, password: &str) -> Option<String> {
+    let wait = std::time::Duration::from_secs(6);
+    let v: serde_json::Value = ureq::post(&format!("{url}/auth/login")).timeout(wait).send_json(serde_json::json!({ "username": user, "password": password })).ok()?.into_json().ok()?;
+    let bearer = format!("Bearer {}", v["token"].as_str()?);
+    let key = format!("nds_{}", conf::random_text(22));
+    let made: serde_json::Value = ureq::post(&format!("{url}/api/player")).timeout(wait).set("X-ND-Authorization", &bearer).send_json(serde_json::json!({ "name": "Saran OS", "apiKey": key })).ok()?.into_json().ok()?;
+    if nd_ping(url, &conf::navidrome_auth(&format!("api_key={key}"))).is_ok() {
+        return Some(key);
+    }
+    if let Some(id) = made["id"].as_str() {
+        let _ = ureq::delete(&format!("{url}/api/player/{id}")).timeout(wait).set("X-ND-Authorization", &bearer).call();
+    }
+    None
+}
+
+/// A password an older Saran (or UIPod) wrote down: changed for a key once the server can be
+/// reached. Until then Music goes on working as before.
+pub fn nd_upgrade() {
+    std::thread::spawn(|| {
+        for wait in [15, 60, 300] {
+            let pass = cfg_get(ND_CFG, "password");
+            if pass.is_empty() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            match nd_sign_in(&saranpod_ui::sys::ssid(), &pass) {
+                Ok(()) => return,
+                Err(e) => saranpod_ui::log(&format!("music server: password not changed for a key yet: {e}")),
+            }
+        }
     });
 }
 
@@ -516,6 +591,31 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("contrast", "Contrast", Ctl::Slider(st.contrast, -4, 5)),
                     row("saturation", "Saturation", Ctl::Slider(st.saturation, -5, 5)),
                     row("exposure", "Exposure", Ctl::Slider(st.exposure, -4, 5)),
+                    row("vivid", "Vivid wallpaper", Ctl::Slider(gfx::vivid(), 0, gfx::VIVID_MAX)),
+                ],
+            },
+            Group {
+                title: "Colour Filters · not in games",
+                rows: {
+                    let f = filter::get();
+                    let mut v = vec![row("filter", "Filter", Ctl::Popup(f.kind, filter::KINDS.iter().map(|k| k.1).collect(), vec![]))];
+                    if f.kind > 0 {
+                        v.push(row("filter-k", "Intensity", Ctl::Slider(f.strength, 0, filter::STRENGTH_MAX)));
+                    }
+                    if filter::KINDS[f.kind].0 == "tint" {
+                        v.push(row("filter-hue", "Tint colour", Ctl::Slider(f.hue, 0, filter::HUE_MAX)));
+                    }
+                    v
+                },
+            },
+            Group {
+                title: "White balance · less blue is warmer",
+                rows: vec![
+                    row("cal", "Adjust colours", Ctl::Toggle(st.cal.0)),
+                    row("cal-r", "Red", Ctl::Slider(st.cal.1, CAL_MIN, 100)),
+                    row("cal-g", "Green", Ctl::Slider(st.cal.2, CAL_MIN, 100)),
+                    row("cal-b", "Blue", Ctl::Slider(st.cal.3, CAL_MIN, 100)),
+                    row("cal-reset", "Reset all colours", Ctl::Button("Reset".into())),
                 ],
             },
         ],
@@ -662,7 +762,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             vec![
                 Group { title: "", rows: vec![info("Using now", nd_route(&ssid)), row("nd-test", "Test connection", Ctl::Button(test_text("nd-test", "Test")))] },
                 Group { title: "Navidrome server", rows: vec![field_row("nd-local"), field_row("nd-wifi"), field_row("nd-public")] },
-                Group { title: "Account", rows: vec![field_row("nd-user"), field_row("nd-pass")] },
+                Group { title: "Account", rows: vec![field_row("nd-user"), row("nd-pass", "Password", Ctl::Button(nd_signed_in().into())), field_row("nd-key")] },
                 Group {
                     title: "Playback",
                     rows: vec![
@@ -1014,6 +1114,18 @@ fn wifi_typed(app: &mut App, ui: &mut SetUi, key: &str, text: String) {
 
 /// Text typed on the keyboard, for the setting `key`.
 fn typed(app: &mut App, key: &str, text: String) {
+    if key == "nd-pass" {
+        // used once, never saved
+        if !text.is_empty() {
+            *TEST.lock().unwrap() = Some(("nd-test", "Signing in…".into()));
+            let ssid = app.stats.ssid.clone();
+            std::thread::spawn(move || {
+                let msg = nd_sign_in(&ssid, &text).map(|_| "Connected".to_string()).unwrap_or_else(|e| e);
+                *TEST.lock().unwrap() = Some(("nd-test", msg));
+            });
+        }
+        return;
+    }
     if let Some((_, file, k, label, _, _)) = field(key) {
         if file == ND_CFG {
             // an older config's single address becomes the home address before anything changes
@@ -1085,6 +1197,14 @@ fn press(app: &mut App, key: &str) {
         app.toast("Background services restarted");
     } else if key == "nd-test" {
         nd_test(app.stats.ssid.clone());
+    } else if key == "cal" {
+        saranpod_hw::update(|s| s.cal.0 = !s.cal.0);
+    } else if key == "cal-reset" {
+        let d = saranpod_hw::Settings::default();
+        saranpod_hw::update(|s| (s.colortemp, s.contrast, s.saturation, s.exposure, s.cal) = (d.colortemp, d.contrast, d.saturation, d.exposure, d.cal));
+        gfx::set_vivid(gfx::VIVID);
+        filter::set(filter::Filter { kind: 0, ..filter::get() });
+        app.toast("Colours are back to Saran's own");
     } else if key == "cl-test" {
         claude_test();
     } else if let Some(k) = key.strip_prefix("open-") {
@@ -1109,6 +1229,9 @@ fn press(app: &mut App, key: &str) {
     }
 }
 
+/// The least a colour can be turned down to (%): the screen always stays readable.
+const CAL_MIN: i32 = 40;
+
 fn slide(app: &mut App, key: &str, d: i32) {
     match key {
         "brightness" => app.sys.set_brightness(app.sys.brightness() + d),
@@ -1124,6 +1247,21 @@ fn slide(app: &mut App, key: &str, d: i32) {
         }
         "exposure" => {
             saranpod_hw::update(|s| s.exposure = (s.exposure + d).clamp(-4, 5));
+        }
+        "filter-k" => filter::set(filter::Filter { strength: filter::get().strength + d, ..filter::get() }),
+        "filter-hue" => filter::set(filter::Filter { hue: filter::get().hue + d, ..filter::get() }),
+        "vivid" => gfx::set_vivid(gfx::vivid() + d),
+        // moving a colour switches the adjustment on, so the slider always does something
+        "cal-r" | "cal-g" | "cal-b" => {
+            let on = |v: i32| (v + d * 2).clamp(CAL_MIN, 100);
+            saranpod_hw::update(|s| {
+                s.cal.0 = true;
+                match key {
+                    "cal-r" => s.cal.1 = on(s.cal.1),
+                    "cal-g" => s.cal.2 = on(s.cal.2),
+                    _ => s.cal.3 = on(s.cal.3),
+                }
+            });
         }
         k if gfx::SHAPE_KEYS.iter().any(|s| s.0 == k) => gfx::shape_step(k, d),
         _ => {}
@@ -1222,6 +1360,7 @@ fn choose(app: &mut App, key: &str, i: usize) {
             app.cfg.deep_sleep = i.min(crate::DEEP_SLEEP.len() - 1);
             app.cfg.save();
         }
+        "filter" => filter::set(filter::Filter { kind: i, ..filter::get() }),
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);
             app.cfg.save();
@@ -1451,6 +1590,7 @@ pub fn button(app: &mut App, b: u8) {
                     "nd-local" => "Home address (e.g. http://192.168.1.10:4533)",
                     "nd-public" => "Internet address (e.g. https://music.example.com)",
                     "nd-wifi" => "Home Wi-Fi name (the home address is used on it)",
+                    "nd-pass" => "Password (used once, never saved)",
                     "cl-url" => "Bridge address (e.g. http://my-pc.lan:8787)",
                     _ => label,
                 };
@@ -1830,7 +1970,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                     let shape = gfx::SHAPE_KEYS.iter().any(|k| k.0 == r.key);
                     let label = if shape { gfx::shape_label(r.key, *v) } else { format!("{v}") };
                     g.text(F::Semi, size::CAPTION, &label, rx, cy + 8.0, color::TEXT2, Align::Right);
-                    let (sx0, sx1) = if shape { (rx - 270.0, rx - 96.0) } else { (rx - 330.0, rx - 56.0) };
+                    let (sx0, sx1) = if shape { (rx - 270.0, rx - 96.0) } else { (rx - 330.0, rx - 72.0) };
                     slider(g, sx0, sx1, cy, *v, *lo, *hi, accent, on);
                 }
                 Ctl::Popup(i, opts, dots) => {
@@ -1851,7 +1991,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 }
                 Ctl::Button(v) => {
                     // a good result is green; a failed test is shown in the accent colour even unfocused
-                    let failed = (r.key == "nd-test" || r.key == "cl-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…";
+                    let failed = (r.key == "nd-test" || r.key == "cl-test") && !v.starts_with("Connected") && v != "Test" && v != "Testing…" && v != "Signing in…";
                     let col = if v.starts_with("Connected") { GREEN } else if on || failed { accent } else { color::TEXT2 };
                     let v = g.fit(F::Semi, size::CAPTION, v, pw * 0.5);
                     g.text(F::Semi, size::CAPTION, &v, rx - 26.0, cy + 8.0, col, Align::Right);

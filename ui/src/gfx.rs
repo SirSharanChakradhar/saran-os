@@ -1010,6 +1010,52 @@ impl Gfx {
         self.px.data_mut().copy_from_slice(e.0.data());
     }
 
+    /// The wallpaper as Home shows it: full brightness, colours a little richer, and only as
+    /// much shade as white text needs. A dark or middling picture gets none but a soft fade
+    /// behind the status bar; a bright one is brought down to a middling brightness. Worked
+    /// out once per picture, then copied.
+    pub fn wallpaper_layer(&mut self, img: &Pixmap) {
+        // colour strength: 1 = the photo as it is. Dull colours are lifted most, strong ones
+        // hardly at all, and none can clip. Skin, wood and sunsets (red to orange) are left
+        // nearly as they are, as a phone does: lifted like the rest they turn orange
+        let vibrance = 1.0 + vivid() as f32 / 10.0;
+        let lift: Vec<f32> = (0..=255).map(|i| i as f32 / 255.0).map(|s| if s > 0.0 { (1.0 - (1.0 - s).powf(vibrance)) / s } else { 1.0 }).collect();
+        const BRIGHT: f32 = 0.55; // the most average brightness white text sits well on
+        let key = (fingerprint(img), W, H, 0x4000_0001 + vivid() as u32);
+        if !self.scaled.contains_key(&key) {
+            let Some(mut l) = Pixmap::new(W, H) else { return };
+            l.fill(col(color::BLACK));
+            Self::image_into(&mut l, img, 0.0, 0.0, W as f32, H as f32, 0.0, 1.0);
+            let luma = |p: &[u8]| 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+            let d = l.data_mut();
+            let mean = d.chunks_exact(4).step_by(16).map(luma).sum::<f32>() / (d.len() / 64) as f32 / 255.0;
+            let keep = if mean > BRIGHT { (BRIGHT / mean).max(0.6) } else { 1.0 };
+            for (y, row) in d.chunks_exact_mut(W as usize * 4).enumerate() {
+                let k = keep * (0.72 + 0.28 * (y as f32 / 110.0).min(1.0));
+                for p in row.chunks_exact_mut(4) {
+                    let (hi, lo) = (p[0].max(p[1]).max(p[2]) as f32, p[0].min(p[1]).min(p[2]) as f32);
+                    let up = if hi > 0.0 { lift[((hi - lo) / hi * 255.0) as usize] } else { 1.0 };
+                    let warm = if p[0] as f32 == hi && hi > lo {
+                        // 0 = red, 1 = yellow
+                        if p[2] as f32 == lo { 1.0 - ((p[1] as f32 - lo) / (hi - lo) - 0.6).max(0.0) * 1.5 } else { 0.7 }
+                    } else {
+                        0.0
+                    };
+                    let up = 1.0 + (up - 1.0) * (1.0 - 0.9 * warm);
+                    for c in &mut p[..3] {
+                        *c = ((hi - (hi - *c as f32) * up) * k).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+            self.cache_put(key, l);
+        }
+        self.tick += 1;
+        let t = self.tick;
+        let e = self.scaled.get_mut(&key).unwrap();
+        e.1 = t;
+        self.px.data_mut().copy_from_slice(e.0.data());
+    }
+
     /// An image that changes every frame (a moving cover): drawn straight, not kept in the
     /// scaled-image store (it would only fill it).
     pub fn image_live(&mut self, img: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32) {
@@ -2251,4 +2297,23 @@ pub fn avg_color(img: &Pixmap) -> u32 {
 pub fn shade(c: u32, k: f32) -> u32 {
     let f = |v: u32| ((v as f32 * k).clamp(0.0, 255.0)) as u32;
     (c & color::BLACK) | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255)
+}
+
+/// How vivid the wallpaper is shown: 0 = the photo as it is.
+pub const VIVID_MAX: i32 = 15;
+pub const VIVID: i32 = 8;
+static VIVID_NOW: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+pub fn vivid() -> i32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    if VIVID_NOW.load(Relaxed) < 0 {
+        VIVID_NOW.store(crate::conf::value(crate::conf::VIVID).and_then(|v| v.parse().ok()).unwrap_or(VIVID).clamp(0, VIVID_MAX), Relaxed);
+    }
+    VIVID_NOW.load(Relaxed)
+}
+
+pub fn set_vivid(v: i32) {
+    let v = v.clamp(0, VIVID_MAX);
+    VIVID_NOW.store(v, std::sync::atomic::Ordering::Relaxed);
+    let _ = crate::conf::write(crate::conf::VIVID, &v.to_string());
 }

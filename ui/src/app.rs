@@ -156,7 +156,7 @@ impl Ui {
 
     pub fn present(&mut self) {
         self.g.maybe_shot();
-        self.tex.update(None, self.g.px.data(), (W * 4) as usize).ok();
+        crate::filter::through(self.g.px.data(), |px| self.tex.update(None, px, (W * 4) as usize).ok());
         self.canvas.copy(&self.tex, None, None).ok();
         self.canvas.present();
     }
