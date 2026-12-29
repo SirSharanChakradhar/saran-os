@@ -5,7 +5,7 @@ What everything does and how to set it up. New here? Start with [installing it](
 ## What's in it
 
 - **Home**: Settings › Home Screen has two. *Classic* is a menu, a big music card and two widgets.
-  *Album Alive* is a row of widgets over a grid of apps, with more pages when you need them.
+  *Album Alive* is widgets and apps on a grid, with more pages when you need them.
   Widgets and icons are glass over your wallpaper.
 - **Widgets** (D-pad left): weather, panchang, clocks, calendar, battery, Wi-Fi, storage, notes,
   flashlight and timer.
@@ -21,6 +21,17 @@ What everything does and how to set it up. New here? Start with [installing it](
   the App Library, their menus drawn in Saran's style.
 - **Four looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
   cards with a thin bright rim), **Liquid Clear** (clear glass that bends the wallpaper at its edges) and **Liquid Tinted** (the same, darker).
+
+## Arranging Home
+
+Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
+
+- **Move**: A picks up a widget or an app, the D-pad moves it, A puts it down. A widget can go
+  anywhere, up or down; the apps make room. Past the left or right edge is the next page, and
+  past the last page a new one.
+- **On a widget**: X makes it small or big, Y changes it to another, START takes it off Home
+  (Music stays). Add widgets from the Widgets page (D-pad left): Y on one puts it on Home.
+- **On an app**: X takes it off Home (it stays in the App Library), Y adds one.
 
 ## Leaving an app open
 

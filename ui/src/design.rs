@@ -42,6 +42,8 @@ pub mod color {
     pub const SAFFRON: u32 = 0xffff9933;
     /// Claude's colour (the Claude app and chat).
     pub const CLAUDE: u32 = 0xffd97757;
+    /// What the lowest part of a full-screen cover fades to, under its text.
+    pub const COVER_FADE: u32 = 0xc0000000;
     /// A full-screen dark backdrop over the wallpaper (chat), and its solid header band.
     pub const SCRIM: u32 = 0xd0101012;
     pub const SCRIM_BAR: u32 = 0xf0101012;

@@ -12,8 +12,9 @@ use tiny_skia::Pixmap;
 // Sizes come from saranpod_ui::design, the one place every grid takes them from.
 use saranpod_ui::design::{self, COLS, ICON as IS, MARGIN as M, NAME, TITLE, WIDGET as WS};
 const SUB: f32 = NAME; // a widget's second line
-const WY: f32 = 84.0; // widgets' top
-const IY: f32 = WY + WS + 34.0; // first app row's top (the widgets have no names)
+const TOP: f32 = 74.0; // the first row's top
+const ROWS: usize = 4; // rows of apps on a page
+const THIRDS: usize = 3; // small widgets across
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT_MS: f32 = 140.0;
 const FRAME: Duration = Duration::from_millis(90); // the level bars: about 11 frames a second
@@ -64,14 +65,6 @@ pub fn busy(app: &App) -> bool {
         || (shown.iter().any(|p| LIVE.contains(&"app:clockapp") && p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
 }
 
-/// An extra page holds four rows of apps and no widgets.
-const MORE: usize = 4 * COLS;
-
-/// The top of the first row of apps on the page shown.
-fn top(cfg: &crate::Cfg) -> f32 {
-    if cfg.page > 0 { IY - 2.0 * design::ROWH } else { IY }
-}
-
 /// The apps of the page shown that can be moved (page 1 has Settings after them).
 pub fn page_apps(cfg: &mut crate::Cfg) -> &mut Vec<String> {
     match cfg.page {
@@ -85,11 +78,46 @@ pub fn on_any_page(cfg: &crate::Cfg, launch: &str) -> bool {
     launch == "app:settings" || cfg.home_apps.iter().chain(cfg.home_more.iter().flatten()).any(|p| p == launch)
 }
 
+/// How many apps page `p` holds beside its widgets (page 1: and Settings).
+fn app_room(cfg: &crate::Cfg, p: usize) -> usize {
+    cells(&page_widgets(cfg, p)).len() - (p == 0) as usize
+}
+
 fn has_room(cfg: &crate::Cfg, page: usize) -> bool {
-    match page {
-        0 => cfg.home_apps.len() < 2 * COLS - 1,
-        p => cfg.home_more.get(p - 1).is_none_or(|v| v.len() < MORE),
+    let n = if page == 0 { cfg.home_apps.len() } else { cfg.home_more.get(page - 1).map_or(0, |v| v.len()) };
+    n < app_room(cfg, page)
+}
+
+/// Apps a widget took the place of go on to the next page, or to a new one in between.
+fn spill(cfg: &mut crate::Cfg, p: usize) {
+    let room = app_room(cfg, p);
+    let v = if p == 0 { &mut cfg.home_apps } else { &mut cfg.home_more[p - 1] };
+    if v.len() <= room {
+        return;
     }
+    let rest = v.split_off(room);
+    match cfg.home_more.get(p).map(|n| n.len() + rest.len() <= app_room(cfg, p + 1)) {
+        Some(true) => {
+            cfg.home_more[p].splice(0..0, rest);
+        }
+        _ => {
+            cfg.home_more.insert(p, rest);
+            cfg.home_rows.resize(cfg.home_rows.len().max(p), vec![]);
+            cfg.home_rows.insert(p, vec![]);
+        }
+    }
+}
+
+/// Take extra page `p` away when nothing is left on it. Returns whether it went.
+fn drop_empty(cfg: &mut crate::Cfg, p: usize) -> bool {
+    let gone = p > 0 && cfg.home_more.get(p - 1).is_some_and(|v| v.is_empty()) && page_widgets(cfg, p).is_empty();
+    if gone {
+        cfg.home_more.remove(p - 1);
+        if p <= cfg.home_rows.len() {
+            cfg.home_rows.remove(p - 1);
+        }
+    }
+    gone
 }
 
 /// Put an app on the page shown, or on the next one with room (a new one at the end if they
@@ -116,7 +144,7 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
     let mut to = to as usize;
     let last = app.cfg.home_more.len();
     if let Some(c) = app.carry {
-        let alone = from > 0 && app.cfg.home_more[from - 1].len() == 1;
+        let alone = from > 0 && app.cfg.home_more[from - 1].len() == 1 && page_widgets(&app.cfg, from).is_empty();
         if (to > last && alone) || !has_room(&app.cfg, to) {
             return true; // nowhere to put it: it stays in your hand here
         }
@@ -124,8 +152,7 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
         if to > last {
             app.cfg.home_more.push(vec![]);
         }
-        if alone {
-            app.cfg.home_more.remove(from - 1);
+        if drop_empty(&mut app.cfg, from) {
             to -= (d > 0) as usize;
         }
         app.cfg.page = to;
@@ -149,8 +176,8 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
 pub fn remove_app(app: &mut App, k: usize) -> String {
     let v = page_apps(&mut app.cfg);
     let gone = v.remove(k);
-    if v.is_empty() && app.cfg.page > 0 {
-        app.cfg.home_more.remove(app.cfg.page - 1);
+    let p = app.cfg.page;
+    if drop_empty(&mut app.cfg, p) {
         app.cfg.page -= 1;
     }
     app.grid_sel = k.min(apps(&app.cfg).len().saturating_sub(1));
@@ -163,18 +190,19 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     if cfg.page > 0 {
         return cfg.home_more.get(cfg.page - 1).cloned().unwrap_or_default();
     }
+    let room = app_room(cfg, 0);
     // edited on Home (edit mode): exactly that order, then Settings
     if !cfg.home_apps.is_empty() {
-        let mut v: Vec<String> = cfg.home_apps.iter().filter(|p| *p != "app:settings").take(2 * COLS - 1).cloned().collect();
+        let mut v: Vec<String> = cfg.home_apps.iter().filter(|p| *p != "app:settings").take(room).cloned().collect();
         v.push("app:settings".to_string());
         return v;
     }
-    let mut v: Vec<String> = cfg.pins.iter().take(2 * COLS).cloned().collect();
+    let mut v: Vec<String> = cfg.pins.iter().take(room + 1).cloned().collect();
     // Settings always takes the last place (as on iPhone, it is always on Home)
     v.retain(|p| p != "app:settings" && !p.strip_prefix("app:").is_some_and(|k| crate::CC_ONLY.contains(&k)));
-    v.truncate(2 * COLS - 1);
+    v.truncate(room);
     for d in ["app:gallery", "app:homeapp", "app:notes", "app:weather", "app:calc", "app:clockapp", "app:files", "app:storeapp", "app:batteryapp", "app:fitapp", "app:panchang", "app:calapp"] {
-        if v.len() >= 2 * COLS - 1 {
+        if v.len() >= room.min(2 * COLS - 1) {
             break;
         }
         if !v.iter().any(|p| p == d) {
@@ -185,82 +213,293 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     v
 }
 
-// ---- the widget row: Music and two widgets, each small (1 cell) or big (2 cells), in the
-// person's order. Three cells across: a widget that no longer fits waits off the row until
-// another gets small again.
+// ---- widgets: a page is a grid of 6 by 4 apps. A small widget takes the place of 2 by 2 of
+// them, a big one of 4 by 2; it can be on any row, and in any third across. The apps fill the
+// cells that are left, in their order.
 
-/// The row as saved (made from the old two-widget setting the first time).
-pub fn row(cfg: &mut crate::Cfg) -> &mut Vec<(String, bool)> {
-    if cfg.home_row.len() != 3 {
-        cfg.home_row = vec![("music".into(), false), (cfg.home_widgets[0].clone(), false), (cfg.home_widgets[1].clone(), false)];
-    }
-    &mut cfg.home_row
+/// A widget on Home: which one, its size, the third (0..3) and the row (0..3) it starts at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub k: String,
+    pub big: bool,
+    pub c: usize,
+    pub r: usize,
 }
 
-fn row_of(cfg: &crate::Cfg) -> Vec<(String, bool)> {
-    if cfg.home_row.len() == 3 {
-        cfg.home_row.clone()
-    } else {
-        vec![("music".into(), false), (cfg.home_widgets[0].clone(), false), (cfg.home_widgets[1].clone(), false)]
+impl Spot {
+    fn new(k: &str, big: bool, c: usize, r: usize) -> Spot {
+        Spot { k: k.into(), big, c, r }
+    }
+
+    fn w(&self) -> usize {
+        1 + self.big as usize
+    }
+
+    fn on_grid(&self) -> bool {
+        self.c + self.w() <= THIRDS && self.r + 2 <= ROWS
+    }
+
+    fn touches(&self, o: &Spot) -> bool {
+        self.c < o.c + o.w() && o.c < self.c + self.w() && self.r.abs_diff(o.r) < 2
     }
 }
 
-/// home_widgets follows the row (the widgets other than Music, in order).
-pub fn sync_row(cfg: &mut crate::Cfg) {
-    let w: Vec<String> = row(cfg).iter().filter(|x| x.0 != "music").map(|x| x.0.clone()).collect();
-    if w.len() == 2 {
-        cfg.home_widgets = [w[0].clone(), w[1].clone()];
-    }
+/// Page 1 when every widget has moved away (an empty list means it was never changed).
+const NO_WIDGETS: &str = "-";
+
+/// The cells (column, row) the widgets leave for apps, in reading order.
+fn cells(v: &[Spot]) -> Vec<(usize, usize)> {
+    (0..ROWS * COLS).map(|i| (i % COLS, i / COLS)).filter(|(c, r)| !v.iter().any(|s| (s.c * 2..(s.c + s.w()) * 2).contains(c) && (s.r..s.r + 2).contains(r))).collect()
 }
 
-/// What the row shows: (place in the row, its zone, its zone index, x, width).
-pub fn row_layout(cfg: &crate::Cfg) -> Vec<(usize, Zone, usize, f32, f32)> {
-    let (mut col, mut pin, mut out) = (0usize, 0usize, vec![]);
-    for (i, (k, big)) in row_of(cfg).iter().enumerate() {
-        let (zone, zi) = if k == "music" { (Zone::Music, 0) } else { (Zone::Pin, pin) };
-        if k != "music" {
-            pin += 1;
+/// Can `s` be there with the others? Page 1 always keeps a place for Settings.
+fn fits(others: &[Spot], s: &Spot, page: usize) -> bool {
+    s.on_grid() && !others.iter().any(|o| o.touches(s)) && (page > 0 || others.iter().map(|o| o.w()).sum::<usize>() + s.w() < THIRDS * 2)
+}
+
+/// The free place nearest to where `s` is, in the size it has.
+fn nearest(others: &[Spot], s: &Spot, page: usize) -> Option<Spot> {
+    let far = |t: &Spot| (t.r.abs_diff(s.r) + t.c.abs_diff(s.c), t.r, t.c);
+    (0..THIRDS * ROWS).map(|i| Spot { c: i % THIRDS, r: i / THIRDS, ..s.clone() }).filter(|t| fits(others, t, page)).min_by_key(far)
+}
+
+/// Widgets as theme.cfg keeps them: "music@0.0,weather:big@1.2" (third.row). Ones written by
+/// an older Saran have no place: they stand along the top, as they did there.
+pub fn read_spots(v: &str) -> Vec<Spot> {
+    let mut out: Vec<Spot> = vec![];
+    for t in v.split(',') {
+        let (name, at) = t.split_once('@').map(|(n, a)| (n, Some(a))).unwrap_or((t, None));
+        let (k, big) = name.strip_suffix(":big").map(|k| (k, true)).unwrap_or((name, false));
+        if !(k == "music" || k == NO_WIDGETS || WIDGET_CHOICES.contains(&k)) || out.iter().any(|o| o.k == k) {
+            continue;
         }
-        let cells = if *big { 2 } else { 1 };
-        if col + cells <= 3 {
-            let w = WS * cells as f32 + design::WGAP * (cells as f32 - 1.0);
-            out.push((i, zone, zi, design::widget_x(col), w));
-            col += cells;
+        let at = at.and_then(|a| a.split_once('.')).and_then(|(c, r)| Some((c.parse().ok()?, r.parse().ok()?)));
+        let s = match at {
+            Some((c, r)) if c < THIRDS && r < ROWS => Spot::new(k, big, c, r),
+            _ => Spot::new(k, big, out.iter().map(|o| o.c + o.w()).max().unwrap_or(0), 0),
+        };
+        if fits(&out, &s, 1) {
+            out.push(s);
         }
     }
     out
 }
 
-/// The focused widget's place in the row.
-pub fn focused_row(app: &App) -> usize {
-    let lay = row_layout(&app.cfg);
-    lay.iter().find(|p| p.1 == app.zone && (app.zone == Zone::Music || p.2 == app.pin_sel)).map(|p| p.0).unwrap_or(0)
+pub fn write_spots(v: &[Spot]) -> String {
+    v.iter().map(|s| format!("{}{}@{}.{}", s.k, if s.big { ":big" } else { "" }, s.c, s.r)).collect::<Vec<_>>().join(",")
 }
 
-/// Edit mode, a widget picked up: ← → swap it with its neighbour; focus stays on it.
-pub fn move_widget(app: &mut App, dx: i32) {
-    let r = focused_row(app);
-    let to = r as i32 + dx.signum();
-    if !(0..3).contains(&to) {
-        return;
+/// The widgets of a page.
+fn page_widgets(cfg: &crate::Cfg, page: usize) -> Vec<Spot> {
+    match page {
+        0 if cfg.home_row.is_empty() => vec![Spot::new("music", false, 0, 0), Spot::new(&cfg.home_widgets[0], false, 1, 0), Spot::new(&cfg.home_widgets[1], false, 2, 0)],
+        0 => cfg.home_row.iter().filter(|x| x.k != NO_WIDGETS).cloned().collect(),
+        p => cfg.home_rows.get(p - 1).cloned().unwrap_or_default(),
     }
-    row(&mut app.cfg).swap(r, to as usize);
-    sync_row(&mut app.cfg);
-    // focus follows the widget to its new place
-    let k = app.cfg.home_row[to as usize].0.clone();
+}
+
+/// The widgets of the page shown.
+pub fn widgets_of(cfg: &crate::Cfg) -> Vec<Spot> {
+    page_widgets(cfg, cfg.page)
+}
+
+fn set_widgets(cfg: &mut crate::Cfg, page: usize, v: Vec<Spot>) {
+    if page > 0 {
+        if cfg.home_rows.len() < page {
+            cfg.home_rows.resize(page, vec![]);
+        }
+        cfg.home_rows[page - 1] = v;
+    } else if v.is_empty() {
+        cfg.home_row = vec![Spot::new(NO_WIDGETS, false, 0, 0)];
+    } else {
+        cfg.home_row = v;
+    }
+}
+
+/// The widget `pin_sel` means on the page shown: Music is not counted.
+pub fn pin_kind(cfg: &crate::Cfg, i: usize) -> Option<String> {
+    widgets_of(cfg).into_iter().map(|x| x.k).filter(|k| k != "music").nth(i)
+}
+
+/// Is the widget on any page of Home?
+pub fn on_home(cfg: &crate::Cfg, k: &str) -> bool {
+    (0..=cfg.home_more.len()).any(|p| page_widgets(cfg, p).iter().any(|x| x.k == k))
+}
+
+/// A widget on the screen: its number on the page, zone and index there, and its box's x, y, width.
+type Placed = (usize, Zone, usize, f32, f32, f32);
+
+pub fn widget_layout(cfg: &crate::Cfg) -> Vec<Placed> {
+    let mut pin = 0;
+    widgets_of(cfg)
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let (zone, zi) = if s.k == "music" { (Zone::Music, 0) } else { (Zone::Pin, pin) };
+            pin += (s.k != "music") as usize;
+            let w = WS * s.w() as f32 + design::WGAP * (s.w() as f32 - 1.0);
+            (i, zone, zi, design::widget_x(s.c), TOP + s.r as f32 * design::ROWH, w)
+        })
+        .collect()
+}
+
+/// Top-left of each app on the page shown.
+fn app_places(cfg: &crate::Cfg) -> Vec<(f32, f32)> {
+    cells(&widgets_of(cfg)).into_iter().take(apps(cfg).len()).map(|(c, r)| design::cell(r * COLS + c, TOP)).collect()
+}
+
+fn app_place(cfg: &crate::Cfg, k: usize) -> (f32, f32) {
+    app_places(cfg).get(k).copied().unwrap_or((0.0, H as f32))
+}
+
+/// The focused widget's number on the page shown.
+fn focused_widget(app: &App) -> Option<usize> {
+    widget_layout(&app.cfg).iter().find(|p| p.1 == app.zone && (app.zone == Zone::Music || p.2 == app.pin_sel)).map(|p| p.0)
+}
+
+fn focus_widget(app: &mut App, k: &str) {
     if k == "music" {
         app.zone = Zone::Music;
     } else {
         app.zone = Zone::Pin;
-        app.pin_sel = app.cfg.home_row.iter().filter(|x| x.0 != "music").position(|x| x.0 == k).unwrap_or(0);
+        app.pin_sel = widgets_of(&app.cfg).iter().filter(|x| x.k != "music").position(|x| x.k == k).unwrap_or(0);
     }
+}
+
+/// Edit mode, a widget picked up: one step across or down. Widgets in its way make room; past
+/// the left or right edge it goes to the next page (a new one after the last). Focus stays on
+/// it. False: no room there.
+pub fn move_widget(app: &mut App, dx: i32, dy: i32) -> bool {
+    let Some(i) = focused_widget(app) else { return true };
+    let page = app.cfg.page;
+    let mut v = widgets_of(&app.cfg);
+    let k = v[i].k.clone();
+    let ok = if step(&mut v, i, dx.signum(), dy.signum(), page) {
+        set_widgets(&mut app.cfg, page, v);
+        true
+    } else {
+        dx == 0 || widget_to_page(&mut app.cfg, i, dx.signum())
+    };
+    focus_widget(app, &k);
+    ok
+}
+
+/// Move widget `i` one step on its page. False: nothing that way.
+fn step(v: &mut Vec<Spot>, i: usize, dx: i32, dy: i32, page: usize) -> bool {
+    let old = v[i].clone();
+    let rest: Vec<Spot> = v.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, s)| s.clone()).collect();
+    for n in 1..ROWS as i32 {
+        let (c, r) = (old.c as i32 + n * dx, old.r as i32 + n * dy);
+        if c < 0 || r < 0 {
+            return false;
+        }
+        let to = Spot { c: c as usize, r: r as usize, ..old.clone() };
+        if !to.on_grid() {
+            return false;
+        }
+        // the ones in the way each take the free place nearest to them
+        let mut now: Vec<Spot> = rest.iter().filter(|s| !s.touches(&to)).cloned().collect();
+        now.push(to.clone());
+        let moved: Option<Vec<Spot>> = rest
+            .iter()
+            .filter(|s| s.touches(&to))
+            .map(|s| {
+                let t = nearest(&now, s, page)?;
+                now.push(t.clone());
+                Some(t)
+            })
+            .collect();
+        if let Some(moved) = moved {
+            for s in v.iter_mut() {
+                if s.k == old.k {
+                    *s = to.clone();
+                } else if let Some(t) = moved.iter().find(|t| t.k == s.k) {
+                    *s = t.clone();
+                }
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Take widget `i` to the page before (-1) or after (1), and go there. False: that page has no
+/// room for it.
+fn widget_to_page(cfg: &mut crate::Cfg, i: usize, d: i32) -> bool {
+    let from = cfg.page;
+    let mut v = page_widgets(cfg, from);
+    let last = cfg.home_more.len();
+    let alone = from > 0 && v.len() == 1 && cfg.home_more[from - 1].is_empty();
+    if from as i32 + d < 0 || (from == last && d > 0 && alone) {
+        return true; // nowhere further that way: it stays where it is
+    }
+    let mut to = (from as i32 + d) as usize;
+    let mut there = page_widgets(cfg, to);
+    // it comes in at the edge it crossed, small when there is only room for that
+    let place = |big: bool| {
+        let s = Spot { big, ..v[i].clone() };
+        nearest(&there, &Spot { c: if d > 0 { 0 } else { THIRDS - s.w() }, ..s }, to)
+    };
+    let Some(s) = place(v[i].big).or_else(|| place(false)) else { return false };
+    v.remove(i);
+    there.push(s);
+    if to > last {
+        cfg.home_more.push(vec![]);
+    }
+    set_widgets(cfg, from, v);
+    set_widgets(cfg, to, there);
+    spill(cfg, to);
+    if drop_empty(cfg, from) {
+        to -= (d > 0) as usize;
+    }
+    cfg.page = to;
+    true
+}
+
+/// Edit mode: the focused widget small or big. None: no room to make it big.
+pub fn resize_widget(app: &mut App) -> Option<bool> {
+    let page = app.cfg.page;
+    let mut v = widgets_of(&app.cfg);
+    let s = v.remove(focused_widget(app)?);
+    let s = nearest(&v, &Spot { big: !s.big, ..s }, page)?;
+    let (k, big) = (s.k.clone(), s.big);
+    v.push(s);
+    set_widgets(&mut app.cfg, page, v);
+    spill(&mut app.cfg, page);
+    focus_widget(app, &k);
+    Some(big)
+}
+
+/// Edit mode: another widget in the focused one's place, the next that is not on Home.
+pub fn next_widget(app: &mut App) -> Option<&'static str> {
+    let mut v = widgets_of(&app.cfg);
+    let i = focused_widget(app)?;
+    let n = WIDGET_CHOICES.len();
+    let at = WIDGET_CHOICES.iter().position(|k| *k == v[i].k).unwrap_or(0);
+    let next = (1..n).map(|d| WIDGET_CHOICES[(at + d) % n]).find(|k| !on_home(&app.cfg, k))?;
+    v[i].k = next.into();
+    let page = app.cfg.page;
+    set_widgets(&mut app.cfg, page, v);
+    Some(next)
+}
+
+/// Edit mode: take the focused widget off Home; a page left empty goes too.
+pub fn remove_widget(app: &mut App) -> Option<String> {
+    let page = app.cfg.page;
+    let mut v = widgets_of(&app.cfg);
+    let gone = v.remove(focused_widget(app)?).k;
+    set_widgets(&mut app.cfg, page, v);
+    if drop_empty(&mut app.cfg, page) {
+        app.cfg.page -= 1;
+    }
+    app.pin_sel = 0;
+    Some(gone)
 }
 
 /// Where everything sits, for moving focus: the widget row, then the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
-    let mut t: Vec<(Zone, usize, Rect4)> = row_layout(&app.cfg).into_iter().filter(|_| app.cfg.page == 0).map(|(_, z, i, x, w)| (z, i, (x, WY, w, WS))).collect();
-    for k in 0..apps(&app.cfg).len() {
-        let (x, y) = design::cell(k, top(&app.cfg));
+    let mut t: Vec<(Zone, usize, Rect4)> = widget_layout(&app.cfg).into_iter().map(|(_, z, i, x, y, w)| (z, i, (x, y, w, WS))).collect();
+    for (k, (x, y)) in app_places(&app.cfg).into_iter().enumerate() {
         t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
@@ -405,8 +644,8 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
     if gfx::noir() {
         return false;
     }
-    let mut boxes: Vec<(f32, f32, f32, f32)> = if app.cfg.page == 0 { row_layout(&app.cfg).into_iter().map(|l| (l.3, WY, l.4, WS)).collect() } else { vec![] };
-    boxes.extend((0..apps(&app.cfg).len()).map(|k| design::cell(k, top(&app.cfg))).map(|(x, y)| (x, y, IS, IS)));
+    let mut boxes: Vec<(f32, f32, f32, f32)> = widget_layout(&app.cfg).into_iter().map(|l| (l.3, l.4, l.5, WS)).collect();
+    boxes.extend(app_places(&app.cfg).into_iter().map(|(x, y)| (x, y, IS, IS)));
     let word = picture(g);
     let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
     let mut p = PLATES.lock().unwrap();
@@ -429,10 +668,10 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let minute = minute_now();
     let lifts = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}{}", s.title, s.artist, s.starred, s.plays)).unwrap_or_default();
-    let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
+    let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, (&app.cfg.home_more, &app.cfg.home_rows));
     // the picture under it all, and what the widgets and icons are drawn from
     key += &format!("{}{:?}{:x}{}{}{}{:?}{}", picture(g), app.sys.battery(), app.theme.accent, gfx::text_size(), gfx::font_in_use(), app.art_path, app.apps.stock.weather.now, crate::cuscon_index().len());
-    if app.cfg.home_row.iter().any(|(k, _)| k == "claude") || app.cfg.home_widgets.iter().any(|k| k == "claude") {
+    if widgets_of(&app.cfg).iter().any(|s| s.k == "claude") {
         key += &format!("{:?}", app.apps.claude_now());
     }
     if app.home_edit {
@@ -484,12 +723,11 @@ const GLOW: usize = 72;
 /// An item's own place on Home, out to halfway to its neighbours. None: not on this page.
 fn place(app: &App, (z, i): (u8, usize)) -> Option<Part> {
     if z == 2 {
-        let (x, y) = design::cell(i, top(&app.cfg));
+        let (x, y) = app_place(&app.cfg, i);
         let side = (design::PITCH - IS) / 2.0;
         return (i < apps(&app.cfg).len()).then(|| part(x - side, y - 12.0, design::PITCH, design::ROWH));
     }
-    let w = if app.cfg.page == 0 { row_layout(&app.cfg) } else { vec![] };
-    w.into_iter().find(|l| (zkey(l.1), l.2) == (z, i)).map(|l| part(l.3 - design::WGAP / 2.0, WY - 16.0, l.4 + design::WGAP, WS + 32.0))
+    widget_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)).map(|l| part(l.3 - design::WGAP / 2.0, l.4 - 16.0, l.5 + design::WGAP, WS + 32.0))
 }
 
 /// One widget or app, as lifted as it is now.
@@ -498,34 +736,34 @@ fn item(g: &mut Gfx, app: &mut App, (z, i): (u8, usize)) {
         if let Some(launch) = apps(&app.cfg).get(i).cloned() {
             icon(g, app, i, &launch);
         }
-    } else if let Some(l) = row_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)) {
+    } else if let Some(l) = widget_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)) {
         widget(g, app, l);
     }
 }
 
-fn widget(g: &mut Gfx, app: &mut App, (i, zone, zi, x0, w0): (usize, Zone, usize, f32, f32)) {
-    let key = row_of(&app.cfg)[i].0.clone();
+fn widget(g: &mut Gfx, app: &mut App, (i, zone, zi, x0, y0, w0): Placed) {
+    let key = widgets_of(&app.cfg)[i].k.clone();
     let lk = (zkey(zone), zi);
     match key.as_str() {
-        "music" => music_widget(g, app, x0, w0, lift(lk)),
+        "music" => music_widget(g, app, x0, y0, w0, lift(lk)),
         k => {
             // any other widget, or a big one: the Widgets page's own drawing, in this box
-            let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift(lk));
+            let (x, y, w, h) = design::lifted(x0, y0, w0, WS, lift(lk));
             crate::draw_widget(g, app, k, x, y, w, h);
             if lift(lk) > 0.5 {
                 design::focus(g, x, y, w, h, 0.0);
             }
         }
     }
-    // edit mode: the widget in your hand is marked, so you know ← → moves it
+    // edit mode: the widget in your hand is marked, so you know the d-pad moves it
     if app.home_edit && app.wcarry && focused(app, zone, zi) {
-        g.pill(x0 + w0 / 2.0 - 60.0, WY + WS - 24.0, 120.0, 40.0, 20.0, color::BLUE);
-        g.text(F::Semi, design::size::CAPTION, "← →", x0 + w0 / 2.0, WY + WS + 4.0, color::WHITE, Align::Center);
+        g.pill(x0 + w0 / 2.0 - 84.0, y0 + WS - 24.0, 168.0, 40.0, 20.0, color::BLUE);
+        g.text(F::Semi, design::size::CAPTION, "← ↑ ↓ →", x0 + w0 / 2.0, y0 + WS + 4.0, color::WHITE, Align::Center);
     }
 }
 
 fn icon(g: &mut Gfx, app: &mut App, k: usize, launch: &str) {
-    let (cx0, cy0) = design::cell(k, top(&app.cfg));
+    let (cx0, cy0) = app_place(&app.cfg, k);
     let up = lift((2, k));
     let tint = tile_tint(app);
     let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, up);
@@ -542,18 +780,18 @@ fn icon(g: &mut Gfx, app: &mut App, k: usize, launch: &str) {
 
 fn foreground(g: &mut Gfx, app: &mut App) {
     home_dock(g, app);
-    // (the widgets are on page 1)
-    let widgets = if app.cfg.page == 0 { row_layout(&app.cfg) } else { Default::default() };
-    for l in widgets {
+    for l in widget_layout(&app.cfg) {
         widget(g, app, l);
     }
     if app.home_edit {
         // no dock: what the buttons do, along the bottom (over the page dots)
         let on_widget = matches!(app.zone, Zone::Pin | Zone::Music);
         let h: &[(&str, &str)] = if app.wcarry {
-            &[("←→", "Move"), ("A", "Put down")]
+            &[("D-pad", "Move"), ("A", "Put down")]
+        } else if app.zone == Zone::Music {
+            &[("A", "Move"), ("X", "Small / Big"), ("B", "Done")]
         } else if on_widget {
-            &[("A", "Move"), ("X", "Small / Big"), ("Y", "Change"), ("B", "Done")]
+            &[("A", "Move"), ("X", "Size"), ("Y", "Swap"), ("START", "Remove"), ("B", "Done")]
         } else if app.carry.is_some() {
             &[("A", "Put down")]
         } else {
@@ -574,14 +812,14 @@ fn foreground(g: &mut Gfx, app: &mut App) {
     }
 }
 
-fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
+fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, y0: f32, w0: f32, lf: f32) {
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     let base = art.as_ref().map(gfx::avg_color).unwrap_or(0xff2a2440);
     // the song's colour while one is loaded; otherwise the same card as every widget
     let day = saranpod_ui::mode::light();
     let tint = if art.is_some() && day { (gfx::lighten(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 205) & color::RGB) | 0xb0000000 } else if art.is_some() { (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000 } else { design::WIDGET_TINT };
-    let (x, y, w, h) = design::tile(g, x0, WY, w0, WS, tint, lf);
+    let (x, y, w, h) = design::tile(g, x0, y0, w0, WS, tint, lf);
     // the card is dark once it has a cover's colour, except in light mode
     let love = if art.is_some() && !day { saranpod_ui::theme::accent_on_dark() } else { saranpod_ui::theme::accent() };
     if w0 > WS * 1.5 {
@@ -662,7 +900,7 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
         if !LIVE.contains(&launch.as_str()) {
             continue;
         }
-        let (cx0, cy0) = design::cell(k, top(&app.cfg));
+        let (cx0, cy0) = app_place(&app.cfg, k);
         let (x, y, w, _) = design::lifted(cx0, cy0, IS, IS, lift((2, k)));
         let (ax, ay, s) = design::art(x, y, w);
         if launch == "app:clockapp" {
@@ -680,15 +918,11 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
 /// Three little level bars, top right of the music widget: they move while the song plays
 /// (drawn every frame, over the saved layer).
 fn music_bars(g: &mut Gfx, app: &mut App) {
-    if app.cfg.page > 0 {
-        return;
-    }
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
     // (wherever the widget is in the row, small or big; none when it isn't there)
-    let row = row_of(&app.cfg);
-    let Some((_, zone, zi, x0, w0)) = row_layout(&app.cfg).into_iter().find(|l| row[l.0].0 == "music") else { return };
-    let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift((zkey(zone), zi)));
+    let Some((_, zone, zi, x0, y0, w0)) = widget_layout(&app.cfg).into_iter().find(|l| l.1 == Zone::Music) else { return };
+    let (x, y, w, h) = design::lifted(x0, y0, w0, WS, lift((zkey(zone), zi)));
     let k = h / BASE;
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
@@ -870,26 +1104,116 @@ pub fn widget_app(k: &str) -> Option<&'static str> {
     })
 }
 
-/// Put a widget into Home's row (from the Widgets page): it takes the last widget's box,
-/// or nothing changes when it is already there. Returns whether it was added.
-pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> bool {
-    if row(cfg).iter().any(|x| x.0 == k) {
-        return false;
+/// Put a widget on Home (from the Widgets page): on the first page with room for it and all the
+/// apps there, else on a new one. The page it went to, or None when Home has it already.
+pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> Option<usize> {
+    if on_home(cfg, k) {
+        return None;
     }
-    if let Some(last) = row(cfg).iter_mut().rev().find(|x| x.0 != "music") {
-        last.0 = k.to_string();
-    }
-    // the one you just put there must show: big ones get small to make room
-    let at = row(cfg).iter().position(|x| x.0 == k).unwrap_or(0);
-    if !row_layout(cfg).iter().any(|p| p.0 == at) {
-        for x in row(cfg).iter_mut() {
-            x.1 = false;
+    let last = cfg.home_more.len();
+    for p in 0..=last + 1 {
+        if p > last {
+            cfg.home_more.push(vec![]);
+        }
+        let mut v = page_widgets(cfg, p);
+        let n = if p > 0 { cfg.home_more[p - 1].len() } else if cfg.home_apps.is_empty() { 2 * COLS - 1 } else { cfg.home_apps.len() };
+        if n + 4 > app_room(cfg, p) {
+            continue;
+        }
+        if let Some(s) = nearest(&v, &Spot::new(k, false, 0, 0), p) {
+            v.push(s);
+            set_widgets(cfg, p, v);
+            return Some(p);
         }
     }
-    sync_row(cfg);
-    true
+    None
 }
 
-pub fn on_home(cfg: &crate::Cfg, k: &str) -> bool {
-    row_of(cfg).iter().any(|x| x.0 == k)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home(row: &str, pages: &[usize]) -> crate::Cfg {
+        let mut c = crate::Cfg::load();
+        c.page = 0;
+        c.home_apps = (0..11).map(|i| format!("app:h{i}")).collect();
+        c.home_rows = vec![];
+        c.home_row = read_spots(row);
+        c.home_more = pages.iter().map(|n| (0..*n).map(|i| format!("app:{i}")).collect()).collect();
+        c
+    }
+
+    fn at(v: &[Spot], k: &str) -> (usize, usize) {
+        v.iter().find(|s| s.k == k).map(|s| (s.c, s.r)).unwrap()
+    }
+
+    #[test]
+    fn old_rows_stand_along_the_top_and_places_are_kept() {
+        assert_eq!(write_spots(&read_spots("music,memos:big,water")), "music@0.0,memos:big@1.0"); // water never showed
+        let t = "music@1.1,weather:big@0.2";
+        assert_eq!(write_spots(&read_spots(t)), "music@1.1"); // one over another: left out
+        let t = "music@2.0,weather:big@0.2";
+        assert_eq!(write_spots(&read_spots(t)), t);
+        assert_eq!(read_spots("nonsense@9.9,music@7.7").len(), 1);
+    }
+
+    #[test]
+    fn a_widget_goes_up_down_and_past_others() {
+        let mut v = read_spots("music,weather,claude");
+        for r in 1..=2 {
+            assert!(step(&mut v, 0, 0, 1, 0));
+            assert_eq!(at(&v, "music"), (0, r));
+        }
+        assert!(!step(&mut v, 0, 0, 1, 0)); // the bottom
+        assert!(step(&mut v, 0, 1, 0, 0) && at(&v, "music") == (1, 2));
+        let mut v = read_spots("music,weather,claude");
+        assert!(step(&mut v, 0, 1, 0, 0)); // the neighbour makes room
+        assert_eq!((at(&v, "music"), at(&v, "weather"), at(&v, "claude")), ((1, 0), (0, 0), (2, 0)));
+        assert!(!step(&mut v, 2, 1, 0, 0)); // the edge: the next page's turn
+    }
+
+    #[test]
+    fn widgets_never_overlap_however_they_are_moved() {
+        let mut v = read_spots("music,weather:big,claude@0.2,water:big@1.2");
+        assert_eq!(v.len(), 4);
+        for n in 0..400usize {
+            let (dx, dy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][(n * 7 + n / 5) % 4];
+            step(&mut v, n % 4, dx, dy, 1);
+            for (i, a) in v.iter().enumerate() {
+                assert!(a.on_grid() && v[i + 1..].iter().all(|b| !a.touches(b)), "{v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_widget_goes_to_a_new_page_and_back() {
+        let mut c = home("music,weather,claude", &[]);
+        assert!(widget_to_page(&mut c, 2, 1));
+        assert_eq!((c.page, page_widgets(&c, 0).len(), at(&page_widgets(&c, 1), "claude")), (1, 2, (0, 0)));
+        assert!(widget_to_page(&mut c, 0, 1)); // alone on the last page: no further
+        assert_eq!(c.page, 1);
+        assert!(widget_to_page(&mut c, 0, -1)); // back: its page goes
+        assert_eq!((c.page, c.home_more.len(), c.home_rows.len()), (0, 0, 0));
+        assert_eq!(at(&page_widgets(&c, 0), "claude"), (2, 0));
+        assert_eq!(c.home_apps.len(), 11);
+    }
+
+    #[test]
+    fn apps_a_widget_pushes_out_go_on_and_none_is_lost() {
+        let mut c = home("music,weather", &[ROWS * COLS, 2]);
+        assert!(widget_to_page(&mut c, 1, 1));
+        assert_eq!(c.home_more.iter().map(|v| v.len()).collect::<Vec<_>>(), [20, 6]);
+        assert!(!has_room(&c, 1) && has_room(&c, 2));
+    }
+
+    #[test]
+    fn settings_always_has_a_place() {
+        let mut c = home("music:big,weather,claude:big@0.2", &[]);
+        assert!(nearest(&page_widgets(&c, 0), &Spot::new("water", false, 0, 0), 0).is_none());
+        assert_eq!(apps(&c).last().map(String::as_str), Some("app:settings"));
+        assert_eq!(apps(&c).len(), 4);
+        // so a new one goes to a page of its own
+        assert_eq!(put_on_home(&mut c, "water"), Some(1));
+        assert_eq!(put_on_home(&mut c, "water"), None);
+    }
 }

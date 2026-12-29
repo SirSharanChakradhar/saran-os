@@ -833,24 +833,41 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.glyph(route_icon(sys), wf / 2.0 - tw / 2.0 - 16.0, cy0 + ch + 42.0, 20.0, color::TEXT2);
             g.text(F::Med, size::CAPTION, &rn, wf / 2.0 + 4.0, cy0 + ch + 49.0, color::TEXT2, Align::Center);
         }
-        // ---- Cover: the artwork fills the screen, details over a dark fade (iOS 27 hero)
+        // ---- Cover: the artwork is the screen, as on an iPod made today. Only its lowest part
+        //      darkens, for the title, the artist and one thin line. L1 R1 skip, START pauses
         1 => {
             match np.art {
                 Some(img) => g.image(img, 0.0, 0.0, wf, hf, 0.0, 1.0),
                 None => wd::backdrop(g, np.bg, np.accent, 0),
             }
-            g.vgradient(0.0, hf * 0.25, wf, hf * 0.75, 0x00000000, 0xf2000000);
-            g.vgradient(0.0, 0.0, wf, 110.0, 0x80000000, 0x00000000);
+            g.vgradient(0.0, hf * 0.42, wf, hf * 0.33, color::NOTHING, color::COVER_FADE);
+            g.vgradient(0.0, hf * 0.75, wf, hf * 0.25, color::COVER_FADE, color::BLACK);
+            g.vgradient(0.0, 0.0, wf, 96.0, color::SCRIM, color::NOTHING);
             wd::status(g, sys, 48.0, wf - 48.0);
-            let x = 56.0;
-            g.marquee(F::Bold, size::TITLE1, &sg.title, x, hf - 236.0, wf - 440.0, color::WHITE, Align::Left);
-            let a = g.fit(F::Semi, size::BODY, &format!("{} — {}", sg.artist, sg.album), wf - 440.0);
-            g.text(F::Semi, size::BODY, &a, x, hf - 192.0, 0xccffffff, Align::Left);
-            controls(g, st, wf - 206.0, hf - 220.0, 1.0, true);
-            progress(g, st, x, hf - 140.0, wf - 2.0 * x, 8.0);
-            route(g, sys, wf / 2.0, hf - 62.0);
-            loved(g, &sg, x, hf - 62.0, Align::Left);
-            badge(g, np, wf, hf - 62.0, f32::INFINITY);
+            let (x, end) = (56.0, wf - 56.0);
+            // the title, with where it plays and play or pause at its end
+            g.marquee(F::Bold, size::TITLE1, &sg.title, x, hf - 190.0, end - x - 152.0, color::WHITE, Align::Left);
+            let ty = hf - 208.0;
+            if st.playing {
+                g.pause(end - 22.0, ty, 46.0, color::WHITE);
+            } else {
+                g.play(end - 20.0, ty, 48.0, color::WHITE);
+            }
+            hit_c(Act::Toggle, end - 22.0, ty, 38.0);
+            g.glyph(route_icon(sys), end - 98.0, ty, 38.0, color::TEXT_SOFT);
+            hit_c(Act::Route, end - 98.0, ty, 34.0);
+            // the artist, with the quality at the line's end
+            let bw = if np.badge.is_empty() { 0.0 } else { g.fonts.width(F::Semi, size::CAPTION, &np.badge) + 66.0 };
+            let a = g.fit(F::Med, size::BODY, &sg.artist, end - x - bw);
+            g.text(F::Med, size::BODY, &a, x, hf - 146.0, color::TEXT_SOFT, Align::Left);
+            badge(g, np, wf, hf - 156.0, f32::INFINITY);
+            // one thin line; the times under its ends, love between them
+            bar(g, x, hf - 110.0, end - x, 4.0, frac(st), color::TEXT3, color::WHITE, 0.0);
+            hit(Act::Seek, x - 8.0, hf - 124.0, end - x + 16.0, 32.0);
+            let pos = if st.duration <= 0.0 { st.position } else { st.position.min(st.duration) };
+            g.text(F::Med, size::CAPTION, &mmss(pos), x, hf - 62.0, color::TEXT2, Align::Left);
+            g.text(F::Med, size::CAPTION, &crate::left(st.duration, pos), end, hf - 62.0, color::TEXT2, Align::Right);
+            loved(g, &sg, wf / 2.0, hf - 71.0, Align::Center);
         }
         // ---- Glass: frosted landscape card (iOS Control Centre, expanded)
         2 => {

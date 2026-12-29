@@ -36,6 +36,7 @@ them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cf
 | `wp` | *(empty: Saran's)* | Wallpaper file chosen |
 | `follow_theme` | `0` | Take the accent colour from a theme on the SD card |
 | `home_apps` / `home_more` | *(none)* | Home's apps in order (`;` between them); its extra pages (`|` between pages) |
+| `home_row` / `home_rows` | *(none)* | The widgets of page 1; those of the extra pages (`\|` between pages). Each is `name@third.row`, `name:big@third.row` when big: `music@0.0,weather:big@1.2` |
 | `clock12` | `0` | 12-hour clock |
 | `clocks` | `0` | Show the world clock on Home |
 | `world` | `Asia/Kolkata` | World Clock city |
