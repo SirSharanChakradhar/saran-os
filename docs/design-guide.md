@@ -172,8 +172,9 @@ Saran's current map stays; apps never redefine the system keys.
 
 - Draw for dark, with the shared colours. In light mode `ui/src/mode.rs` turns every neutral
   colour over as it is painted, and text picks dark or light ink from what is behind it.
-- Natural (`none`) shades nothing: cards are bare glass, a page of text gets the wallpaper
-  softened instead of darkened, and the ink is picked the same way.
+- Natural (`none`) shades only what reading needs: cards are clear glass over a dark picture,
+  lightly smoked over a mixed one and milky over a bright one (`Gfx::clear_body`), so that one
+  card never mixes black and white text. A page of text gets the wallpaper softened.
 - Pictures, covers and icons are never changed. Anything else that must keep its greys holds
   `let _keep = mode::as_is();`: a switch's knob, the status bar, Now Playing, Weather's sky.
 - Names on the wallpaper stay white with their shadow in both modes, as on iPhone.
@@ -242,3 +243,11 @@ Apple Human Interface Guidelines (developer.apple.com/design/human-interface-gui
 "Preparing your app for iPhone Duo", Apple Design Resources and the Apple Design Awards
 pages, read December 2026. Quotations are short and attributed; this guide is an
 independent interpretation.
+
+# Songs: loved and plays
+
+- A song always shows whether it is loved and how often you played it. In a list use
+  `wd::song_marks` (the heart at the right edge, the count before it, both in columns that line
+  up from row to row); in Now Playing every style uses its own `loved` mark, a heart then
+  "124 plays". A song never played shows no count.
+- Loved is the accent colour everywhere, never a pink typed by hand.

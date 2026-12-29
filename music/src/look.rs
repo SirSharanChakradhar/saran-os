@@ -89,13 +89,13 @@ pub fn tidy(es: &mut Vec<Entry>) {
 
 // ---------------------------------------------------------------- the tab bar
 
-/// L1 [Listen Now  Albums  Artists  Songs  Playlists] R1, a glass capsule at the top centre.
+/// L1 [Listen Now  Albums  Artists  Songs  Playlists] R1, a glass capsule at the top left.
 pub fn tabs(g: &mut Gfx, on: usize) {
     let f = size::CAPTION;
     let ws: Vec<f32> = TABS.iter().map(|t| g.fonts.width(F::Semi, f, t) + 36.0).collect();
     let chip = 52.0;
     let total: f32 = ws.iter().sum::<f32>() + 2.0 * chip + 12.0;
-    let (x0, y) = ((W as f32 - total) / 2.0, 20.0);
+    let (x0, y) = (M, 20.0); // the shuffle chip has the right end
     design::glass(g, x0, y, total, 48.0, 24.0, color::FILL);
     design::key_chip(g, x0 + 10.0, y + 10.0, 28.0, "L1");
     let mut x = x0 + chip + 6.0;
@@ -162,6 +162,9 @@ fn album_wall(g: &mut Gfx, app: &mut App) {
         }
     }
     g.rect(0.0, 0.0, W as f32, H as f32, color::WALL_DIM);
+    if saranpod_ui::mode::light() {
+        g.rect(0.0, 0.0, W as f32, H as f32, color::WALL_MILK); // dark text needs a calmer wall than white does
+    }
 }
 
 /// A cover (or its placeholder) at x, y, size s.
@@ -185,7 +188,7 @@ fn msg_line(g: &mut Gfx, app: &App, y: f32) {
 /// X shuffles what is here, on every library screen: said at the top right.
 fn shuffle_chip(g: &mut Gfx) {
     let (w, y) = (82.0, 20.0);
-    let x = W as f32 - 14.0 - w;
+    let x = W as f32 - M - w; // level with the lists below
     design::glass(g, x, y, w, 48.0, 24.0, color::FILL);
     design::key_chip(g, x + 10.0, y + 10.0, 28.0, "X");
     g.glyph("shuffle", x + w - 25.0, y + 24.0, 24.0, color::WHITE);
@@ -438,7 +441,7 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
         };
         let tx = M + 88.0;
         let took = match item {
-            Row::E(Entry { kind: Kind::Song(s), .. }) => crate::song_marks(g, (s.starred, app.is_dl(s)), s.plays, M + rw - 10.0, y + 39.0),
+            Row::E(Entry { kind: Kind::Song(s), .. }) => wd::song_marks(g, s.starred, app.is_dl(s), s.plays, M + rw - 10.0, y + 39.0),
             _ => 40.0,
         };
         let tw = rw - 88.0 - took - 14.0;

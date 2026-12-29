@@ -578,6 +578,8 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
     // the song's colour while one is loaded; otherwise the same card as every widget
     let tint = if art.is_some() { (gfx::shade(rich((base >> 16) & 255, (base >> 8) & 255, base & 255), 0.6) & 0x00ffffff) | 0x8c000000 } else { design::WIDGET_TINT };
     let (x, y, w, h) = design::tile(g, x0, WY, w0, WS, tint, lf);
+    // the card is dark once it has a cover's colour, in every mode
+    let love = if art.is_some() { saranpod_ui::theme::accent_on_dark() } else { saranpod_ui::theme::accent() };
     if w0 > WS * 1.5 {
         // big: the cover fills the height on the left, the song beside it
         let k2 = h / WS;
@@ -600,6 +602,16 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
         let tx = x + pad + cs + 24.0 * k2;
         let tw = x + w - pad - tx;
         let lines = wd::wrap(g, F::Bold, TITLE * k2, &title, tw, 3);
+        // loved and plays, level with the top of the cover
+        if let Some(s) = song.as_ref() {
+            let plays = wd::plays_text(s.plays);
+            let mut mx = tx;
+            if s.starred {
+                g.heart(mx + 12.0 * k2, y + pad + 15.0 * k2, 24.0 * k2, love);
+                mx += 36.0 * k2;
+            }
+            g.text(F::Med, SUB * k2, &plays, mx, y + pad + 24.0 * k2, color::ON_ART2, Align::Left);
+        }
         let mut ty = y + h - pad - 40.0 * k2 - (lines.len() as f32 - 1.0) * 36.0 * k2;
         for l in &lines {
             g.text(F::Bold, TITLE * k2, l, tx, ty, color::WHITE, Align::Left);
@@ -626,6 +638,9 @@ fn music_widget(g: &mut Gfx, app: &mut App, x0: f32, w0: f32, lf: f32) {
         Some(s) => (s.title.clone(), s.artist.clone()),
         None => ("Not Playing".to_string(), "Press A for Music".to_string()),
     };
+    if song.as_ref().is_some_and(|s| s.starred) {
+        g.heart(x + w - pad - 17.0 * k, y + pad + cs - 16.0 * k, 34.0 * k, love); // under the level bars
+    }
     let tw = w - 2.0 * pad;
     let k2 = w / WS; // text grows with the lift only
     let title = g.fit(F::Bold, TITLE * k2, &title, tw);

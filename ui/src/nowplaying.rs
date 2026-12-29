@@ -147,8 +147,8 @@ fn progress(g: &mut Gfx, st: &State, x: f32, y: f32, w: f32, thick: f32) {
     g.pill(x, y, w, thick, thick / 2.0, color::FILL);
     g.pill(x, y, w * st.loaded.clamp(0.0, 1.0), thick, thick / 2.0, 0x1fffffff);
     g.pill(x, y, (w * pos / dur).max(thick), thick, thick / 2.0, 0xe6ffffff);
-    g.text(F::Med, size::CAPTION, &mmss(pos), x, y + 30.0, color::TEXT2, Align::Left);
-    g.text(F::Med, size::CAPTION, &crate::left(st.duration, pos), x + w, y + 30.0, color::TEXT2, Align::Right);
+    g.text(F::Med, size::CAPTION, &mmss(pos), x, y + 38.0, color::TEXT2, Align::Left);
+    g.text(F::Med, size::CAPTION, &crate::left(st.duration, pos), x + w, y + 38.0, color::TEXT2, Align::Right);
 }
 
 /// prev / play-pause / next. `cream` = big cream play disc (iOS 27 hero style).
@@ -189,21 +189,55 @@ fn volume(g: &mut Gfx, sys: &Sys, x: f32, y: f32, w: f32) {
     g.pill(l, y - 3.5, (r - l) * vol, 7.0, 3.5, 0xe6ffffff);
 }
 
-/// Audio output pill (like iOS's AirPlay button), centred at (cx, cy).
 thread_local! {
     /// The TV or speaker playing it while casting ("" = this Brick), for every style's route.
     static CAST_ROUTE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
-fn route(g: &mut Gfx, sys: &Sys, cx: f32, cy: f32) {
-    let cast = CAST_ROUTE.with(|c| c.borrow().clone());
-    let (rk, rn) = if cast.is_empty() { sys.audio_out() } else { ("tv", cast) };
-    let c = if rk == "speaker" { 0xe6ffffff } else { color::BLUE };
+/// The picture for what plays the sound: a TV while casting, else the Brick's own output.
+fn route_icon(sys: &Sys) -> &'static str {
+    if CAST_ROUTE.with(|c| c.borrow().is_empty()) { sys.audio_icon() } else { "tv" }
+}
+
+/// Audio output pill (like iOS's AirPlay button): centred at x, or starting there.
+fn route_in(g: &mut Gfx, sys: &Sys, x: f32, cy: f32, align: Align) {
+    let cast = CAST_ROUTE.with(|c| !c.borrow().is_empty());
+    let rn = if cast { route_text(sys) } else { sys.audio_out().1 };
+    let rn = g.fit(F::Semi, size::CAPTION, &rn, 270.0);
+    let c = if !cast && sys.audio_out().0 == "speaker" { 0xe6ffffff } else { gfx::lighten(color::BLUE, 175) };
     let w = g.fonts.width(F::Semi, size::CAPTION, &rn) + 64.0;
-    hit(Act::Route, cx - w / 2.0, cy - 20.0, w, 40.0);
-    g.pill(cx - w / 2.0, cy - 20.0, w, 40.0, 20.0, color::FILL2);
-    g.glyph(if rk == "tv" { "tv" } else { sys.audio_icon() }, cx - w / 2.0 + 24.0, cy, 20.0, c);
-    g.text(F::Semi, size::CAPTION, &rn, cx - w / 2.0 + 44.0, cy + 7.0, c, Align::Left);
+    let x = if align == Align::Left { x } else { x - w / 2.0 };
+    hit(Act::Route, x, cy - 20.0, w, 40.0);
+    g.pill(x, cy - 20.0, w, 40.0, 20.0, color::FILL2);
+    g.glyph(route_icon(sys), x + 24.0, cy, 20.0, c);
+    g.text(F::Semi, size::CAPTION, &rn, x + 44.0, cy + 7.0, c, Align::Left);
+}
+
+fn route(g: &mut Gfx, sys: &Sys, cx: f32, cy: f32) {
+    route_in(g, sys, cx, cy, Align::Center);
+}
+
+/// The heart's colour in every style: the accent when loved, faint when not.
+fn love_ink(loved: bool) -> u32 {
+    if loved { crate::theme::accent_on_dark() } else { color::TEXT3 }
+}
+
+/// Loved and how often you played it: a heart, then "124 plays". The same in every style;
+/// starts, ends or is centred at x. Returns its width.
+fn loved(g: &mut Gfx, sg: &crate::ipc::Song, x: f32, cy: f32, align: Align) -> f32 {
+    let t = wd::plays_text(sg.plays);
+    let w = 26.0 + if t.is_empty() { 0.0 } else { 12.0 + g.fonts.width(F::Med, size::CAPTION, &t) };
+    let x = match align {
+        Align::Left => x,
+        Align::Center => x - w / 2.0,
+        Align::Right => x - w,
+    };
+    g.heart(x + 13.0, cy, 26.0, love_ink(sg.starred));
+    if !t.is_empty() {
+        g.text(F::Med, size::CAPTION, &t, x + 38.0, cy + 9.0, 0xb3ffffff, Align::Left);
+    }
+    hit(Act::Star, x - 10.0, cy - 20.0, w + 20.0, 40.0);
+    w
 }
 
 /// The quality badge ("Hi-Res Lossless") centred at (cx, cy), kept on screen; left out
@@ -218,7 +252,7 @@ fn badge(g: &mut Gfx, np: &Np, cx: f32, cy: f32, room: f32) {
     if lw > room {
         return;
     }
-    let cx = cx.clamp(16.0 + lw / 2.0, W as f32 - 16.0 - lw / 2.0);
+    let cx = cx.clamp(56.0 + lw / 2.0, W as f32 - 56.0 - lw / 2.0); // inside the page's margins
     g.pill(cx - lw / 2.0, cy - 16.0, lw, 32.0, 16.0, 0x1fffffff);
     let mut tx = cx - lw / 2.0 + 10.0;
     if mark {
@@ -227,6 +261,12 @@ fn badge(g: &mut Gfx, np: &Np, cx: f32, cy: f32, room: f32) {
     g.text(F::Semi, size::CAPTION, &np.badge, tx, cy + 9.0, lc, Align::Left);
 }
 
+
+/// The badge starting at x instead of centred.
+fn badge_left(g: &mut Gfx, np: &Np, x: f32, cy: f32, room: f32) {
+    let mark = if np.badge.contains("Lossless") { 22.0 } else { 0.0 };
+    badge(g, np, x + (g.fonts.width(F::Semi, size::CAPTION, &np.badge) + 20.0 + mark) / 2.0, cy, room);
+}
 
 /// Track bar: rounded track, fill, optional round knob. Returns the fill end x.
 fn bar(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, frac: f32, track: u32, fill: u32, knob: f32) -> f32 {
@@ -502,20 +542,20 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 None => g.fill(0xff2a2a2e),
             }
             let tc = tint(np.art, 0xffaaaaaa);
-            let soft = (tc & 0x00ffffff) | 0x99000000;
+            let soft = (gfx::lighten(tc, 190) & 0x00ffffff) | 0xe0000000; // the cover's colour, light enough to read
             let asz = 420.0;
             let (ax, ay) = (52.0, (hf - asz) / 2.0 - 10.0);
             art(g, np, ax, ay, asz, 34.0);
             let x0 = ax + asz + 40.0;
             let (x1, c) = (wf - 44.0, (x0 + wf - 44.0) / 2.0);
             // where it plays: speaker or Bluetooth, top right
-            let (rk, _) = sys.audio_out();
-            g.glyph(sys.audio_icon(), x1 - 24.0, 76.0, 34.0, if rk == "speaker" { soft } else { 0xe6ffffff });
+            g.glyph(route_icon(sys), x1 - 24.0, 76.0, 34.0, if route_icon(sys) == "speaker" { soft } else { 0xe6ffffff });
             hit_c(Act::Route, x1 - 24.0, 76.0, 30.0);
             g.marquee(F::Bold, size::TITLE2, &sg.title, c, 250.0, x1 - x0, 0xf2ffffff, Align::Center);
             let a = g.fit(F::Bold, size::BODY, &sg.artist, x1 - x0);
             g.text(F::Bold, size::BODY, &a, c, 296.0, soft, Align::Center);
-            let cy = 410.0;
+            loved(g, &sg, c, 338.0, Align::Center);
+            let cy = 418.0;
             let gap = 135.0;
             hit_c(Act::Prev, c - gap, cy, 50.0);
             hit_c(Act::Toggle, c, cy, 56.0);
@@ -555,13 +595,8 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.marquee(F::Bold, size::TITLE2, &sg.title, c, 222.0, x1 - x0, color::WHITE, Align::Center);
             let a = g.fit(F::Med, size::BODY, &sg.artist, x1 - x0);
             g.text(F::Med, size::BODY, &a, c, 266.0, 0xccffffff, Align::Center);
-            // heart (favourite) and "more"
-            if sg.starred {
-                g.heart(x0 + 22.0, 330.0, 30.0, 0xffff375f);
-            } else {
-                g.heart(x0 + 22.0, 330.0, 30.0, 0xb3ffffff);
-            }
-            hit_c(Act::Star, x0 + 22.0, 330.0, 26.0);
+            // loved and plays, and "more"
+            loved(g, &sg, x0, 330.0, Align::Left);
             more(g, x1 - 22.0, 330.0, 18.0, 0xe6ffffff);
             hit_c(Act::More, x1 - 22.0, 330.0, 26.0);
             let py = 392.0;
@@ -577,15 +612,15 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             // shuffle · prev · pause · next · repeat
             let cy = 530.0;
             let step = (x1 - x0) / 4.0;
-            g.circle(x0 + 26.0, cy, 34.0, color::TEXT4);
-            g.glyph("shuffle", x0 + 26.0, cy, 28.0, 0xe6ffffff);
-            hit_c(Act::Shuffle, x0 + 26.0, cy, 34.0);
+            g.circle(x0 + 34.0, cy, 34.0, color::TEXT4);
+            g.glyph("shuffle", x0 + 34.0, cy, 28.0, 0xe6ffffff);
+            hit_c(Act::Shuffle, x0 + 34.0, cy, 34.0);
             controls(g, st, c, cy, step / 120.0 * 0.9, false);
-            repeat(g, x1 - 26.0, cy, 30.0, rep_col(st));
+            repeat(g, x1 - 15.0, cy, 30.0, rep_col(st));
             if st.repeat == 2 {
-                g.text(F::Bold, size::MARK, "1", x1 - 26.0, cy + 5.0, color::WHITE, Align::Center);
+                g.text(F::Bold, size::MARK, "1", x1 - 15.0, cy + 5.0, color::WHITE, Align::Center);
             }
-            hit_c(Act::Repeat, x1 - 26.0, cy, 30.0);
+            hit_c(Act::Repeat, x1 - 15.0, cy, 30.0);
             // bottom row: output, lyrics, queue
             let by = 690.0;
             route(g, sys, wf / 2.0 - 120.0, by);
@@ -623,6 +658,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             }
             let sb = g.fit(F::Med, size::CAPTION, &sub, tw);
             g.text(F::Med, size::CAPTION, &sb, x0, 278.0, 0xa6ffffff, Align::Left);
+            loved(g, &sg, x0, 316.0, Align::Left);
             // the lyric line now and the next one (when the song has lyrics)
             if let Some((_, synced, lines)) = lyrics_for(&sg).filter(|l| !l.2.is_empty()) {
                 let ms = (st.position * 1000.0) as i64;
@@ -634,10 +670,10 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 for (k, col) in [(0usize, 0xffffffffu32), (1, 0x66ffffff)] {
                     if let Some(l) = lines.get(cur + k) {
                         let t = if l.1.is_empty() { "♪".to_string() } else { g.fit(F::Semi, size::BODY, &l.1, tw) };
-                        g.text(F::Semi, size::BODY, &t, x0, 356.0 + k as f32 * 42.0, col, Align::Left);
+                        g.text(F::Semi, size::BODY, &t, x0, 376.0 + k as f32 * 40.0, col, Align::Left);
                     }
                 }
-                hit(Act::Lyrics, x0, 320.0, tw, 90.0);
+                hit(Act::Lyrics, x0, 346.0, tw, 84.0);
             }
             let py = 470.0;
             hit(Act::Seek, x0 - 8.0, py - 16.0, tw + 16.0, 44.0);
@@ -661,11 +697,11 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let t = g.fit(F::Med, size::CAPTION, &format!("Up next: {}", n.title), tw);
                 g.text(F::Med, size::CAPTION, &t, x0, 668.0, 0x80ffffff, Align::Left);
             }
-            route(g, sys, x0 + 20.0, 718.0);
-            g.glyph("shuffle", x1 - 90.0, 718.0, 26.0, 0xccffffff);
-            hit_c(Act::Shuffle, x1 - 90.0, 718.0, 26.0);
-            repeat(g, x1 - 24.0, 718.0, 26.0, rep_col(st));
-            hit_c(Act::Repeat, x1 - 24.0, 718.0, 26.0);
+            route_in(g, sys, x0, 718.0, Align::Left);
+            g.glyph("shuffle", x1 - 80.0, 718.0, 26.0, 0xccffffff);
+            hit_c(Act::Shuffle, x1 - 80.0, 718.0, 26.0);
+            repeat(g, x1 - 14.0, 718.0, 26.0, rep_col(st));
+            hit_c(Act::Repeat, x1 - 14.0, 718.0, 26.0);
             let items = [
                 wd::RailItem { glyph: "back", key: "B", name: "Back", tint: false },
                 wd::RailItem { glyph: if st.playing { "pause" } else { "play" }, key: "A", name: if st.playing { "Pause" } else { "Play" }, tint: true },
@@ -688,7 +724,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let (lx, lw) = (32.0f32, 450.0f32);
             g.text(F::Bold, size::TITLE3, "Up Next", lx + 12.0, 112.0, color::WHITE, Align::Left);
             let q = queue_now(st);
-            let rh = 70.0;
+            let rh = 78.0;
             let top = 136.0;
             let vis = ((hf - top - 16.0) / rh) as usize;
             let start = st.index.saturating_sub(1).min(q.len().saturating_sub(vis));
@@ -701,17 +737,18 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let done = k < st.index;
                 let col = if done { 0x59ffffff } else { color::WHITE };
                 if cur {
-                    g.note(lx + 34.0, y + 32.0, 26.0, crate::theme::accent_on_dark());
+                    g.note(lx + 34.0, y + 36.0, 26.0, crate::theme::accent_on_dark());
                 } else {
-                    g.text(F::Med, size::CAPTION, &format!("{}", k + 1), lx + 34.0, y + 40.0, 0x73ffffff, Align::Center);
+                    g.text(F::Med, size::CAPTION, &format!("{}", k + 1), lx + 34.0, y + 45.0, 0x73ffffff, Align::Center);
                 }
-                let tw = lw - 150.0;
+                let marks = wd::song_marks(g, s2.starred, false, s2.plays, lx + lw - 14.0, y + 50.0);
+                let tw = lw - 182.0;
                 let t = g.fit(F::Semi, size::CAPTION, &s2.title, tw);
-                g.text(F::Semi, size::CAPTION, &t, lx + 64.0, y + 30.0, if cur { crate::theme::accent_on_dark() } else { col }, Align::Left);
-                let a = g.fit(F::Med, size::CAPTION, &s2.artist, tw);
-                g.text(F::Med, size::CAPTION, &a, lx + 64.0, y + 54.0, (col & 0x00ffffff) | 0x99000000, Align::Left);
+                g.text(F::Semi, size::CAPTION, &t, lx + 64.0, y + 33.0, if cur { crate::theme::accent_on_dark() } else { col }, Align::Left);
+                let a = g.fit(F::Med, size::CAPTION, &s2.artist, lw - 64.0 - 24.0 - marks);
+                g.text(F::Med, size::CAPTION, &a, lx + 64.0, y + 62.0, (col & 0x00ffffff) | 0x99000000, Align::Left);
                 if s2.duration > 0 {
-                    g.text(F::Med, size::CAPTION, &mmss(s2.duration as f32), lx + lw - 18.0, y + 42.0, 0x80ffffff, Align::Right);
+                    g.text(F::Med, size::CAPTION, &mmss(s2.duration as f32), lx + lw - 48.0, y + 33.0, 0x80ffffff, Align::Right);
                 }
             }
             if q.is_empty() {
@@ -726,11 +763,9 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.shadow(c - asz / 2.0, 96.0, asz, asz, 22.0, 1.0);
             art(g, np, c - asz / 2.0, 96.0, asz, 22.0);
             g.marquee(F::Bold, size::HEADLINE, &sg.title, x0, 446.0, tw, color::WHITE, Align::Left);
-            let a = g.fit(F::Semi, size::CAPTION, &sg.artist, tw - 40.0);
+            let marks = loved(g, &sg, x1, 471.0, Align::Right);
+            let a = g.fit(F::Semi, size::CAPTION, &sg.artist, tw - marks - 16.0);
             g.text(F::Semi, size::CAPTION, &a, x0, 480.0, crate::theme::accent_on_dark(), Align::Left);
-            if sg.starred {
-                g.heart(x1 - 16.0, 472.0, 24.0, 0xffff375f);
-            }
             let py = 512.0;
             hit(Act::Seek, x0 - 8.0, py - 16.0, tw + 16.0, 44.0);
             bar(g, x0, py, tw, 8.0, frac(st), 0x40ffffff, color::WHITE, 0.0);
@@ -758,10 +793,11 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             art(g, np, cx0 + 36.0, cy0 + 36.0, asz, 26.0);
             let x = cx0 + 36.0 + asz + 40.0;
             let w = cx0 + cw - 40.0 - x;
-            let label = match (st.playing, np.badge.is_empty()) {
-                (true, true) => "NOW PLAYING".to_string(),
-                (false, true) => "PAUSED".to_string(),
-                (p, false) => format!("{} · {}", if p { "NOW PLAYING" } else { "PAUSED" }, np.badge.to_uppercase()),
+            // (whether it plays shows in the button below: the quality gets the line to itself)
+            let label = match (np.badge.is_empty(), st.playing) {
+                (false, _) => np.badge.to_uppercase(),
+                (_, true) => "NOW PLAYING".to_string(),
+                _ => "PAUSED".to_string(),
             };
             let label = g.fit(F::Semi, size::CAPTION, &label, w);
             g.text(F::Semi, size::CAPTION, &label, x, cy0 + 70.0, 0x8cffffff, Align::Left);
@@ -772,12 +808,13 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let al = g.fit(F::Med, size::CAPTION, &sg.album, w);
                 g.text(F::Med, size::CAPTION, &al, x, cy0 + 194.0, 0x66ffffff, Align::Left);
             }
-            let py = cy0 + 270.0;
+            loved(g, &sg, x, cy0 + if sg.album.is_empty() || sg.album == sg.title { 196.0 } else { 226.0 }, Align::Left);
+            let py = cy0 + 272.0;
             bar(g, x, py, w, 4.0, frac(st), color::FILL2, color::WHITE, 0.0);
             hit(Act::Seek, x - 8.0, py - 18.0, w + 16.0, 40.0);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, py + 32.0, 0x8cffffff, Align::Left);
-            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, py + 32.0, 0x8cffffff, Align::Right);
+            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, py + 38.0, 0x8cffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, py + 38.0, 0x8cffffff, Align::Right);
             controls(g, st, x + w / 2.0, cy0 + 390.0, 0.8, false);
             // volume: a hairline between two small speakers
             let vy = cy0 + ch - 64.0;
@@ -787,10 +824,11 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Volume, x, vy - 22.0, w, 44.0);
             bar(g, l, vy - 2.0, r - l, 4.0, sys.volume() as f32 / 20.0, color::FILL2, color::WHITE, 0.0);
             // where it plays, small and grey
-            let (_, rn) = sys.audio_out();
+            let rn = route_text(sys);
             let rn = g.fit(F::Med, size::CAPTION, &rn, cw - 200.0);
             let tw = g.fonts.width(F::Med, size::CAPTION, &rn);
-            g.glyph(sys.audio_icon(), wf / 2.0 - tw / 2.0 - 16.0, cy0 + ch + 42.0, 20.0, color::TEXT2);
+            hit(Act::Route, wf / 2.0 - tw / 2.0 - 40.0, cy0 + ch + 20.0, tw + 64.0, 44.0);
+            g.glyph(route_icon(sys), wf / 2.0 - tw / 2.0 - 16.0, cy0 + ch + 42.0, 20.0, color::TEXT2);
             g.text(F::Med, size::CAPTION, &rn, wf / 2.0 + 4.0, cy0 + ch + 49.0, color::TEXT2, Align::Center);
         }
         // ---- Cover: the artwork fills the screen, details over a dark fade (iOS 27 hero)
@@ -803,13 +841,14 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.vgradient(0.0, 0.0, wf, 110.0, 0x80000000, 0x00000000);
             wd::status(g, sys, 48.0, wf - 48.0);
             let x = 56.0;
-            g.marquee(F::Bold, size::TITLE1, &sg.title, x, hf - 236.0, wf - 420.0, color::WHITE, Align::Left);
-            let a = g.fit(F::Semi, size::BODY, &format!("{} — {}", sg.artist, sg.album), wf - 420.0);
+            g.marquee(F::Bold, size::TITLE1, &sg.title, x, hf - 236.0, wf - 440.0, color::WHITE, Align::Left);
+            let a = g.fit(F::Semi, size::BODY, &format!("{} — {}", sg.artist, sg.album), wf - 440.0);
             g.text(F::Semi, size::BODY, &a, x, hf - 192.0, 0xccffffff, Align::Left);
-            controls(g, st, wf - 190.0, hf - 220.0, 1.0, true);
+            controls(g, st, wf - 206.0, hf - 220.0, 1.0, true);
             progress(g, st, x, hf - 140.0, wf - 2.0 * x, 8.0);
             route(g, sys, wf / 2.0, hf - 62.0);
-            badge(g, np, wf - x - 50.0, hf - 62.0, f32::INFINITY);
+            loved(g, &sg, x, hf - 62.0, Align::Left);
+            badge(g, np, wf, hf - 62.0, f32::INFINITY);
         }
         // ---- Glass: frosted landscape card (iOS Control Centre, expanded)
         2 => {
@@ -830,12 +869,13 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             bar(g, x, cy0 + 168.0, w, 10.0, frac(st), color::TEXT3, 0xf2ffffff, 0.0);
             hit(Act::Seek, x - 8.0, cy0 + 152.0, w + 16.0, 42.0);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, cy0 + 202.0, 0xb3ffffff, Align::Left);
-            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 202.0, 0xb3ffffff, Align::Right);
+            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, cy0 + 208.0, 0xb3ffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 208.0, 0xb3ffffff, Align::Right);
             controls(g, st, x + w / 2.0, cy0 + 280.0, 0.95, false);
             volume(g, sys, x, cy0 + 366.0, w);
             route(g, sys, x + w / 2.0, cy0 + 432.0);
-            badge(g, np, wf / 2.0, cy0 + ch + 50.0, f32::INFINITY);
+            loved(g, &sg, 56.0, cy0 + ch + 50.0, Align::Left);
+            badge(g, np, wf, cy0 + ch + 50.0, f32::INFINITY);
         }
         // ---- Minimal: big type, small artwork
         3 => {
@@ -843,12 +883,13 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             wd::status(g, sys, 48.0, wf - 48.0);
             let x = 64.0;
             art(g, np, x, 96.0, 150.0, 18.0);
-            g.text(F::Semi, size::CAPTION, if st.playing { "NOW PLAYING" } else { "PAUSED" }, x + 176.0, 150.0, np.accent, Align::Left);
+            g.text(F::Semi, size::CAPTION, if st.playing { "NOW PLAYING" } else { "PAUSED" }, x + 176.0, 130.0, crate::theme::accent_on_dark(), Align::Left);
             let al = g.fit(F::Med, size::CAPTION, &sg.album, wf - x - 240.0);
-            g.text(F::Med, size::CAPTION, &al, x + 176.0, 184.0, color::TEXT2, Align::Left);
-            badge(g, np, x + 176.0 + 104.0, 222.0, f32::INFINITY); // starts under the text, clear of the art
+            g.text(F::Med, size::CAPTION, &al, x + 176.0, 164.0, color::TEXT2, Align::Left);
+            badge_left(g, np, x + 176.0, 204.0, f32::INFINITY); // under the text
             g.marquee(F::Bold, 64.0, &sg.title, x, 380.0, wf - 2.0 * x, color::WHITE, Align::Left);
-            let a = g.fit(F::Semi, size::TITLE3, &sg.artist, wf - 2.0 * x);
+            let marks = loved(g, &sg, wf - x, 420.0, Align::Right);
+            let a = g.fit(F::Semi, size::TITLE3, &sg.artist, wf - 2.0 * x - marks - 20.0);
             g.text(F::Semi, size::TITLE3, &a, x, 432.0, 0xb3ffffff, Align::Left);
             progress(g, st, x, 500.0, wf - 2.0 * x, 6.0);
             controls(g, st, wf / 2.0, 610.0, 1.0, true);
@@ -864,21 +905,22 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             art(g, np, cx0 + 36.0, cy0 + 36.0, asz, 24.0);
             let x = cx0 + 36.0 + asz + 40.0;
             let w = cx0 + cw - 40.0 - x;
-            let (_, rn) = sys.audio_out();
+            let rn = route_text(sys);
             let src = g.fit(F::Semi, size::CAPTION, &rn, w - 60.0);
-            g.text(F::Semi, size::CAPTION, &src, x, cy0 + 72.0, 0x8cffffff, Align::Left);
-            airplay(g, x + w - 18.0, cy0 + 70.0, 36.0, 0xe6ffffff);
-            hit_c(Act::Route, x + w - 18.0, cy0 + 70.0, 30.0);
-            g.marquee(F::Bold, size::HEADLINE, &sg.title, x, cy0 + 112.0, w - 10.0, color::WHITE, Align::Left);
+            g.text(F::Semi, size::CAPTION, &src, x, cy0 + 66.0, 0x8cffffff, Align::Left);
+            airplay(g, x + w - 18.0, cy0 + 58.0, 36.0, 0xe6ffffff);
+            hit_c(Act::Route, x + w - 18.0, cy0 + 58.0, 30.0);
+            g.marquee(F::Bold, size::HEADLINE, &sg.title, x, cy0 + 116.0, w, color::WHITE, Align::Left);
             let sub = if sg.album.is_empty() || sg.album == sg.title { sg.artist.clone() } else { format!("{} — {}", sg.artist, sg.album) };
             let a = g.fit(F::Med, size::CAPTION, &sub, w);
-            g.text(F::Med, size::CAPTION, &a, x, cy0 + 146.0, 0xe6ffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &a, x, cy0 + 151.0, 0xe6ffffff, Align::Left);
+            loved(g, &sg, x, cy0 + 184.0, Align::Left);
             bar(g, x, cy0 + 232.0, w, 5.0, frac(st), 0x40ffffff, 0xd9ffffff, 9.0);
             hit(Act::Seek, x - 8.0, cy0 + 214.0, w + 16.0, 40.0);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, cy0 + 268.0, 0x8cffffff, Align::Left);
-            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 268.0, 0x8cffffff, Align::Right);
-            badge(g, np, x + w / 2.0, cy0 + 262.0, w - 160.0);
+            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), x, cy0 + 274.0, 0x8cffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), x + w, cy0 + 274.0, 0x8cffffff, Align::Right);
+            badge(g, np, x + w / 2.0, cy0 + 266.0, w - 160.0);
             controls(g, st, x + w / 2.0, cy0 + 372.0, 0.85, false);
             let vy = cy0 + 486.0;
             g.glyph("speaker", x + 10.0, vy, 22.0, color::TEXT2);
@@ -929,6 +971,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let al = g.fit(F::Med, size::TITLE3, &sg.album, tw);
                 g.text(F::Med, size::TITLE3, &al, x, 357.0, 0x80ffffff, Align::Left);
             }
+            loved(g, &sg, x, if sg.album.is_empty() || sg.album == sg.title { 346.0 } else { 412.0 }, Align::Left);
             // quality: Saran's sound mark, its name and the numbers (24-bit · 44.1 kHz)
             let lc = if st.error.is_some() { np.accent } else { 0xf2ffffff };
             let mut qx = 46.0;
@@ -943,8 +986,6 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             if !np.detail.is_empty() && st.error.is_none() {
                 g.text(F::Med, size::CAPTION, &np.detail, qx, 522.0, 0x80ffffff, Align::Left);
             }
-            star(g, 830.0, 510.0, 22.0, color::WHITE, sg.starred);
-            hit_c(Act::Star, 830.0, 510.0, 34.0);
             more(g, 938.0, 510.0, 22.0, color::WHITE);
             hit_c(Act::More, 938.0, 510.0, 34.0);
             // time + progress
@@ -955,7 +996,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit(Act::Seek, 38.0, 600.0, wf - 84.0, 50.0);
             // where it's playing, lyrics, up next
             let rn = route_text(sys);
-            g.glyph(sys.audio_icon(), 75.0, 688.0, 36.0, 0xccffffff);
+            g.glyph(route_icon(sys), 75.0, 688.0, 36.0, 0xccffffff);
             let r = g.fit(F::Med, size::BODY, &rn, 640.0);
             let rw = g.text(F::Med, size::BODY, &r, 123.0, 699.0, 0xccffffff, Align::Left);
             hit(Act::Route, 38.0, 664.0, rw + 92.0, 48.0);
@@ -988,6 +1029,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::Lyrics, cx0 + cw - 92.0, cy0 + 112.0, 36.0);
             let cyy = cy0 + 352.0;
             let c = wf / 2.0;
+            loved(g, &sg, x, cyy, Align::Left);
             hit_c(Act::Prev, c - 140.0, cyy, 46.0);
             hit_c(Act::Toggle, c, cyy, 50.0);
             hit_c(Act::Next, c + 140.0, cyy, 46.0);
@@ -996,7 +1038,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             if st.playing { g.pause(c, cyy, 64.0, color::WHITE) } else { g.play(c + 5.0, cyy, 66.0, color::WHITE) }
             g.skip(c + 140.0, cyy, 58.0, color::WHITE, true);
 
-            g.glyph(sys.audio_icon(), cx0 + cw - 96.0, cyy, 40.0, color::TEXT2);
+            g.glyph(route_icon(sys), cx0 + cw - 96.0, cyy, 40.0, color::TEXT2);
             badge(g, np, wf / 2.0, cy0 + ch + 54.0, f32::INFINITY);
         }
         // ---- Card: square dark music card
@@ -1007,11 +1049,12 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let (cx0, cy0) = (wf / 2.0 - cw / 2.0, 108.0);
             g.glass(cx0, cy0, cw, ch, 60.0);
             g.circle(cx0 + 72.0, cy0 + 72.0, 32.0, color::FILL2);
-            g.heart(cx0 + 72.0, cy0 + 72.0, 26.0, if sg.starred { np.accent } else { 0xccffffff });
+            g.heart(cx0 + 72.0, cy0 + 72.0, 26.0, love_ink(sg.starred));
             hit_c(Act::Star, cx0 + 72.0, cy0 + 72.0, 34.0);
+            g.text(F::Med, size::CAPTION, &wd::plays_text(sg.plays), cx0 + 118.0, cy0 + 81.0, 0xb3ffffff, Align::Left);
             hit_c(Act::Route, cx0 + cw - 72.0, cy0 + 72.0, 34.0);
             g.circle(cx0 + cw - 72.0, cy0 + 72.0, 32.0, color::FILL2);
-            g.glyph("speaker", cx0 + cw - 72.0, cy0 + 72.0, 26.0, 0xccffffff);
+            g.glyph(route_icon(sys), cx0 + cw - 72.0, cy0 + 72.0, 26.0, 0xccffffff);
             let asz = 230.0;
             let (ax, ay) = (cx0 + 44.0, cy0 + 170.0);
             art(g, np, ax, ay, asz, 20.0);
@@ -1019,7 +1062,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let tw = cx0 + cw - 40.0 - tx;
             let a = g.fit(F::Med, size::CAPTION, &sg.artist, tw);
             g.text(F::Med, size::CAPTION, &a, tx, ay + 30.0, color::TEXT2, Align::Left);
-            for (k, l) in wd::wrap(g, F::Bold, size::HEADLINE, &sg.title, tw, 3).iter().enumerate() {
+            for (k, l) in wd::wrap(g, F::Bold, size::HEADLINE, &sg.title, tw, 2).iter().enumerate() {
                 g.text(F::Bold, size::HEADLINE, l, tx, ay + 74.0 + k as f32 * 38.0, color::WHITE, Align::Left);
             }
             let by = ay + asz - 38.0;
@@ -1052,8 +1095,8 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
         10 => {
             wd::backdrop(g, np.bg, np.accent, 0x40000000);
             wd::status(g, sys, 48.0, wf - 48.0);
-            let (rk, rn) = sys.audio_out();
-            g.glyph(if rk == "speaker" { "speaker" } else { rk }, 514.0, 44.0, 26.0, 0xb3ffffff);
+            let rn = route_text(sys);
+            g.glyph(route_icon(sys), 514.0, 44.0, 26.0, 0xb3ffffff);
             let r = g.fit(F::Semi, size::CAPTION, &rn, 300.0);
             let rw = g.text(F::Semi, size::CAPTION, &r, 536.0, 52.0, 0xb3ffffff, Align::Left);
             hit(Act::Route, 498.0, 26.0, rw + 50.0, 38.0);
@@ -1063,13 +1106,14 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             g.marquee(F::Bold, size::BODY, &sg.title, lx, 384.0, 2.0 * (lx - 48.0), color::WHITE, Align::Center);
             let a = g.fit(F::Med, size::CAPTION, &sg.artist, 2.0 * (lx - 48.0));
             g.text(F::Med, size::CAPTION, &a, lx, 416.0, 0xb3ffffff, Align::Center);
+            g.text(F::Med, size::CAPTION, &wd::plays_text(sg.plays), lx, 448.0, 0x99ffffff, Align::Center);
             let (px, pw) = (48.0, 2.0 * lx - 96.0);
-            bar(g, px, 468.0, pw, 7.0, frac(st), color::FILL, 0xe6ffffff, 0.0);
-            hit(Act::Seek, px - 8.0, 452.0, pw + 16.0, 38.0);
+            bar(g, px, 474.0, pw, 7.0, frac(st), color::FILL, 0xe6ffffff, 0.0);
+            hit(Act::Seek, px - 8.0, 458.0, pw + 16.0, 38.0);
             let dur = st.duration.max(1.0);
-            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), px, 510.0, 0xb3ffffff, Align::Left);
-            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), px + pw, 510.0, 0xb3ffffff, Align::Right);
-            badge(g, np, lx, 502.0, pw - 160.0);
+            g.text(F::Med, size::CAPTION, &mmss(st.position.min(dur)), px, 516.0, 0xb3ffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), px + pw, 516.0, 0xb3ffffff, Align::Right);
+            badge(g, np, lx, 508.0, pw - 160.0);
             let cy = 590.0;
             hit_c(Act::Prev, lx - 116.0, cy, 42.0);
             hit_c(Act::Toggle, lx, cy, 50.0);
@@ -1090,7 +1134,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                             g.text(F::Bold, size::MARK, "1", bx, by + 5.0, color::WHITE, Align::Center);
                         }
                     }
-                    _ => g.heart(bx, by, 28.0, if sg.starred { np.accent } else { color::WHITE }),
+                    _ => g.heart(bx, by, 28.0, love_ink(sg.starred)),
                 }
             }
             lyrics_column(g, st, 500.0, wf - 48.0);
@@ -1108,7 +1152,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 Some(img) => g.image(img, x, y, s, s, 58.0, 1.0),
                 None => g.pill(x, y, s, s, 58.0, 0xff2c2c30),
             }
-            g.vgradient(x, y + s * 0.55, s, s * 0.45 - 30.0, 0x00000000, 0x8c000000);
+            g.vgradient(x, y + s * 0.55, s, s * 0.45 - 30.0, 0x00000000, 0xd9000000);
             g.pill(x, y + s - 60.0, s, 60.0, 58.0, 0x00000000);
             // name pill: little round art, artist + album
             let pw = 340.0;
@@ -1127,13 +1171,14 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             hit_c(Act::More, c1, cy, 44.0);
             g.glass(c2 - 42.0, cy - 42.0, 84.0, 84.0, 42.0);
             g.pill(c2 - 42.0, cy - 42.0, 84.0, 84.0, 42.0, 0x4d000000);
-            g.heart(c2, cy, 32.0, if sg.starred { np.accent } else { color::WHITE });
+            g.heart(c2, cy, 32.0, love_ink(sg.starred));
             hit_c(Act::Star, c2, cy, 44.0);
             // time + bar + controls
             let dur = st.duration.max(1.0);
             let (bx, bw) = (x + 40.0, s - 80.0);
             g.text(F::Semi, size::CAPTION, &mmss(st.position.min(dur)), bx, y + s - 168.0, color::WHITE, Align::Left);
             g.text(F::Semi, size::CAPTION, &crate::left(st.duration, st.position.min(dur)), bx + bw, y + s - 168.0, color::WHITE, Align::Right);
+            g.text(F::Semi, size::CAPTION, &wd::plays_text(sg.plays), wf / 2.0, y + s - 168.0, color::WHITE, Align::Center);
             bar(g, bx, y + s - 146.0, bw, 6.0, frac(st), color::TEXT3, color::WHITE, 0.0);
             hit(Act::Seek, bx - 8.0, y + s - 164.0, bw + 16.0, 40.0);
             let ccy = y + s - 72.0;
@@ -1161,17 +1206,17 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             art(g, np, acx - size / 2.0, acy - size / 2.0, size, 30.0);
             let x = m + asz + 56.0;
             let w = wf - m - x;
-            g.marquee(F::Bold, size::TITLE3, &sg.title, x, 236.0, w - 50.0, color::WHITE, Align::Left);
-            g.heart(wf - m - 14.0, 224.0, 26.0, if sg.starred { np.accent } else { color::TEXT3 });
-            hit_c(Act::Star, wf - m - 14.0, 224.0, 28.0);
+            g.marquee(F::Bold, size::TITLE3, &sg.title, x, 236.0, w, color::WHITE, Align::Left);
             let a = g.fit(F::Semi, size::BODY, &sg.artist, w);
             g.text(F::Semi, size::BODY, &a, x, 276.0, 0xb3ffffff, Align::Left);
             if !sg.album.is_empty() && sg.album != sg.artist && sg.album != sg.title {
                 let al = g.fit(F::Med, size::CAPTION, &sg.album, w);
                 g.text(F::Med, size::CAPTION, &al, x, 310.0, 0x80ffffff, Align::Left);
             }
+            let has_album = !sg.album.is_empty() && sg.album != sg.artist && sg.album != sg.title;
+            loved(g, &sg, x, if has_album { 344.0 } else { 314.0 }, Align::Left);
             progress(g, st, x, 388.0, w, 8.0);
-            badge(g, np, x + w / 2.0, 444.0, f32::INFINITY);
+            badge(g, np, x + w / 2.0, 454.0, f32::INFINITY);
             controls(g, st, x + w / 2.0, 520.0, 1.0, false);
             volume(g, sys, x, 600.0, w);
             route(g, sys, x + w / 2.0, 652.0);
@@ -1192,12 +1237,11 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
             let asz = 290.0;
             art(g, np, wf / 2.0 - asz / 2.0, cy0 + 30.0, asz, 24.0);
             let (x, w) = (cx0 + 40.0, cw - 80.0);
-            g.marquee(F::Bold, size::BODY, &sg.title, x, cy0 + 370.0, w - 90.0, color::WHITE, Align::Left);
-            g.heart(x + w - 62.0, cy0 + 360.0, 24.0, if sg.starred { np.accent } else { 0x66ffffff });
-            hit_c(Act::Star, x + w - 62.0, cy0 + 360.0, 24.0);
+            g.marquee(F::Bold, size::BODY, &sg.title, x, cy0 + 370.0, w - 56.0, color::WHITE, Align::Left);
             g.text(F::Bold, size::CAPTION, "•••", x + w, cy0 + 364.0, color::TEXT2, Align::Right);
             hit_c(Act::More, x + w - 16.0, cy0 + 358.0, 24.0);
-            let a = g.fit(F::Semi, size::CAPTION, &sg.artist, w);
+            let marks = loved(g, &sg, x + w, cy0 + 393.0, Align::Right);
+            let a = g.fit(F::Semi, size::CAPTION, &sg.artist, w - marks - 16.0);
             g.text(F::Semi, size::CAPTION, &a, x, cy0 + 402.0, 0xb3ffffff, Align::Left);
             progress(g, st, x, cy0 + 430.0, w, 8.0);
             controls(g, st, wf / 2.0, cy0 + 520.0, 0.85, false);
@@ -1223,6 +1267,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 let on = sg.starred;
                 star(g, x + 16.0 + k as f32 * 36.0, py0 + 150.0, 14.0, if on { 0xffffc93c } else { 0x55ffffff }, true);
             }
+            g.text(F::Med, size::CAPTION, &wd::plays_text(sg.plays), x + w, py0 + 159.0, 0xffcfcfcf, Align::Right);
             let vy = py0 + 220.0;
             g.glyph("speaker", x + 12.0, vy, 24.0, 0xffcfcfcf);
             g.glyph("speaker", x + w - 12.0, vy, 30.0, 0xffcfcfcf);
@@ -1773,21 +1818,28 @@ impl NpUi {
     fn draw_queue(&mut self, g: &mut Gfx, np: &Np) {
         let st = np.st;
         Self::sheet_bg(g, np, "Up Next", &format!("{} songs", self.queue.len()));
-        let row = 64.0;
-        let top = 140.0;
+        let row = 78.0;
+        let top = 136.0;
         let vis = ((H as f32 - top - 70.0) / row) as usize;
         let start = self.osel.saturating_sub(vis / 2).min(self.queue.len().saturating_sub(vis));
+        let right = W as f32 - 64.0;
         for (k, sg) in self.queue.iter().enumerate().skip(start).take(vis) {
             let y = top + (k - start) as f32 * row;
             if k == self.osel {
-                g.pill(40.0, y, W as f32 - 80.0, row - 6.0, 18.0, color::FILL);
+                g.pill(40.0, y, W as f32 - 80.0, row - 6.0, 22.0, color::FILL);
             }
             let playing = k == st.index;
-            let n = if playing { "▶".to_string() } else { format!("{}", k + 1) };
-            g.text(F::Semi, size::CAPTION, &n, 90.0, y + 38.0, if playing { np.accent } else { 0x80ffffff }, Align::Center);
-            g.marquee(F::Semi, size::CAPTION, &sg.title, 130.0, y + 39.0, 560.0, color::WHITE, Align::Left);
-            let a = g.fit(F::Med, size::CAPTION, &sg.artist, 260.0);
-            g.text(F::Med, size::CAPTION, &a, W as f32 - 64.0, y + 39.0, color::TEXT2, Align::Right);
+            let ink = crate::theme::accent_on_dark();
+            if playing {
+                g.play(92.0, y + 36.0, 22.0, ink);
+            } else {
+                g.text(F::Semi, size::CAPTION, &format!("{}", k + 1), 90.0, y + 45.0, 0x80ffffff, Align::Center);
+            }
+            let tw = right - 130.0 - wd::song_marks(g, sg.starred, false, sg.plays, right, y + 36.0) - 16.0;
+            let t = g.fit(F::Semi, size::CAPTION, &sg.title, tw);
+            g.text(F::Semi, size::CAPTION, &t, 130.0, y + 32.0, if playing { ink } else { color::WHITE }, Align::Left);
+            let a = g.fit(F::Med, size::CAPTION, &sg.artist, tw);
+            g.text(F::Med, size::CAPTION, &a, 130.0, y + 61.0, color::TEXT2, Align::Left);
         }
         wd::hints(g, &[("A", "Play")], &[("B", "Close")]);
     }
@@ -1914,7 +1966,9 @@ impl NpUi {
         }
         let t = g.fit(F::Bold, size::CAPTION, &title, w - 140.0);
         g.text(F::Bold, size::CAPTION, &t, x + 108.0, y + 52.0, color::WHITE, Align::Left);
-        let a = g.fit(F::Med, size::CAPTION, &artist, w - 140.0);
+        let plays = wd::plays_text(st.song.as_ref().map_or(0, |s| s.plays));
+        let pw = g.text(F::Med, size::CAPTION, &plays, x + w - 32.0, y + 80.0, color::TEXT2, Align::Right);
+        let a = g.fit(F::Med, size::CAPTION, &artist, w - 140.0 - if plays.is_empty() { 0.0 } else { pw + 14.0 });
         g.text(F::Med, size::CAPTION, &a, x + 108.0, y + 80.0, color::TEXT2, Align::Left);
         let starred = st.song.as_ref().map(|s| s.starred).unwrap_or(false);
         for (k, label) in MORE.iter().enumerate() {
@@ -1933,12 +1987,28 @@ impl NpUi {
             if k == 5 {
                 repeat(g, x + w - 48.0, ry + 29.0, 28.0, 0xccffffff);
             } else if k == 0 {
-                g.heart(x + w - 48.0, ry + 29.0, 24.0, if starred { np.accent } else { 0xccffffff });
+                g.heart(x + w - 48.0, ry + 29.0, 24.0, if starred { love_ink(true) } else { 0xccffffff });
             } else {
                 g.glyph(gl, x + w - 48.0, ry + 29.0, 28.0, 0xccffffff);
             }
         }
         wd::hints(g, &[("A", "Choose")], &[("B", "Close")]);
+    }
+}
+
+/// For the PC preview only: Up Next, for the Queue style and its sheet.
+#[doc(hidden)]
+pub fn preview_queue(st: &State, songs: Vec<crate::ipc::Song>) {
+    QUEUE.with(|q| *q.borrow_mut() = (st.serial, st.index, songs));
+}
+
+impl NpUi {
+    /// For the PC preview only: open the Up Next (true) or ••• sheet.
+    #[doc(hidden)]
+    pub fn preview_sheet(&mut self, songs: Option<Vec<crate::ipc::Song>>) {
+        self.sheet = if songs.is_some() { Sheet::Queue } else { Sheet::More };
+        self.osel = 3;
+        self.queue = songs.unwrap_or_default();
     }
 }
 

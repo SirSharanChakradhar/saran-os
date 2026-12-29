@@ -8,7 +8,7 @@ fn main() {
     let art = gfx::decode(&std::fs::read(cover).unwrap(), 600).unwrap();
     let bg = gfx::backdrop(&art);
     let sys = saranpod_ui::sys::Sys::new();
-    let st = State {
+    let mut st = State {
         song: Some(Song { id: "1".into(), title: a.get(4).cloned().unwrap_or("Good Days".into()), artist: a.get(5).cloned().unwrap_or("SZA".into()), album: a.get(6).cloned().unwrap_or("SOS".into()), cover: "c".into(), suffix: "flac".into(), duration: 241, starred: true, bits: 24, rate: 96000, kbps: 2800, plays: 124, ..Default::default() }),
         next: Some(Song { title: "Blue hour".into(), artist: "Lena Ortiz".into(), ..Default::default() }),
         index: 2, count: 12, playing: true, position: 83.0, duration: 241.0, loaded: 0.7, ..Default::default()
@@ -16,10 +16,26 @@ fn main() {
     let words = ["Tholi velugula thalupulu theravaga", "Vidhinikamaarchaga varamulu kosaraga raa", "Idi kalakaadu nizamani okapari", "Gaganame dhigi bhuvikedhuraina", "Hrudayamu tholi parichayamuna", "Magidi magidi", "Nee kosame naa prathi kshanam"];
     saranpod_ui::nowplaying::preview_lyrics("1", words.iter().enumerate().map(|(i, w)| (i as i64 * 20000, w.to_string())).collect());
     let (badge, detail) = saranpod_ui::nowplaying::quality(st.song.as_ref().unwrap(), None);
+    if std::env::var("PLAIN").is_ok() {
+        // never played, not loved, on a TV
+        st.route = "Living Room TV with a long name".into();
+        let s = st.song.as_mut().unwrap();
+        (s.starred, s.plays) = (false, 0);
+    }
+    let mut songs: Vec<Song> = (0..12).map(|i| Song { id: format!("q{i}"), title: ["Neeli Neeli", "Despacito (feat. Justin Bieber) [Remix]", "Rival"][i % 3].into(), artist: ["Sri Lekha, Mallikarjun", "SZA", "Ruelle"][i % 3].into(), duration: 187 + i as u32 * 9, starred: i % 2 == 0, plays: [0, 7, 151, 1][i % 4], ..Default::default() }).collect();
+    songs[st.index] = st.song.clone().unwrap();
+    saranpod_ui::nowplaying::preview_queue(&st, songs.clone());
     for style in 0..saranpod_ui::nowplaying::STYLES.len() {
         let np = saranpod_ui::nowplaying::Np { st: &st, art: Some(&art), bg: Some(&bg), accent: gfx::RED, badge: badge.clone(), detail: detail.clone() };
         let _ = saranpod_ui::nowplaying::draw(&mut g, &sys, style, &np);
         save(&g, &format!("{out}/np{style}.png"));
+    }
+    let mut ui = saranpod_ui::nowplaying::NpUi::new();
+    for (name, q) in [("queue", Some(songs.clone())), ("more", None)] {
+        let np = saranpod_ui::nowplaying::Np { st: &st, art: Some(&art), bg: Some(&bg), accent: gfx::RED, badge: badge.clone(), detail: detail.clone() };
+        ui.preview_sheet(q);
+        ui.draw(&mut g, &sys, 0, &np);
+        save(&g, &format!("{out}/np_{name}.png"));
     }
     g.blit(&bg);
     g.glass_text(F::Bold, 50.0, "Widgets", 48.0, 126.0, 0xffffffff, Align::Left);

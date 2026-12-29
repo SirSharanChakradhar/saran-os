@@ -1750,6 +1750,7 @@ fn switch(g: &mut Gfx, rx: f32, cy: f32, on: bool) {
 fn slider(g: &mut Gfx, x0: f32, x1: f32, cy: f32, v: i32, lo: i32, hi: i32, accent: u32, on: bool) {
     let t = (v - lo) as f32 / (hi - lo).max(1) as f32;
     let noir = gfx::noir();
+    let accent = if mode::light() { accent } else { gfx::lighten(accent, 110) }; // a deep accent still shows
     let th = if noir { 6.0 } else { 8.0 };
     g.pill(x0, cy - th / 2.0, x1 - x0, th, th / 2.0, color::FILL);
     let kx = x0 + (x1 - x0) * t;

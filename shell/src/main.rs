@@ -2890,7 +2890,7 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
             let on = app.sys.wifi();
             let r = (h * 0.17).min(36.0);
             let cy = y + h * 0.36;
-            g.circle(cx, cy, r, if on { c(color::BLUE) } else { color::FILL });
+            g.circle(cx, cy, r, if on { c(saranpod_ui::theme::accent()) } else { color::FILL });
             g.glyph("wifi", cx, cy, r * 0.95, if on && noir { color::BLACK } else { color::WHITE });
             g.text(F::Semi, size::CAPTION, if on { "Connected" } else { "Not connected" }, cx, y + h * 0.72, color::WHITE, Align::Center);
             let ip = if on && !st.ip.is_empty() { st.ip.clone() } else { "Wi-Fi".into() };
@@ -3198,7 +3198,7 @@ fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
             }
             if on { color::BLACK } else { color::WHITE }
         } else {
-            g.circle(cx, cy, r, if on { color::BLUE } else { off_fill });
+            g.circle(cx, cy, r, if on { lit_c } else { off_fill });
             color::WHITE
         }
     };

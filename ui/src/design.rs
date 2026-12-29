@@ -63,6 +63,8 @@ pub mod color {
     pub const DIM_ART: u32 = 0xc8000000;
     /// Over the moving album wall: dark enough for text in front.
     pub const WALL_DIM: u32 = 0xd0000000;
+    /// over the album wall in light mode, on top of WALL_DIM (black here: light mode turns it white)
+    pub const WALL_MILK: u32 = 0x80000000;
     /// Behind text that sits straight on the wallpaper.
     pub const SHADOW: u32 = 0x59000000;
     /// a solid card turned to glass (no mode)
@@ -166,7 +168,7 @@ fn light_glass(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, tint: u32) {
     let body = if tint == NONE { 0x1fffffff } else { tint };
     // light mode: milk glass for a card, the same clear glass for an icon's tile
     let body = if crate::mode::clear() && tint == WIDGET_TINT {
-        gfx::CLEAR_GLASS
+        g.clear_body(x, y, w, h)
     } else if crate::mode::light() && !crate::mode::kept() && tint == WIDGET_TINT { (((gfx::DAY_GLASS * 255.0) as u32) << 24) | color::RGB } else { body };
     let _keep = crate::mode::as_is();
     g.pill(x, y, w, h, r, body);

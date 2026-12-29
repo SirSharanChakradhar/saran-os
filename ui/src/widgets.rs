@@ -776,3 +776,34 @@ fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], hor
         hints(g, &rest, &[]);
     }
 }
+
+/// "124 plays", or nothing for a song never played (or whose count isn't known).
+pub fn plays_text(n: u32) -> String {
+    match n {
+        0 => String::new(),
+        1 => "1 play".to_string(),
+        n => format!("{n} plays"),
+    }
+}
+
+/// The marks at the right end of a song row, in columns that line up from row to row: the
+/// heart (loved) at the edge, how often you played it before that, and an arrow when the song
+/// is on this Brick. Returns the room taken.
+pub fn song_marks(g: &mut Gfx, loved: bool, here: bool, plays: u32, right: f32, cy: f32) -> f32 {
+    if loved {
+        // (on a dark page the accent is lightened, or a deep one would sink into it)
+        let page_dark = crate::mode::kept() || !crate::mode::light();
+        g.heart(right - 12.0, cy, 22.0, if page_dark { crate::theme::accent_on_dark() } else { crate::theme::accent() });
+    }
+    let mut x = right - 34.0;
+    let t = plays_text(plays);
+    if !t.is_empty() {
+        x -= g.text(F::Med, size::CAPTION, &t, x, cy + 9.0, color::TEXT2, Align::Right) + 12.0;
+    }
+    if here {
+        g.circle(x - 13.0, cy, 13.0, color::FILL);
+        g.arrow(x - 13.0, cy, 12.0, color::WHITE, "down");
+        x -= 38.0;
+    }
+    right - x
+}

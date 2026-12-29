@@ -721,10 +721,15 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
                 (e.title.clone(), if song { e.sub.clone() } else { String::new() }, !song, playing, marks)
             }
         };
+        let plays = match &app.stack.last().unwrap().rows[i] {
+            Row::E(Entry { kind: Kind::Song(s), .. }) => s.plays,
+            _ => 0,
+        };
         if i == sel {
             g.glass(26.0, y, ax - 26.0, rh - 8.0, (rh - 8.0) / 2.0);
         }
-        let w = ax - 56.0 - 60.0 - if marks.0 || marks.1 { 50.0 } else { 0.0 };
+        let took = if more { 60.0 } else { wd::song_marks(g, marks.0, marks.1, plays, ax - 30.0, y + 39.0) + 46.0 };
+        let w = ax - 56.0 - took;
         if sub.is_empty() {
             let l = g.fit(F::Semi, size::TITLE3, &label, w);
             g.text(F::Semi, size::TITLE3, &l, 56.0, y + 51.0, if playing { saranpod_ui::theme::accent() } else { color::WHITE }, Align::Left);
@@ -737,33 +742,12 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
         if more {
             g.arrow(ax - 34.0, y + 39.0, 18.0, 0x73ffffff, "right");
         }
-        song_marks(g, marks, 0, ax - 22.0, y + 39.0);
     }
     let _ = RAIL_EDGE;
     music_rail(g, app);
     if !app.sys.wifi() && !api::no_server() {
         wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
     }
-}
-
-/// Small marks at the right end of a song row: loved (pink heart), on this Brick (arrow down).
-/// With how often you played it, before them. Returns the room it all took.
-pub(crate) fn song_marks(g: &mut Gfx, (loved, dl): (bool, bool), plays: u32, right: f32, cy: f32) -> f32 {
-    let mut x = right - 12.0;
-    if dl {
-        g.circle(x, cy, 13.0, 0x40ffffff);
-        g.arrow(x, cy, 12.0, color::WHITE, "down");
-        x -= 34.0;
-    }
-    if loved {
-        g.heart(x, cy, 22.0, 0xffff375f);
-        x -= 34.0;
-    }
-    if plays > 0 {
-        let t = format!("{plays} play{}", if plays == 1 { "" } else { "s" });
-        x -= g.text(F::Med, size::CAPTION, &t, x + 12.0, cy + 9.0, color::TEXT2, Align::Right) + 10.0;
-    }
-    right - 12.0 - x
 }
 
 /// An album or playlist, as in Music on iOS 27: the big cover and its name on the left, the
@@ -809,7 +793,14 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
     let back = if app.stack.len() > 1 { app.stack[app.stack.len() - 2].title.clone() } else { String::new() };
     let b = g.fit(F::Semi, size::CAPTION, &back, s + 40.0);
     g.text(F::Semi, size::CAPTION, &b, 44.0, 438.0, saranpod_ui::theme::accent(), Align::Left);
-    g.text(F::Med, size::CAPTION, &format!("{count} song{}", if count == 1 { "" } else { "s" }), 44.0, 472.0, 0xa6ffffff, Align::Left);
+    // how many songs, and how often you played them in all
+    let total: u32 = app.stack.last().unwrap().songs().iter().map(|s| s.plays).sum();
+    let mut line = format!("{count} song{}", if count == 1 { "" } else { "s" });
+    if total > 0 {
+        line = format!("{line} · {}", wd::plays_text(total));
+    }
+    let line = g.fit(F::Med, size::CAPTION, &line, s + 40.0);
+    g.text(F::Med, size::CAPTION, &line, 44.0, 472.0, 0xa6ffffff, Align::Left);
 
     let lx = 360.0;
     let right = RAIL_EDGE;
@@ -864,7 +855,7 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         let num = format!("{}", i - first_song + 1);
         g.text(F::Med, size::CAPTION, &num, lx + 22.0, ry + 49.0, if playing { saranpod_ui::theme::accent() } else { 0x73ffffff }, Align::Center);
         let plays = if let Kind::Song(s) = &e.kind { s.plays } else { 0 };
-        let took = song_marks(g, marks, plays, right - 10.0, ry + 39.0);
+        let took = wd::song_marks(g, marks.0, marks.1, plays, right - 10.0, ry + 39.0);
         let tw = right - lx - 70.0 - took;
         let tt = g.fit(F::Semi, size::BODY, &t, tw);
         g.text(F::Semi, size::BODY, &tt, lx + 56.0, ry + if sub.is_empty() { 50.0 } else { 38.0 }, if playing { saranpod_ui::theme::accent() } else { color::WHITE }, Align::Left);

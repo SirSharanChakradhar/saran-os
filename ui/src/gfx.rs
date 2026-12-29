@@ -20,6 +20,8 @@ const DARK_INK_FROM: u32 = 112;
 pub const DAY_GLASS: f32 = 0.62;
 /// A card's glass in no mode: barely there.
 pub const CLEAR_GLASS: u32 = 0x1fffffff;
+/// Natural mode: dark ink from this brightness up.
+const CLEAR_INK_FROM: u32 = 150;
 
 pub fn paint(argb: u32) -> Paint<'static> {
     let mut p = Paint::default();
@@ -529,7 +531,7 @@ fn fingerprint(img: &Pixmap) -> u64 {
     h
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Align {
     Left,
     Center,
@@ -618,9 +620,19 @@ impl Gfx {
         self.layered(1, x, y, w, h, r, 20.0, Self::glass_raw);
     }
 
+    /// Natural mode: what a pane of clear glass needs so that everything on it reads in ONE ink:
+    /// nothing over a dark picture, a light smoke over a mixed one, milk over a bright one.
+    pub(crate) fn clear_body(&self, x: f32, y: f32, w: f32, h: f32) -> u32 {
+        match self.seen(x, y, w, h) {
+            Some((l, _)) if l > CLEAR_INK_FROM => 0x80ffffff,
+            Some((l, _)) if l >= 30 => 0x73000000,
+            _ => CLEAR_GLASS,
+        }
+    }
+
     fn glass_raw(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         let body = if crate::mode::clear() {
-            CLEAR_GLASS
+            self.clear_body(x, y, w, h)
         } else if crate::mode::light() && !crate::mode::kept() {
             (((DAY_GLASS * 255.0) as u32) << 24) | color::RGB
         } else {
@@ -786,6 +798,9 @@ impl Gfx {
         if clear {
             sh.tint = 0.0; // no mode: only the glass itself
         }
+        // …and the smoke or milk its text needs: (how much, towards what)
+        let body = if clear { self.clear_body(x, y, w, h) } else { 0 };
+        let (fog, fog_to) = if body >> 24 > 0x40 { ((body >> 24) as f32 / 255.0, (body & 255) as f32 / 255.0) } else { (0.0, 0.0) };
         let tint = tinted();
         let blur_r = if tint { sh.blur.max(6) } else { sh.blur };
         self.shadow(x, y, w, h, r, 0.6);
@@ -833,7 +848,7 @@ impl Gfx {
                 // cheap test first: deep inside with nothing to do
                 let qx = px.abs() - bx + r;
                 let qy = py.abs() - by + r;
-                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && !day && blur_r == 0 {
+                if qx <= 0.0 && qy <= 0.0 && -(qx.max(qy) - r) > band && sh.tint <= 0.0 && !day && fog == 0.0 && blur_r == 0 {
                     continue;
                 }
                 let (d, nx, ny) = sq_sdf(px, py, bx, by, r, n);
@@ -878,7 +893,7 @@ impl Gfx {
                     for v in c.iter_mut() {
                         let s = (lum + (*v - lum) * 1.45).max(0.0) / 255.0;
                         // (light mode: into 64-97 %, for dark text)
-                        let m = if clear { s.min(1.0) } else if day { 0.64 + s.min(1.0) * 0.33 } else { 0.06 + s * 0.46 } * (1.0 - dark);
+                        let m = if clear { s.min(1.0) * (1.0 - fog) + fog_to * fog } else if day { 0.64 + s.min(1.0) * 0.33 } else { 0.06 + s * 0.46 } * (1.0 - dark);
                         *v = (m + (1.0 - m) * lit) * 255.0;
                     }
                 } else if day {
@@ -886,6 +901,10 @@ impl Gfx {
                     let k = sh.tint.max(DAY_GLASS);
                     for v in c.iter_mut() {
                         *v += (255.0 - *v) * k;
+                    }
+                } else if clear {
+                    for v in c.iter_mut() {
+                        *v += (255.0 * fog_to - *v) * fog;
                     }
                 } else {
                     // tint: towards black
@@ -1023,9 +1042,9 @@ impl Gfx {
     }
 
     pub fn backdrop_layer(&mut self, img: &Pixmap, shade: u32) {
-        // no mode: the picture itself, softened instead of shaded so that text reads on it
+        // no mode: the picture itself, softened, and shaded only enough for one ink all over
         let soft = crate::mode::clear() && shade >> 24 != 0;
-        let shade = if soft { 0x01000000 } else { crate::mode::veil(shade) };
+        let shade = if soft { 0x59000000 } else { crate::mode::veil(shade) };
         let _keep = crate::mode::as_is();
         let key = (fingerprint(img), W, H, shade | 0x8000_0000);
         if !self.scaled.contains_key(&key) {
@@ -1944,7 +1963,7 @@ impl Gfx {
 
     /// Is what is in this box light enough for dark ink? White is kept for longer in dark mode.
     pub fn wants_dark(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
-        self.seen(x, y, w, h).is_some_and(|s| s.0 > if crate::mode::light() { DARK_INK_FROM } else if crate::mode::clear() { 140 } else { 170 })
+        self.seen(x, y, w, h).is_some_and(|s| s.0 > if crate::mode::light() { DARK_INK_FROM } else if crate::mode::clear() { CLEAR_INK_FROM } else { 170 })
     }
 
     /// The ink for text or a mark in this box. A colour is made deeper on something light and
@@ -1961,7 +1980,7 @@ impl Gfx {
         }
         let Some((lum, spread)) = self.seen(x, y, w, h) else { return (c, mode::as_is()) };
         // on a coloured badge or button white reads well until it is quite pale
-        let on_light = lum > if spread > 90 { 165 } else { DARK_INK_FROM };
+        let on_light = lum > if spread > 90 { 165 } else if mode::clear() { CLEAR_INK_FROM } else { DARK_INK_FROM };
         let light_ink = mode::luma(c) > 127;
         if own {
             if faint && lum < 80 {
@@ -2375,6 +2394,7 @@ pub fn decode(bytes: &[u8], max: u32) -> Option<Pixmap> {
 
 /// Full-screen blurred, darkened backdrop from a cover.
 pub fn backdrop(cover: &Pixmap) -> Pixmap {
+    let _keep = crate::mode::as_is(); // Now Playing and its sheets are dark in every mode
     let mut small = Pixmap::new(64, 48).unwrap();
     let s = (64.0 / cover.width() as f32).max(48.0 / cover.height() as f32);
     let tx = (64.0 - cover.width() as f32 * s) / 2.0;
@@ -2384,9 +2404,7 @@ pub fn backdrop(cover: &Pixmap) -> Pixmap {
     let mut big = Pixmap::new(W, H).unwrap();
     let k = W as f32 / 64.0;
     big.draw_pixmap(0, 0, small.as_ref(), &PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() }, Transform::from_scale(k, H as f32 / 48.0), None);
-    if !crate::mode::clear() {
-        big.fill_rect(Rect::from_xywh(0.0, 0.0, W as f32, H as f32).unwrap(), &paint(0x73000000), Transform::identity(), None);
-    }
+    big.fill_rect(Rect::from_xywh(0.0, 0.0, W as f32, H as f32).unwrap(), &paint(0x73000000), Transform::identity(), None);
     big
 }
 
