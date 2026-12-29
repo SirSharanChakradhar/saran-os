@@ -76,6 +76,9 @@ code{font:500 .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--
 details{border-top:1px solid var(--line);padding:16px 0}
 summary{font-weight:700;font-size:19px;cursor:pointer}
 .nums{display:flex;flex-wrap:wrap;gap:28px 56px;margin:32px 0 8px}
+.four{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.feat ul{margin:.6em 0 0;padding:0;list-style:none;color:var(--soft);font-size:17px}
+.feat li{padding:7px 0;border-top:1px solid var(--line)}
 .nums b{display:block;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.03em}
 footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 @media(max-width:900px){.hero,.big{grid-template-columns:minmax(0,1fr);gap:32px}.hero{padding-top:8px}header a.h{display:none}section{padding-top:60px}}
@@ -83,7 +86,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </style>
 </head>
 <body>
-<header><b><img src="icon.png" alt="">Saran OS</b><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
+<header><b><img src="icon.png" alt="">Saran OS</b><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
 <main>
 <section class="hero" style="padding-top:12px">
 <div>
@@ -150,6 +153,50 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 </section>
 
+<section id="speed">
+<h2>How fast is it?</h2>
+<p>The Brick is a small machine with about 1 GB of memory, so Saran has to be careful with it. These numbers were measured on a real Brick in December 2026.</p>
+<div class="nums four"><div><b>1%</b><span class="soft">of the processor while the screen is still.<br>It was 10% before tuning.</span></div><div><b>0.1 s</b><span class="soft">from a press on Home<br>to the new picture</span></div><div><b>15 MB</b><span class="soft">to download,<br>30 MB once unpacked</span></div><div><b>30 s</b><span class="soft">to install,<br>then it restarts into Saran</span></div></div>
+<div class="shots">
+<div><h3>It rests when you do</h3><p class="soft">Saran draws only when something changes. When you press a button it wakes at once and raises the processor's speed, then lets it drop again.</p></div>
+<div><h3>It does work once</h3><p class="soft">Glass, blur and album covers are drawn once and kept, not drawn again for every frame.</p></div>
+<div><h3>Still getting faster</h3><p class="soft">Home is next. The aim is to bring a press down to half of what it takes today.</p></div>
+</div>
+</section>
+
+<section id="navidrome">
+<h2>Your music, from your own server</h2>
+<div class="big"><img loading="lazy" src="s/mu1.webp" width="1024" height="768" alt="The Albums page in Saran Music"><div>
+<p><a href="https://www.navidrome.org">Navidrome</a> is a free music server you run at home. Saran Music plays everything on it: albums, artists, playlists, favourites and synced lyrics, in the original quality or as smaller MP3.</p>
+<p><b>At home and outside.</b> Give it your home address and your internet address, and it uses the right one by itself.</p>
+<p><b>Your password isn't kept.</b> You type it once. Saran asks the server for its own key and forgets the password.</p>
+<p><b>No server?</b> Songs in the <code>Music</code> folder on the SD card play too.</p>
+</div></div>
+</section>
+
+<section id="claude">
+<h2>Claude Code in your pocket</h2>
+<p>If you use <a href="https://claude.com/claude-code">Claude Code</a> on your computer, the Brick can keep an eye on it. When Claude asks for permission to do something, the question appears on the Brick.</p>
+<div class="shots">
+<div><h3>Allow or deny</h3><p class="soft">Read what Claude wants to do and answer with a button, from the sofa. Nothing is ever allowed by itself: if you don't answer, Claude asks on your computer as usual.</p></div>
+<div><h3>See your usage</h3><p class="soft">How much of your 5-hour and weekly plan limits you have used.</p></div>
+<div><h3>Your own link</h3><p class="soft">A small program on your computer talks to the Brick, locked with a key you make. The <a href="https://github.com/SirSharanChakradhar/saran-os/blob/master/docs/guide.md#claude-bridge-on-your-pc">guide</a> shows how to set it up.</p></div>
+</div>
+</section>
+
+<section id="features">
+<h2>Every feature</h2>
+<div class="shots feat">
+<div><h3>Home and looks</h3><ul><li>Two Home layouts, with extra pages of apps</li><li>Widgets in different sizes, on Home and on their own page</li><li>Control Centre, and an App Library sorted into folders</li><li>Search for apps, settings, songs, notes, sums and tithis</li><li>Four looks: Glass, Noir, Liquid Clear and Liquid Tinted</li><li>28 fonts, accent colours and your own wallpaper</li></ul></div>
+<div><h3>Music</h3><ul><li>Plays your Navidrome library, or songs on the SD card</li><li>Lossless and hi-res FLAC</li><li>17 Now Playing styles</li><li>Synced lyrics, favourites, playlists and Up Next</li><li>Album Flow and moving album covers</li><li>Plays to a TV or speaker over AirPlay and DLNA</li><li>Keeps playing when you leave the app</li></ul></div>
+<div><h3>Apps</h3><ul><li>Clock, Calculator, Calendar, Weather, Notes and Files</li><li>Panchang, Gallery, Battery, Fitness and Flashlight</li><li>Store: Browser, Radio, Podcasts, Videos, News, Hacker News, Lobsters, GitHub, Wi-Fi and Bluetooth scanners</li><li>Runs <code>.pak</code> apps, with their menus in Saran's style</li><li>An SDK to make your own</li></ul></div>
+<div><h3>Connects to</h3><ul><li>Navidrome, for music</li><li>Claude Code, to see usage and answer its questions</li><li>Memos, for notes, reminders and to-dos</li><li>Android TV, as a remote</li><li>Your Wi-Fi: speed test and a list of devices</li></ul></div>
+<div><h3>Comfort</h3><ul><li>Home mode speaks the hour in Telugu, warns before Rahu Kalam and reads reminders</li><li>Four text sizes and a warm screen for the night</li><li>Colour filters for people who see colours differently</li><li>Bluetooth, USB and wired sound</li><li>StandBy clock while charging</li></ul></div>
+<div><h3>Private and safe</h3><ul><li>Your music password is used once and never kept</li><li>Accounts and keys stay in a folder only the system can read</li><li>Store apps run in a sandbox, and downloads are checked</li><li>Remote login by public key only</li><li>Your settings survive updates, and you can go back to stock</li></ul></div>
+</div>
+<p style="margin-top:28px">The <a href="https://github.com/SirSharanChakradhar/saran-os/blob/master/docs/guide.md">guide</a> explains each one and how to set it up.</p>
+</section>
+
 <section id="rust">
 <h2>Written in Rust</h2>
 <p>Home, Music, the system service, remote login and every Saran app are one Rust codebase, compiled for the Brick. What isn't Rust is small: the start-up scripts, and BusyBox for command-line tools the firmware leaves out. No web views, no Python and no Electron on the device.</p>
@@ -186,7 +233,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <footer>
 <p>Saran OS is free and open source under the MIT licence. The screens on this page are real, taken from Saran running with made-up songs and notes.</p>
 <p>Space pictures: NASA, ESA, CSA, STScI, JPL-Caltech and the Hubble, Webb, SDO and International Space Station teams. Icons: <a href="https://github.com/MiepHD/cuscon">Cuscon</a> by MiepHD, CC BY-NC-ND 4.0. Font: Figtree, SIL Open Font License. Weather: Open-Meteo.</p>
-<p>A personal project. Not made or endorsed by TrimUI, NASA, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.</p>
+<p>A personal project. Not made or endorsed by TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.</p>
 </footer>
 <script>
 "use strict";
