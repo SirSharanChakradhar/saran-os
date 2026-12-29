@@ -1,11 +1,12 @@
-<p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><img src="internal/trimui-app/icon.png" width="96" alt="Saran OS"></a></p>
+<p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><img src="docs/images/logo.svg" width="112" alt="Saran OS"></a></p>
 
 <h1 align="center">Saran OS</h1>
 
 <p align="center">A small operating system for the <b>TrimUI Brick</b>.<br>Home, Music, Control Centre, Settings and everyday apps in one design, written in Rust.</p>
 
+<p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><img src="docs/images/try.svg" height="46" alt="Try it in your browser"></a></p>
+
 <p align="center">
-<a href="https://sirsharanchakradhar.github.io/saran-os/"><b>Try it in your browser</b></a> ·
 <a href="https://sirsharanchakradhar.github.io/saran-os/#install">Install</a> ·
 <a href="docs/guide.md">Guide</a> ·
 <a href="docs/sdk.md">Make an app</a> ·
@@ -54,8 +55,8 @@ Your [Navidrome](https://www.navidrome.org) library or the songs on your SD card
 
 | | |
 |---|---|
-| **Home and looks** | • Two Home layouts, with extra pages of apps<br>• Widgets in different sizes, on Home and on their own page<br>• Control Centre, and an App Library sorted into folders<br>• Search for apps, settings, songs, notes, sums and tithis<br>• Four looks: Glass, Noir, Liquid Clear and Liquid Tinted<br>• 28 fonts, accent colours and your own wallpaper |
-| **Music** | • Plays your Navidrome library, or songs on the SD card<br>• Lossless and hi-res FLAC<br>• 17 Now Playing styles<br>• Synced lyrics, favourites, playlists and Up Next<br>• Album Flow and moving album covers<br>• Plays to a TV or speaker over AirPlay and DLNA<br>• Keeps playing when you leave the app |
+| **Home and looks** | • Two Home layouts, with extra pages of apps<br>• Widgets in different sizes, on Home and on their own page<br>• Control Centre, and an App Library sorted into folders<br>• Search for apps, settings, songs, notes, sums and tithis<br>• Four looks: Glass, Noir, Liquid Clear and Liquid Tinted<br>• Dark, Light or None on every page<br>• Several apps open at once: Menu leaves one, Menu again shows them all<br>• 28 fonts, accent colours and your own wallpaper |
+| **Music** | • Plays your Navidrome library, or songs on the SD card<br>• Lossless and hi-res FLAC<br>• 17 Now Playing styles<br>• Synced lyrics, favourites, play counts, playlists and Up Next<br>• Album Flow and moving album covers<br>• Plays to a TV or speaker over AirPlay and DLNA<br>• Keeps playing when you leave the app |
 | **Apps** | • Clock, Calculator, Calendar, Weather, Notes and Files<br>• Panchang, Gallery, Battery, Fitness and Flashlight<br>• Store: Browser, Radio, Podcasts, Videos, News, Hacker News, Lobsters, GitHub, Wi-Fi and Bluetooth scanners<br>• Runs `.pak` apps, with their menus in Saran's style<br>• An SDK to make your own |
 | **Connects to** | • Navidrome, for music<br>• Claude Code, to see usage and answer its questions<br>• Memos, for notes, reminders and to-dos<br>• Android TV, as a remote<br>• Your Wi-Fi: speed test and a list of devices |
 | **Comfort** | • Home mode speaks the hour in Telugu, warns before Rahu Kalam and reads reminders<br>• Four text sizes and a warm screen for the night<br>• Colour filters for people who see colours differently<br>• Bluetooth, USB and wired sound<br>• StandBy clock while charging |
