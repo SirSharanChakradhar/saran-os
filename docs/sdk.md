@@ -321,7 +321,7 @@ cat target/aarch64-unknown-linux-gnu/release/saran-<id> | \
     ssh root@<brick> 'cat > /mnt/SDCARD/Apps/<id>/saran-<id> && chmod 755 /mnt/SDCARD/Apps/<id>/saran-<id>'
 ```
 
-The folder also needs `launch.sh`, `icon.png` and `config.json`; step 7 makes all three
+The folder also needs `launch.sh`, `icon.png` and `config.json`; section 8 makes all three
 (`target/store/<id>-<version>.tar.gz` is the finished folder; unpack it into `Apps/`).
 
 **Test without touching the device:** write a button name to `/tmp/saranpod_cmd` on the
@@ -388,7 +388,7 @@ You are writing a Saran OS app. Do exactly this:
    keys from `setting("<id>.cfg", "key")`.
 10. **Build** with the command in section 1, from the repo root. Fix every warning you
     introduced.
-11. **Publish** with section 7 only when the person asks.
+11. **Publish** with section 8 only when the person asks.
 
 Done means: it builds, `design_guard` passes, B closes it, nothing is under 26 px, and it
 was tried on a Brick (or the person was told it wasn't).
