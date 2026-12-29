@@ -25,6 +25,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use saran_sandbox as trust;
 use saranpod_hw::{bus, conf};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, Ordering};
 
 const SD: &str = "/mnt/SDCARD";
 const DATA: &str = "/mnt/SDCARD/Saran/Data";
@@ -252,17 +253,22 @@ fn jail(dir: &Path, id: &str) -> Result<(), String> {
     // some of them run by root
     mount(None, "/", None, libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY, None)?;
 
-    // the app's process space: fork, so the child is process 1 of the new space, with its
-    // own /proc that shows only it
-    let pid = if pidns { unsafe { libc::fork() } } else { 0 };
+    // the app runs as a child; this parent stays root, waits for it, and then ends whatever
+    // the app left running: with the screen to itself again, nothing of the app's may still
+    // be reading the buttons (a password being typed, say)
+    let pid = unsafe { libc::fork() };
     if pid < 0 {
         return Err("fork".into());
     }
     if pid > 0 {
-        // the parent waits and passes on how the app ended
+        CHILD.store(pid, Ordering::SeqCst);
+        for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            unsafe { libc::signal(s, pass_on as extern "C" fn(i32) as libc::sighandler_t) };
+        }
         let mut st = 0;
-        unsafe { libc::waitpid(pid, &mut st, 0) };
-        std::process::exit(if libc::WIFEXITED(st) { libc::WEXITSTATUS(st) } else { 1 });
+        while unsafe { libc::waitpid(pid, &mut st, 0) } < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {}
+        end_all(uid);
+        std::process::exit(if libc::WIFEXITED(st) { libc::WEXITSTATUS(st) } else { 128 + libc::WTERMSIG(st) });
     }
     if pidns {
         let _ = mount(Some("proc"), "/proc", Some("proc"), libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC, None);
@@ -281,7 +287,37 @@ fn jail(dir: &Path, id: &str) -> Result<(), String> {
     if unsafe { libc::setuid(0) } == 0 {
         return Err("could get root back".into());
     }
+    // if the parent is force-closed, so is the app
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) };
     Ok(())
+}
+
+/// The app, for the parent's signal handler.
+static CHILD: AtomicI32 = AtomicI32::new(0);
+
+/// Closing the jail closes the app: hand the signal on.
+extern "C" fn pass_on(sig: i32) {
+    let p = CHILD.load(Ordering::SeqCst);
+    if p > 0 {
+        unsafe { libc::kill(p, sig) };
+    }
+}
+
+/// End every program of the app's user, at once: a helper becomes that user and signals
+/// "everyone I may", so nothing can slip away by starting copies of itself.
+fn end_all(uid: u32) {
+    unsafe {
+        let h = libc::fork();
+        if h == 0 {
+            if libc::setgroups(0, std::ptr::null()) == 0 && libc::setresgid(uid, uid, uid) == 0 && libc::setresuid(uid, uid, uid) == 0 {
+                libc::kill(-1, libc::SIGKILL);
+            }
+            libc::_exit(0);
+        }
+        if h > 0 {
+            libc::waitpid(h, std::ptr::null_mut(), 0);
+        }
+    }
 }
 
 /// What is copied into the jail, read before anything is covered.
