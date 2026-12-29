@@ -29,6 +29,16 @@ fn request(req: &Value) -> Option<Value> {
     serde_json::from_str(&out).ok()
 }
 
+/// Have Saran Music's player running (an app about to play something asks this), waiting
+/// up to 8 seconds for it.
+pub fn ensure_music() {
+    let Ok(mut s) = UnixStream::connect(SOCK) else { return };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(8)));
+    if s.write_all(b"{\"cmd\":\"ensure\"}\n").is_ok() {
+        let _ = BufReader::new(s).read_line(&mut String::new());
+    }
+}
+
 /// The now playing of the whole system.
 pub fn now() -> Now {
     match request(&json!({"cmd": "status"})) {

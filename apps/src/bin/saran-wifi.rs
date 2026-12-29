@@ -65,7 +65,7 @@ fn strength(dbm: i32) -> &'static str {
 }
 
 fn wpa(args: &[&str]) -> Result<String, String> {
-    let o = std::process::Command::new("wpa_cli").arg("-p").arg(SOCK).arg("-i").arg("wlan0").args(args).output().map_err(|_| "Wi-Fi tools are missing".to_string())?;
+    let o = std::process::Command::new("wpa_cli").arg("-p").arg(SOCK).arg("-s").arg(SOCK).arg("-i").arg("wlan0").args(args).output().map_err(|_| "Wi-Fi tools are missing".to_string())?;
     let s = String::from_utf8_lossy(&o.stdout).to_string();
     if s.contains("Failed to connect") {
         return Err("Wi-Fi is off: turn it on in Control Centre".into());

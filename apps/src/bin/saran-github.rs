@@ -40,8 +40,9 @@ const TABS: [(&str, &str); 6] = [
 
 /// A list from GitHub, or the copy kept from the last 30 minutes (or any copy, when offline).
 fn cached(name: &str, fetch: impl Fn() -> Result<Value, String>) -> Result<Value, String> {
-    let _ = std::fs::create_dir_all("cache");
-    let p = format!("cache/{name}.json");
+    let dir = saran_apps::data_path("github-cache");
+    let _ = std::fs::create_dir_all(&dir);
+    let p = format!("{dir}/{name}.json");
     let fresh = std::fs::metadata(&p).and_then(|m| m.modified()).map(|t| t.elapsed().unwrap_or(KEEP) < KEEP).unwrap_or(false);
     let saved = || std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
     if fresh {

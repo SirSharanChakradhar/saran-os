@@ -4,6 +4,7 @@
 //! Every process (home screen, Music, sysd) goes through `update`, which holds a
 //! file lock while it reads, changes, saves and applies, so they never fight.
 
+pub mod bus;
 pub mod conf;
 pub mod journal;
 

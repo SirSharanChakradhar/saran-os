@@ -5,6 +5,7 @@
   "category": "Utilities",
   "developer": "Saran",
   "exec": "saran-wifi",
+  "permissions": ["wifi"],
   "summary": "See the Wi-Fi networks around you: signal strength, channel, band and security, and which channels are crowded, to pick the best one for your router. Read-only.",
   "icon": {
     "from": "#34d399",

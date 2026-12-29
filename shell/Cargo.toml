@@ -14,6 +14,7 @@ ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 rsa = "0.9"
 sha1 = { version = "0.10", features = ["oid"] }
 sha2 = "0.10"
+saran-sandbox = { path = "../sandbox" }
 rand = "0.8"
 md5 = "0.8"
 miniz_oxide = "0.8"

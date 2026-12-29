@@ -276,7 +276,41 @@ hand-typed colours and text sizes in each file and fails if they grow.
 
 ---
 
-## 6. Try it on the Brick
+## 6. What an app can and can't do
+
+Every app in `/mnt/SDCARD/Apps` runs in a jail of its own (`sandbox/`): its own user, never
+root. There is nothing to add to your code; just know what is there.
+
+| An app has | An app doesn't have |
+|---|---|
+| the screen, the buttons, sound, the internet | the person's accounts, passwords and keys |
+| its own folder, read-only | the rest of the SD card: music, photos, other apps' data |
+| its own data at `/mnt/SDCARD/Saran/Data` (on the card: `Saran/Data/apps/<id>/`) | Home, other programs, the Wi-Fi password, the raw disks |
+| Saran's look: glass, accent, font, text size, 12-hour clock | any way to change the system's files |
+| `notify::post` | other apps' notifications |
+
+**Music.** An app may play web addresses (`radio:https://…`) and use play, pause, next and
+seek. The person's library, searches, queue and what they are listening to are refused.
+
+**Permissions.** Ask in `store/apps/<id>/app.json`, only for what the app is for:
+
+| `"permissions"` | gives |
+|---|---|
+| `"bluetooth"` | the Bluetooth service; also sound to Bluetooth headphones for an app that opens the speaker itself |
+| `"wifi"` | the Brick's Wi-Fi service, to scan |
+
+The Store records them with a fingerprint of the app's folder when it installs it. If a file
+in the folder changes, or the app was copied onto the card by hand, it still opens but has no
+permissions. While you develop, record your copy yourself after each change:
+
+```sh
+saran-sandbox --trust /mnt/SDCARD/Apps/<id> owner bluetooth
+```
+
+**Keys.** If your app needs an API key, ask the person for it and keep it in the app's data.
+Never put one in the code, the archive or a log: everything in the Store is public.
+
+## 7. Try it on the Brick
 
 The Brick runs SSH. Copy the binary into the app's folder (it appears in the App Library
 at once):
@@ -296,7 +330,7 @@ right`) and Saran presses it for you. Logs are in `/mnt/UDISK/saranpod/logs/`.
 
 ---
 
-## 7. Publish to the Store
+## 8. Publish to the Store
 
 1. `store/apps/<id>/app.json`:
 

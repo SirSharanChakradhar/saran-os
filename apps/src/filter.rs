@@ -19,7 +19,8 @@ struct Hidden {
 fn hidden() -> &'static Hidden {
     static H: std::sync::OnceLock<Hidden> = std::sync::OnceLock::new();
     H.get_or_init(|| {
-        let t = std::fs::read_to_string(format!("{DATA_DIR}/hidden.txt")).unwrap_or_default();
+        // (in an app's jail the list is put here, for Saran's own apps only)
+        let t = std::fs::read_to_string("/usr/saranpod/data/shared/hidden.txt").or_else(|_| std::fs::read_to_string(format!("{DATA_DIR}/hidden.txt"))).unwrap_or_default();
         let mut h = Hidden { words: ADULT.iter().map(|w| w.to_string()).collect(), anywhere: vec![] };
         for l in t.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             if l.contains('.') || !l.is_ascii() {

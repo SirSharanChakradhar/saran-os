@@ -38,6 +38,10 @@ pub struct Entry {
     pub url: String,
     pub sha256: String,
     pub icon: String,
+    /// what it may do beyond the screen, the buttons and the network (sandbox/src/lib.rs)
+    pub permissions: Vec<String>,
+    /// from Saran's own Store (not a test catalog)
+    pub official: bool,
 }
 
 enum Msg {
@@ -83,7 +87,7 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(6)).timeout_read(Duration::from_secs(20)).user_agent("saran-store/1").build()
 }
 
-fn parse(v: &Value) -> Vec<Entry> {
+fn parse(v: &Value, official: bool) -> Vec<Entry> {
     let s = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
     v["apps"]
         .as_array()
@@ -104,6 +108,8 @@ fn parse(v: &Value) -> Vec<Entry> {
                     url: s(e, "url"),
                     sha256: s(e, "sha256").to_lowercase(),
                     icon: s(e, "icon"),
+                    permissions: e["permissions"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default(),
+                    official,
                 })
                 .collect()
         })
@@ -194,6 +200,12 @@ fn install(e: &Entry, tx: &Sender<Msg>) -> Result<(), String> {
     }
     let _ = std::fs::remove_dir_all(&old);
     let _ = std::fs::remove_dir_all(&new);
+    // remember this exact copy, so its jail knows it (an app that isn't known still opens,
+    // with no permissions)
+    let by = if e.official && e.developer == "Saran" { "saran" } else { "store" };
+    if let Err(err) = saran_sandbox::record(std::path::Path::new(&dest), by, &e.permissions) {
+        eprintln!("store: {err}");
+    }
     Ok(())
 }
 
@@ -298,13 +310,14 @@ impl Store {
         self.error = None;
         let tx = self.tx.clone();
         let url = crate::stock::app_cfg("store_url").unwrap_or_else(|| CATALOG.into());
+        let official = url == CATALOG;
         std::thread::spawn(move || {
             let a = agent();
             let r = a.get(&url).call().map_err(|e| match e {
                 ureq::Error::Status(c, _) => format!("The Store answered {c}"),
                 _ => "No connection".into(),
             });
-            let r = r.and_then(|r| r.into_json::<Value>().map_err(|_| "The catalog is damaged".to_string())).map(|v| parse(&v));
+            let r = r.and_then(|r| r.into_json::<Value>().map_err(|_| "The catalog is damaged".to_string())).map(|v| parse(&v, official));
             let icons: Vec<(String, String)> = r.as_ref().map(|v| v.iter().map(|e| (e.id.clone(), e.icon.clone())).collect()).unwrap_or_default();
             let _ = tx.send(Msg::Catalog(r));
             // icons: kept on the card, fetched again only if missing

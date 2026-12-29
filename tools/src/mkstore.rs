@@ -179,6 +179,7 @@ fn main() {
             "version": ver,
             "category": man["category"],
             "developer": man["developer"],
+            "permissions": man.get("permissions").cloned().unwrap_or_else(|| json!([])),
             "summary": man["summary"],
             "size": bytes.len(),
             "url": format!("https://github.com/{REPO}/releases/download/store/{id}-{ver}.tar.gz"),

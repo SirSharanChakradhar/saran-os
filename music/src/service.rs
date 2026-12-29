@@ -10,7 +10,6 @@ use saranpod_ui::log;
 const BG: &str = "/tmp/saranpod-bg";
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
@@ -21,8 +20,7 @@ pub fn run(srv: Server) {
         log("service already running");
         return;
     }
-    let _ = std::fs::remove_file(SOCK);
-    let listener = match UnixListener::bind(SOCK) {
+    let listener = match saranpod_ui::bus::listen(SOCK) {
         Ok(l) => l,
         Err(e) => return log(&format!("bind: {e}")),
     };
@@ -43,14 +41,28 @@ pub fn run(srv: Server) {
                 if rd.read_line(&mut line).is_err() {
                     return;
                 }
-                let Ok(req) = serde_json::from_str::<Value>(&line) else { return };
+                let Ok(mut req) = serde_json::from_str::<Value>(&line) else { return };
+                let app = saranpod_ui::bus::from_app(&conn);
+                if app && !for_apps(&mut req) {
+                    let _ = (&conn).write_all(b"{\"error\":\"not for apps\"}\n");
+                    return;
+                }
                 let (rtx, rrx) = channel();
                 if tx.send((req.clone(), rtx)).is_err() {
                     return;
                 }
                 // a search or a list of songs waits on the server
                 let wait = if matches!(req["cmd"].as_str(), Some("search" | "songs" | "cast_scan" | "cast_to" | "air_pair_start" | "air_pair_finish")) { 12 } else { 2 };
-                if let Ok(resp) = rrx.recv_timeout(Duration::from_secs(wait)) {
+                if let Ok(mut resp) = rrx.recv_timeout(Duration::from_secs(wait)) {
+                    if app {
+                        for k in ["song", "next"] {
+                            if !resp[k]["id"].as_str().is_some_and(|i| i.starts_with("radio:")) {
+                                resp[k] = Value::Null;
+                            }
+                        }
+                        resp["art"] = json!("");
+                        resp["route"] = json!("");
+                    }
                     let mut w = &conn;
                     let _ = w.write_all(format!("{resp}\n").as_bytes());
                 }
@@ -64,6 +76,8 @@ pub fn run(srv: Server) {
     let mut idle_since = Instant::now();
     let mut speak_until = Instant::now(); // keeps the device open a moment after a voice ends
     let (mut sink, mut sink_check) = (current_sink(), Instant::now());
+    let mut private = private_sound(); // headphones were in use at the last look
+    let (mut fails, mut retry_at) = (0u32, Instant::now()); // opening the speaker: failures in a row
     // casting: one worker thread talks to the TV; this loop keeps the queue and follows it
     let (cast_tx, cast_wrx) = channel::<crate::cast::Cmd>();
     let (cast_etx, cast_rx) = channel::<crate::cast::Evt>();
@@ -393,6 +407,13 @@ pub fn run(srv: Server) {
         // the new one, or the sound keeps going to the old one
         if sink_check.elapsed() > Duration::from_secs(1) {
             sink_check = Instant::now();
+            // headphones pulled out or gone: pause, as iPhone does, rather than carry on aloud
+            let p = private_sound();
+            if private && !p && player.playing() && casting.is_none() && air.is_none() {
+                player.sh.paused.store(true, Relaxed);
+                log("headphones gone: paused");
+            }
+            private = p;
             let s = current_sink();
             if s != sink {
                 if dev.is_some() {
@@ -400,6 +421,7 @@ pub fn run(srv: Server) {
                     log(&format!("audio output changed ({sink} -> {s}): reopening"));
                 }
                 sink = s;
+                (fails, retry_at) = (0, Instant::now()); // a new output: try it at once
             }
         }
         // audio device follows play/pause
@@ -415,21 +437,35 @@ pub fn run(srv: Server) {
         }
         if playing {
             idle_since = Instant::now();
-            if dev.is_none() {
+            if dev.is_none() && Instant::now() >= retry_at {
                 // like iPhone: starting Music stops a pak still playing in the background (UIPod, …)
                 // (an announcement alone doesn't: it only speaks over them)
                 if player.playing() && std::fs::read_dir(BG).map(|mut d| d.next().is_some()).unwrap_or(false) {
                     let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-paks").arg("stop-background").status();
                 }
+                forget_sound_settings();
                 match audio.open_playback(None, &sdl2::audio::AudioSpecDesired { freq: Some(RATE as i32), channels: Some(2), samples: Some(2048) }, |_| Sink(player.sh.clone())) {
                     Ok(d) => {
                         // the speaker's hard mute can be left latched at volume 0
                         let _ = std::fs::write("/sys/class/speaker/mute", "0");
                         d.resume();
                         dev = Some(d);
+                        fails = 0;
                         log("audio open");
                     }
-                    Err(e) => log(&format!("audio open failed: {e}")),
+                    Err(e) => {
+                        // wait longer each time, then stop: "playing" without sound would
+                        // keep the Brick awake until the battery is flat
+                        fails += 1;
+                        retry_at = Instant::now() + Duration::from_millis(250 << fails.min(4));
+                        log(&format!("audio open failed ({fails}): {e}"));
+                        if fails >= 8 {
+                            fails = 0;
+                            player.sh.voice.lock().unwrap().clear();
+                            player.sh.paused.store(true, Relaxed);
+                            saranpod_ui::notify::post("Music", "speaker", "Can't reach the speaker", "Paused. Press Play to try again");
+                        }
+                    }
                 }
             }
         } else if dev.is_some() {
@@ -464,6 +500,51 @@ fn save_air_keys(id: &str, k: &saran_airplay2::Keys) {
     let f = air_keys_file(id);
     let _ = std::fs::write(&f, k.to_text());
     let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+}
+
+/// What a Store app may ask: play a web address (radio, a podcast) and work the play buttons.
+/// The library, searches, files on the card, casting and voices are Saran's own.
+fn for_apps(req: &mut Value) -> bool {
+    match req["cmd"].as_str().unwrap_or("") {
+        "status" | "toggle" | "pause" | "resume" | "next" | "prev" | "seek" | "seek_by" => true,
+        "play" => {
+            let Some(songs) = req["songs"].as_array_mut() else { return false };
+            for s in songs.iter_mut() {
+                let web = |v: &Value, p: &str| v.as_str().is_some_and(|u| u.starts_with(&format!("{p}http://")) || u.starts_with(&format!("{p}https://")));
+                if !web(&s["id"], "radio:") {
+                    return false;
+                }
+                if !web(&s["cover"], "") {
+                    s["cover"] = json!("");
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Forget the sound library's settings, so the next open reads them again. ALSA reads
+/// ~/.asoundrc (which sysd rewrites when headphones come and go) only once per program:
+/// without this, Music kept looking for headphones that had gone.
+fn forget_sound_settings() {
+    unsafe {
+        let lib = libc::dlopen(c"libasound.so.2".as_ptr(), libc::RTLD_NOW);
+        if !lib.is_null() {
+            let f = libc::dlsym(lib, c"snd_config_update_free_global".as_ptr());
+            if !f.is_null() {
+                let f: extern "C" fn() -> libc::c_int = std::mem::transmute(f);
+                f();
+            }
+            libc::dlclose(lib);
+        }
+    }
+}
+
+/// Sound is going to headphones or a speaker of the person's own: Bluetooth, USB or the jack.
+fn private_sound() -> bool {
+    let t = std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::HW_LIVE)).unwrap_or_default();
+    current_sink() != "0" || t.lines().any(|l| l.trim() == "jack=1")
 }
 
 /// The audio output sysd picked (state/hw-live.cfg "sink=": device, Bluetooth, USB).
@@ -518,6 +599,11 @@ fn status(p: &Player) -> Value {
 /// Start the service in the background if it isn't running (used by the app and the theme).
 pub fn ensure_running() {
     if saranpod_ui::ipc::running() {
+        return;
+    }
+    if saranpod_ui::bus::jailed() {
+        // an app's own user can't run the player: the media service starts it
+        saranpod_ui::media::ensure_music();
         return;
     }
     let exe = std::env::current_exe().unwrap_or_else(|_| "saranpod-music".into());

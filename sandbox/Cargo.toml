@@ -4,9 +4,16 @@ version = "0.1.0"
 edition = "2021"
 description = "Runs a Store app in its own jail: its own user, its own data, nothing else of yours"
 
+[lib]
+name = "saran_sandbox"
+path = "src/lib.rs"
+
 [[bin]]
 name = "saran-sandbox"
 path = "src/main.rs"
 
 [dependencies]
 libc = { workspace = true }
+saranpod-hw = { path = "../hw" }
+serde_json = { workspace = true }
+sha2 = "0.10"

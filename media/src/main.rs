@@ -7,13 +7,14 @@
 //! Clients talk to /tmp/saranpod-media.sock, one JSON line each way, like Saran Music:
 //!   {"cmd":"status"}                → the active player's state, in Saran Music's State
 //!                                     shape, plus "source", "app" and "players"
+//!   {"cmd":"ensure"}                → start Saran Music's player if it is off
 //!   {"cmd":"toggle"|"play"|"pause"|"next"|"prev"} → sent to the active player
 mod art;
 mod mpris;
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -80,6 +81,15 @@ const MUSIC_DIR: &str = "/usr/saranpod/SaranPod Music.pak";
 /// Runs on its own thread: starting the service and fetching songs takes a moment.
 fn start_saran_music() {
     std::thread::spawn(|| {
+        ensure_saran_music();
+        eprintln!("saranpod-media: Play with nothing open: starting a Saran Music mix");
+        music_request(&json!({"cmd": "shuffle"}));
+    });
+}
+
+/// Start Saran Music's player if it isn't running, and wait until it answers.
+fn ensure_saran_music() {
+    {
         if UnixStream::connect(MUSIC_SOCK).is_err() {
             use std::os::unix::process::CommandExt;
             let mut c = std::process::Command::new(format!("{MUSIC_DIR}/saranpod-music"));
@@ -105,9 +115,7 @@ fn start_saran_music() {
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
-        eprintln!("saranpod-media: Play with nothing open: starting a Saran Music mix");
-        music_request(&json!({"cmd": "shuffle"}));
-    });
+    }
 }
 
 /// Send a command to one player.
@@ -154,8 +162,7 @@ fn main() {
         eprintln!("saranpod-media is already running");
         std::process::exit(1);
     }
-    let _ = std::fs::remove_file(SOCK);
-    let listener = match UnixListener::bind(SOCK) {
+    let listener = match saranpod_hw::bus::listen(SOCK) {
         Ok(l) => l,
         Err(e) => {
             log(&format!("cannot listen on {SOCK}: {e}"));
@@ -267,6 +274,7 @@ fn serve(stream: UnixStream, shared: &Mutex<Shared>, bus: &Mutex<Option<mpris::B
         Ok(s) => s,
         Err(_) => return,
     });
+    let app = saranpod_hw::bus::from_app(&stream);
     let mut line = String::new();
     if reader.read_line(&mut line).is_err() {
         return;
@@ -274,7 +282,14 @@ fn serve(stream: UnixStream, shared: &Mutex<Shared>, bus: &Mutex<Option<mpris::B
     let req: Value = serde_json::from_str(&line).unwrap_or_default();
     let cmd = req["cmd"].as_str().unwrap_or("status");
     let reply = match cmd {
+        // an app hears whether something plays, not what
+        "status" if app => json!({"playing": status(&shared.lock().unwrap())["playing"]}),
         "status" => status(&shared.lock().unwrap()),
+        // an app about to play something: a jailed one can't start the player itself
+        "ensure" => {
+            ensure_saran_music();
+            json!({"ok": true})
+        }
         "toggle" | "play" | "pause" | "next" | "prev" => {
             let target = {
                 let s = shared.lock().unwrap();
