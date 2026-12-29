@@ -325,7 +325,7 @@ impl Pad {
         let song = music.song.as_ref();
         let card = |g: &mut Gfx, x: f32, w: f32| {
             if let Some(s) = song {
-                self.music_card(g, music, &s.title, &s.artist, x, w);
+                self.music_card(g, music, &s.title, &s.artist, x, w, LAYOUTS[layout] != "Cover");
             }
         };
         // "8:15" is "8:" and "15" (and whatever follows the minutes)
@@ -386,12 +386,17 @@ impl Pad {
     }
 
     /// What is playing: the cover, the song, how far it is, and the button that pauses it.
-    fn music_card(&self, g: &mut Gfx, m: &State, title: &str, artist: &str, x: f32, w: f32) {
+    fn music_card(&self, g: &mut Gfx, m: &State, title: &str, artist: &str, x: f32, w: f32, small_cover: bool) {
         let (y, h, pad) = (490.0, 188.0, design::WPAD);
         design::widget_card(g, x, y, w, h);
         let s = h - 2.0 * pad;
-        self.cover(g, m, x + pad, y + pad, s);
-        let tx = x + pad + s + 24.0;
+        // (the Cover layout shows it large already)
+        let tx = if small_cover {
+            self.cover(g, m, x + pad, y + pad, s);
+            x + pad + s + 24.0
+        } else {
+            x + pad + 8.0
+        };
         let bx = x + w - pad - 36.0; // the button's middle
         let room = bx - 60.0 - tx;
         let t = g.fit(F::Bold, size::HEADLINE, title, room);
