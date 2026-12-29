@@ -167,6 +167,26 @@ impl Apps {
         self.watcher.as_ref().map(|w| w.approvals_on()).unwrap_or(false)
     }
 
+    /// What Claude is doing, for its widget: a word, the words under it, and the word's colour.
+    pub fn claude_now(&self) -> (&'static str, String, u32) {
+        use saranpod_ui::claude::Who;
+        let none = Default::default();
+        let c = self.watcher.as_ref().map_or(&none, |w| &w.status);
+        // (a widget shows a few lines of it at most)
+        let last = |who: Who| c.chat.iter().rev().find(|m| m.0 == who).map(|m| m.1.chars().take(240).collect::<String>().replace('\n', " ")).unwrap_or_default();
+        if self.watcher.is_none() {
+            ("Not set up", "Settings › Accounts".into(), color::WHITE)
+        } else if !c.reachable {
+            ("Away", "Your computer is off or not on this Wi-Fi".into(), color::WHITE)
+        } else if let Some(a) = c.pending.first() {
+            (if c.pending.len() > 1 { "Questions" } else { "Question" }, format!("{}: {}", a.tool, a.detail), color::ORANGE)
+        } else if c.working {
+            ("Working", last(Who::Step), color::CLAUDE)
+        } else {
+            ("Ready", chat_plain(&last(Who::Claude)), color::WHITE)
+        }
+    }
+
     fn claude(&self) -> saranpod_ui::claude::Status {
         self.watcher.as_ref().map(|w| w.status.clone()).unwrap_or_default()
     }
@@ -734,8 +754,10 @@ impl Apps {
         const ORANGE: u32 = color::CLAUDE;
         if let Some(w) = self.watcher.as_mut() {
             w.replied = false; // seen
+            w.want_pictures();
         }
         let c = self.claude();
+        let under = (self.chat_scroll > 0.0).then(|| g.px.clone());
         g.frost_behind();
         g.rect(0.0, 0.0, W as f32, H as f32, color::SCRIM);
         let (x0, x1) = (design::MARGIN, wd::RAIL_EDGE);
@@ -787,6 +809,38 @@ impl Apps {
                 y -= 34.0 + 8.0;
                 continue;
             }
+            if *from_claude == saranpod_ui::claude::Who::Picture {
+                // a picture Claude sent, its caption under it
+                let (head, caption) = text.split_once('\n').unwrap_or((text, ""));
+                let mut p = head.split(' ');
+                let id = p.next().unwrap_or("");
+                let mut side = || p.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0).max(1.0);
+                let (w, h) = (side(), side());
+                let k = (480.0 / w).min(360.0 / h);
+                let (w, h) = ((w * k).round().max(1.0), (h * k).round().max(1.0));
+                let lines = if caption.is_empty() { vec![] } else { wd::wrap(g, F::Med, size::CAPTION, caption, text_w, 3) };
+                let py = (y - h - lines.len() as f32 * 34.0).round();
+                let got = self.watcher.as_ref().and_then(|w| w.picture(id));
+                if py < floor {
+                    g.within(top - 8.0, floor + 4.0, |g| {
+                        match &got {
+                            Some(Some(img)) => g.image(img, x0 + 44.0, py, w, h, 20.0, 1.0),
+                            _ => {
+                                g.pill(x0 + 44.0, py, w, h, 20.0, color::FILL2);
+                                let t = if got.is_some() { "Picture no longer there" } else { "Loading…" };
+                                let t = g.fit(F::Med, size::CAPTION, t, w - 16.0);
+                                g.text(F::Med, size::CAPTION, &t, x0 + 44.0 + w / 2.0, py + h / 2.0 + 9.0, color::TEXT2, Align::Center);
+                            }
+                        }
+                        for (i, l) in lines.iter().enumerate() {
+                            g.text(F::Med, size::CAPTION, l, x0 + 44.0, py + h + 32.0 + i as f32 * 34.0, color::TEXT2, Align::Left);
+                        }
+                    });
+                }
+                hidden_above |= py < top;
+                y = py - 30.0;
+                continue;
+            }
             let clean = chat_plain(text);
             if *from_claude == saranpod_ui::claude::Who::Claude {
                 let mut lines = Vec::new();
@@ -828,8 +882,11 @@ impl Apps {
                 y -= h + 30.0;
             }
         }
-        if !hidden_above && self.chat_scroll > 0.0 && y > floor {
-            self.chat_scroll = (self.chat_scroll - (y - top).max(0.0)).max(0.0); // nothing more above
+        // scrolled past the first line: stop at it
+        if let Some(px) = under.filter(|_| !hidden_above && y > top + 1.0) {
+            self.chat_scroll = (self.chat_scroll - (y - top)).max(0.0);
+            g.px = px;
+            return self.draw_chat(g, sys);
         }
         // empty and error states
         let note = if self.watcher.is_none() {
@@ -1128,29 +1185,28 @@ impl Apps {
                 }
                 g.text(F::Med, size::CAPTION, &format!("{} notes", m.list.len()), x + pad, y + h - 20.0, 0x80ffffff, Align::Left);
             }
+            // what Claude is doing: a question for you first, else its work, else its last words;
+            // how much of the 5 hours (and, wide, the week) is used along the bottom
             "claude" => {
                 let c = &self.claude();
-                saranpod_ui::design::widget_head(g, x, y, _w, "sparkle", "Claude", 0xffd97757);
-                if !c.pending.is_empty() {
-                    let t = format!("{} waiting", c.pending.len());
-                    let tw = g.fonts.width(F::Bold, size::CAPTION, &t) + 22.0;
-                    g.pill(x + _w - pad - tw, y + pad + 2.0, tw, 28.0, 14.0, color::RED);
-                    g.text(F::Bold, size::CAPTION, &t, x + _w - pad - tw / 2.0, y + pad + 22.0, color::WHITE, Align::Center);
+                saranpod_ui::design::widget_head(g, x, y, _w, "sparkle", "Claude", color::CLAUDE);
+                let (bw, wide) = (_w - 2.0 * pad, _w > 400.0);
+                let (title, say, tint) = self.claude_now();
+                g.text(F::Bold, size::TITLE3, title, x + pad, y + 112.0, tint, Align::Left);
+                let used: Vec<_> = [("5 hours", c.five), ("Week", c.week)].into_iter().take(if wide { 2 } else { 1 }).filter_map(|(n, v)| v.map(|v| (n, v.0))).collect();
+                let room = h - 112.0 - 16.0 - if used.is_empty() { pad } else { 74.0 };
+                for (k, l) in wd::wrap(g, F::Med, size::CAPTION, &say, bw, (room / 32.0).max(0.0) as usize).iter().enumerate() {
+                    g.text(F::Med, size::CAPTION, l, x + pad, y + 148.0 + k as f32 * 32.0, color::TEXT_SOFT, Align::Left);
                 }
-                let bw = _w - 2.0 * pad;
-                for (k, (label, v)) in [("5 hours", c.five), ("Week", c.week)].iter().enumerate() {
-                    let by = y + 86.0 + k as f32 * 60.0;
-                    g.text(F::Semi, size::CAPTION, label, x + pad, by, 0xccffffff, Align::Left);
-                    let t = v.map(|(p, _)| format!("{p:.0}%")).unwrap_or("—".into());
-                    g.text(F::Bold, size::CAPTION, &t, x + pad + bw, by, color::WHITE, Align::Right);
-                    let f = v.map(|(p, _)| p / 100.0).unwrap_or(0.0).clamp(0.0, 1.0);
-                    g.pill(x + pad, by + 12.0, bw, 8.0, 4.0, color::FILL2);
-                    if f > 0.0 {
-                        g.pill(x + pad, by + 12.0, (bw * f).max(8.0), 8.0, 4.0, 0xffd97757);
-                    }
+                let uw = if wide { (bw - 28.0) / 2.0 } else { bw };
+                for (k, (name, p)) in used.iter().enumerate() {
+                    let (ux, uy) = (x + pad + k as f32 * (uw + 28.0), y + h - 42.0);
+                    g.text(F::Med, size::CAPTION, name, ux, uy, color::TEXT2, Align::Left);
+                    g.text(F::Bold, size::CAPTION, &format!("{p:.0}%"), ux + uw, uy, color::WHITE, Align::Right);
+                    g.pill(ux, uy + 14.0, uw, 8.0, 4.0, color::FILL2);
+                    let f = (p / 100.0).clamp(0.0, 1.0);
+                    g.pill(ux, uy + 14.0, (uw * f).max(8.0), 8.0, 4.0, if *p >= 90.0 { color::RED } else { color::CLAUDE });
                 }
-                let foot = if self.watcher.is_none() { "Not set up".to_string() } else if !c.reachable { "Laptop not reachable".into() } else if self.approvals_on() { "Answering here".into() } else { c.host.clone() };
-                g.text(F::Med, size::CAPTION, &foot, x + pad, y + h - 20.0, 0x80ffffff, Align::Left);
             }
             "tv" => {
                 let t = &self.tv;

@@ -432,6 +432,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
     // the picture under it all, and what the widgets and icons are drawn from
     key += &format!("{}{:?}{:x}{}{}{}{:?}{}", picture(g), app.sys.battery(), app.theme.accent, gfx::text_size(), gfx::font_in_use(), app.art_path, app.apps.stock.weather.now, crate::cuscon_index().len());
+    if app.cfg.home_row.iter().any(|(k, _)| k == "claude") || app.cfg.home_widgets.iter().any(|k| k == "claude") {
+        key += &format!("{:?}", app.apps.claude_now());
+    }
     if app.home_edit {
         key += &format!("{:?}", lifts.0); // the hints are for the item in focus
     }

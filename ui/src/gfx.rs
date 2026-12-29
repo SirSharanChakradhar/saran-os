@@ -1143,6 +1143,16 @@ impl Gfx {
         }
     }
 
+    /// Draw something that may reach past the lines `y0..y1`; what is outside them stays as it was.
+    pub fn within(&mut self, y0: f32, y1: f32, draw: impl FnOnce(&mut Gfx)) {
+        let row = self.px.width() as usize * 4;
+        let (a, b) = ((y0.max(0.0) as usize).min(H as usize) * row, (y1.max(0.0) as usize).min(H as usize) * row);
+        let (above, below) = (self.px.data()[..a].to_vec(), self.px.data()[b..].to_vec());
+        draw(self);
+        self.px.data_mut()[..a].copy_from_slice(&above);
+        self.px.data_mut()[b..].copy_from_slice(&below);
+    }
+
     pub fn blit(&mut self, img: &Pixmap) {
         self.px.draw_pixmap(0, 0, img.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     }

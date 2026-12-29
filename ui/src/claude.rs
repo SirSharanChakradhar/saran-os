@@ -41,7 +41,14 @@ pub enum Who {
     Claude,
     /// a step Claude took (a tool it ran)
     Step,
+    /// a picture Claude sent (its text: "name width height", then the caption under it)
+    Picture,
 }
+
+/// The pictures of the chat that are here: None when the laptop no longer has one.
+type Pictures = Arc<std::sync::Mutex<Vec<(String, Option<Arc<tiny_skia::Pixmap>>)>>>;
+/// How many are kept, the newest ones.
+const PICTURES: usize = 6;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Status {
@@ -57,6 +64,8 @@ pub struct Status {
     pub chat: Vec<(Who, String)>,
     /// Claude is busy on a reply
     pub working: bool,
+    /// pictures fetched so far (a new one is a reason to draw again)
+    pub fetched: u32,
 }
 
 pub struct Watcher {
@@ -66,6 +75,9 @@ pub struct Watcher {
     url: Arc<std::sync::Mutex<String>>,
     key: String,
     dismissed: HashSet<u64>,
+    pictures: Pictures,
+    /// the chat is on screen and its pictures are wanted
+    wanted: Arc<AtomicBool>,
     /// a new question arrived: the app should wake its screen
     pub wake: bool,
     /// Claude wrote something new (cleared when the chat is seen)
@@ -84,9 +96,12 @@ impl Watcher {
         let approvals = Arc::new(AtomicBool::new(std::path::Path::new(&flag()).exists()));
         let url = Arc::new(std::sync::Mutex::new(url));
         let (shared, k, on) = (url.clone(), key.clone(), approvals.clone());
+        let (pictures, wanted) = (Pictures::default(), Arc::new(AtomicBool::new(false)));
+        let (pics, want) = (pictures.clone(), wanted.clone());
         std::thread::spawn(move || {
             let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build();
             let mut fails = 0u32;
+            let mut fetched = 0u32;
             loop {
                 let u = shared.lock().unwrap().clone();
                 let a = on.load(Ordering::Relaxed) as u8;
@@ -102,6 +117,10 @@ impl Watcher {
                                         let who = match m["who"].as_str() {
                                             Some("claude") => Who::Claude,
                                             Some("step") => Who::Step,
+                                            Some("picture") => {
+                                                let t = format!("{} {} {}\n{}", m["img"].as_str().unwrap_or("-"), m["w"].as_u64().unwrap_or(4), m["h"].as_u64().unwrap_or(3), m["text"].as_str().unwrap_or(""));
+                                                return (Who::Picture, t);
+                                            }
                                             _ => Who::You,
                                         };
                                         (who, m["text"].as_str().unwrap_or("").to_string())
@@ -124,14 +143,53 @@ impl Watcher {
                         fails = 0;
                     }
                 }
+                st.fetched = fetched;
+                let shown: Vec<String> = st.chat.iter().rev().filter(|m| m.0 == Who::Picture).take(PICTURES).filter_map(|m| m.1.split(' ').next().map(String::from)).collect();
                 if tx.send(st).is_err() {
                     return;
+                }
+                // the chat's pictures, one at a time and newest first, so a question is never held up
+                if ok && want.swap(false, Ordering::Relaxed) {
+                    let next = {
+                        let mut have = pics.lock().unwrap();
+                        have.retain(|(id, _)| shown.contains(id));
+                        shown.into_iter().find(|id| !have.iter().any(|(h, _)| h == id))
+                    };
+                    if let Some(id) = next {
+                        let got = match agent.get(&format!("{u}/picture?id={id}")).set("X-Key", &k).call() {
+                            Ok(r) => {
+                                let mut b = Vec::new();
+                                use std::io::Read;
+                                r.into_reader().take(4 << 20).read_to_end(&mut b).is_ok().then(|| crate::gfx::decode(&b, 640).map(Arc::new))
+                            }
+                            Err(ureq::Error::Status(..)) => Some(None),
+                            Err(_) => None,
+                        };
+                        match got {
+                            Some(p) => {
+                                pics.lock().unwrap().push((id, p));
+                                fetched += 1;
+                                continue;
+                            }
+                            None => want.store(true, Ordering::Relaxed), // the network: try again
+                        }
+                    }
                 }
                 // quick while the PC answers (questions show up fast), slow when it's away
                 std::thread::sleep(Duration::from_millis(if ok { 1000 } else { 10_000 }));
             }
         });
-        Some(Watcher { rx, status: Status::default(), approvals, url, key, dismissed: HashSet::new(), wake: false, replied: false })
+        Some(Watcher { rx, status: Status::default(), approvals, url, key, dismissed: HashSet::new(), pictures, wanted, wake: false, replied: false })
+    }
+
+    /// The chat is being drawn: fetch its pictures.
+    pub fn want_pictures(&self) {
+        self.wanted.store(true, Ordering::Relaxed);
+    }
+
+    /// A picture of the chat: None while it is on its way, Some(None) when it is gone.
+    pub fn picture(&self, id: &str) -> Option<Option<Arc<tiny_skia::Pixmap>>> {
+        self.pictures.lock().unwrap().iter().find(|(i, _)| i == id).map(|(_, p)| p.clone())
     }
 
     pub fn approvals_on(&self) -> bool {

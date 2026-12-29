@@ -221,6 +221,15 @@ fn serve() {
                 }
                 reply(r, 200, v);
             }
+            ("GET", "/picture") if keyed => {
+                drop(s);
+                match picture(&q("id")) {
+                    Some(b) => {
+                        let _ = r.respond(tiny_http::Response::from_data(b));
+                    }
+                    None => reply(r, 404, json!({ "error": "no such picture" })),
+                }
+            }
             ("POST", "/chat") if keyed => {
                 let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
                 let text = v["text"].as_str().unwrap_or("").replace(['\n', '\r'], " ");
@@ -283,8 +292,52 @@ fn feed() -> Value {
         }
     }
     let Some((at, path)) = newest else { return json!({ "messages": [], "working": false }) };
+    let quiet = at.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+    // asked for about once a second: read again only when something was written
+    let mut read = READ.lock().unwrap();
+    if read.as_ref().map(|(t, p, _, _)| *t != at || *p != path).unwrap_or(true) {
+        let (msgs, working) = conversation(&path);
+        *read = Some((at, path, msgs, working));
+    }
+    let (_, _, msgs, working) = read.as_ref().unwrap();
+    json!({ "messages": msgs, "working": *working && quiet < 300, "quiet": quiet })
+}
+
+type Heard = (SystemTime, std::path::PathBuf, Vec<Value>, bool);
+static READ: Mutex<Option<Heard>> = Mutex::new(None);
+
+/// The pictures Claude sent in the conversation, by the name the Brick asks for them with.
+/// Nothing else on this computer can be asked for.
+static PICTURES: Mutex<std::collections::BTreeMap<String, std::path::PathBuf>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// One sent file as a chat line, when it is a picture that is still there.
+fn picture_line(file: &str, caption: &str, t: u64) -> Option<Value> {
+    let path = std::path::PathBuf::from(file);
+    let ext = path.extension()?.to_str()?.to_lowercase();
+    if !["png", "jpg", "jpeg", "webp"].contains(&ext.as_str()) {
+        return None;
+    }
+    let (w, h) = image::image_dimensions(&path).ok()?;
+    use sha2::Digest;
+    let id: String = sha2::Sha256::digest(file.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    PICTURES.lock().unwrap().insert(id.clone(), path);
+    Some(json!({ "who": "picture", "text": caption, "img": id, "w": w, "h": h, "t": t }))
+}
+
+/// A sent picture, small enough for the Brick's screen.
+fn picture(id: &str) -> Option<Vec<u8>> {
+    let path = PICTURES.lock().unwrap().get(id)?.clone();
+    let img = image::open(path).ok()?;
+    let img = if img.width() > 640 || img.height() > 640 { img.thumbnail(640, 640) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(img.to_rgb8()).write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+    Some(out.into_inner())
+}
+
+/// The last lines of a conversation file, and whether Claude is busy on a reply.
+fn conversation(path: &std::path::Path) -> (Vec<Value>, bool) {
     // only the tail: transcripts grow to many megabytes
-    let data = std::fs::read(&path).unwrap_or_default();
+    let data = std::fs::read(path).unwrap_or_default();
     let tail = &data[data.len().saturating_sub(12_000_000)..];
     let text = String::from_utf8_lossy(tail);
     let mut msgs: Vec<Value> = Vec::new();
@@ -312,6 +365,12 @@ fn feed() -> Value {
                         let inp = &it["input"];
                         let what = ["description", "file_path", "query", "url", "prompt", "command"].iter().find_map(|k| inp[*k].as_str()).unwrap_or("");
                         let name = name.rsplit("__").next().unwrap_or(name);
+                        if name == "SendUserFile" {
+                            let caption = inp["caption"].as_str().unwrap_or("");
+                            let files = inp["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str());
+                            msgs.extend(files.enumerate().filter_map(|(i, f)| picture_line(f, if i == 0 { caption } else { "" }, t)));
+                            continue;
+                        }
                         let line: String = what.lines().next().unwrap_or("").chars().take(90).collect();
                         let step = if line.is_empty() { name.to_string() } else { format!("{name} · {line}") };
                         msgs.push(json!({ "who": "step", "text": step, "t": t }));
@@ -336,8 +395,7 @@ fn feed() -> Value {
     }
     let n = msgs.len();
     let msgs: Vec<Value> = msgs.into_iter().skip(n.saturating_sub(60)).collect();
-    let quiet = at.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-    json!({ "messages": msgs, "working": working && quiet < 300, "quiet": quiet })
+    (msgs, working)
 }
 
 /// "2026-12-28T01:09:12.345Z" → unix seconds (UTC).
