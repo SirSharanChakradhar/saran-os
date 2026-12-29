@@ -8,7 +8,7 @@
 //!   saran-keeper close <number|all>
 //!
 //! Only apps recorded as Saran's own may hide: a hidden app could still read the buttons.
-use saranpod_hw::bus::CARD_PIC;
+use saranpod_hw::bus::{AGAIN, CARD_PIC};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -86,7 +86,21 @@ fn folder_of(cmd: &str) -> Option<String> {
     rest.split_once('\'').map(|(d, _)| d.to_string())
 }
 
+/// Saran Music: part of Saran itself, always there again at once.
+const MUSIC: &str = "'/usr/saranpod/SaranPod Music.pak/launch.sh'";
+fn is_music(cmd: &str) -> bool {
+    cmd == MUSIC || cmd == format!("{MUSIC} --now")
+}
+
+/// The same app: Music, on whichever page.
+fn same(a: &str, b: &str) -> bool {
+    a == b || is_music(a) && is_music(b)
+}
+
 fn may_hide(cmd: &str) -> bool {
+    if is_music(cmd) {
+        return true;
+    }
     folder_of(cmd).and_then(|d| saran_sandbox::check(Path::new(&d))).is_some_and(|t| t.by == "saran")
 }
 
@@ -143,11 +157,11 @@ impl Keeper {
     /// Show it if it is hidden, else start it; back when it hides or ends.
     fn open(self: &Arc<Self>, cmd: &str) -> i32 {
         let mut g = self.apps.lock().unwrap();
-        let shown = g.1.iter_mut().find(|a| a.cmd == cmd && a.hidden && a.ended.is_none()).and_then(|a| {
+        let shown = g.1.iter_mut().find(|a| same(&a.cmd, cmd) && a.hidden && a.ended.is_none()).and_then(|a| {
             a.hidden = false;
             a.link.write_all(b"S").ok().map(|_| a.n)
         });
-        let n = match shown {
+        let mut n = match shown {
             Some(n) => n,
             None => match self.start(&mut g, cmd) {
                 Ok(n) => n,
@@ -162,11 +176,17 @@ impl Keeper {
             if let Some(code) = g.1[i].ended {
                 g.1.remove(i);
                 let _ = std::fs::remove_file(format!("{PICS}/{n}"));
+                if code == AGAIN {
+                    if let Ok(k) = self.start(&mut g, cmd) {
+                        n = k;
+                        continue;
+                    }
+                }
                 return code;
             }
             if g.1[i].hidden {
                 // too many open: the ones used longest ago close
-                let mut old: Vec<(Duration, u32)> = g.1.iter().filter(|a| a.hidden && a.ended.is_none()).map(|a| (a.since.elapsed(), a.n)).collect();
+                let mut old: Vec<(Duration, u32)> = g.1.iter().filter(|a| a.hidden && a.ended.is_none() && !is_music(&a.cmd)).map(|a| (a.since.elapsed(), a.n)).collect();
                 old.sort();
                 drop(g);
                 old.iter().skip(MOST).for_each(|o| self.close(o.1));
@@ -256,6 +276,8 @@ mod tests {
         assert_eq!(folder_of("/usr/saranpod/bin/saran-sandbox '/mnt/SDCARD/Apps/hn' sh '/mnt/SDCARD/Apps/hn/launch.sh'").as_deref(), Some("/mnt/SDCARD/Apps/hn"));
         assert_eq!(folder_of("/usr/saranpod/bin/saranpod-paks run '/x/launch.sh'"), None);
         assert!(!may_hide("sh /tmp/x"));
+        assert!(may_hide("'/usr/saranpod/SaranPod Music.pak/launch.sh' --now"));
+        assert!(!may_hide("'/usr/saranpod/SaranPod Music.pak/launch.sh'; sh /tmp/x"));
     }
 
     /// An app that hides, is shown again, and closes; another that is closed while hidden.

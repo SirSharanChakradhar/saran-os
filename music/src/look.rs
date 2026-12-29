@@ -194,6 +194,42 @@ fn shuffle_chip(g: &mut Gfx) {
     g.glyph("shuffle", x + w - 25.0, y + 24.0, 24.0, color::WHITE);
 }
 
+/// The album on Listen Now's card is the one playing.
+pub fn hero_playing(app: &App) -> bool {
+    let hero = app.stack.last().and_then(|p| p.hero.as_ref());
+    hero.is_some_and(|h| app.state.song.as_ref().is_some_and(|s| s.album == h.title))
+}
+
+/// The playing song's cover, round, in the top bar of every page: Up from the first row and A
+/// open Now Playing. (The way there without a shortcut button.)
+pub fn np_button(g: &mut Gfx, app: &App) {
+    if app.state.song.is_none() {
+        return;
+    }
+    // between the tabs and X; left of the status icons on an album's page
+    let x = if app.stack.last().is_some_and(|p| p.collection) { 800.0 } else { 824.0 };
+    let (y, s) = (20.0, 48.0);
+    let r = s / 2.0;
+    match app.art.as_ref() {
+        Some(a) => g.image(a, x, y, s, s, r, 1.0),
+        None => {
+            g.pill(x, y, s, s, r, color::RAISED);
+            g.glyph("note", x + r, y + r, 24.0, color::WHITE);
+        }
+    }
+    if app.top {
+        design::focus(g, x, y, s, s, r);
+        // what A does, said beside it only now
+        let w = g.fonts.width(F::Semi, size::CAPTION, "Now Playing") + 88.0;
+        // dark in both modes, and nothing shows through it (it can lie over a button)
+        let _keep = saranpod_ui::mode::as_is();
+        g.pill(W as f32 - M - w, y + s + 14.0, w, 48.0, 24.0, color::BLACK);
+        g.pill(W as f32 - M - w, y + s + 14.0, w, 48.0, 24.0, color::RAISED);
+        design::key_chip(g, W as f32 - M - w + 14.0, y + s + 24.0, 28.0, "A");
+        g.text(F::Semi, size::CAPTION, "Now Playing", W as f32 - M - 24.0, y + s + 47.0, color::WHITE, Align::Right);
+    }
+}
+
 /// The top of a library screen: the tabs at the root, else Back and the title.
 fn header(g: &mut Gfx, app: &App) {
     shuffle_chip(g);
@@ -237,7 +273,7 @@ pub fn draw_shelf(g: &mut Gfx, app: &mut App) {
         cover(g, app, &h.cover, hx + 22.0, hy + 22.0, cs, 18.0, "album");
         let tx = hx + 22.0 + cs + 34.0;
         let tw = hx + hw - 28.0 - tx;
-        let playing = app.state.song.as_ref().is_some_and(|s| s.album == h.title);
+        let playing = hero_playing(app);
         g.text(F::Bold, size::CAPTION, if playing { "PLAYING" } else { "JUMP BACK IN" }, tx, hy + 58.0, color::ON_ART2, Align::Left);
         let t = clean(&h.title);
         let tf = g.fit(F::Bold, size::TITLE1, &t, tw);
@@ -246,14 +282,17 @@ pub fn draw_shelf(g: &mut Gfx, app: &mut App) {
         g.text(F::Med, size::BODY, &sf, tx, hy + 160.0, color::GLYPH_DIM, Align::Left);
         // Play and Shuffle
         let by = hy + hh - 84.0;
-        let (pw, sw) = (170.0, 200.0);
+        // (it plays already: the button goes to it, instead of starting it over)
+        let (word, pw) = if playing { ("Now Playing", 260.0) } else { ("Play", 170.0) };
+        let sw = 200.0;
         g.pill(tx, by, pw, 58.0, 29.0, color::SELECTED);
         g.play(tx + 40.0, by + 29.0, 18.0, color::ON_SELECTED);
-        g.text(F::Semi, size::BODY, "Play", tx + 66.0, by + 40.0, color::ON_SELECTED, Align::Left);
+        g.text(F::Semi, size::BODY, word, tx + 66.0, by + 40.0, color::ON_SELECTED, Align::Left);
         design::glass(g, tx + pw + 16.0, by, sw, 58.0, 29.0, design::NONE);
         g.glyph("shuffle", tx + pw + 50.0, by + 29.0, 28.0, color::WHITE);
         g.text(F::Semi, size::BODY, "Shuffle", tx + pw + 74.0, by + 40.0, color::WHITE, Align::Left);
-        if sel == 0 {
+        if app.top {
+        } else if sel == 0 {
             design::focus(g, tx, by, pw, 58.0, 29.0);
         } else if sel == 1 {
             design::focus(g, tx + pw + 16.0, by, sw, 58.0, 29.0);
@@ -278,7 +317,7 @@ pub fn draw_shelf(g: &mut Gfx, app: &mut App) {
         g.text(F::Semi, size::CAPTION, &t, x, y + SHELF_S + 34.0, color::WHITE, Align::Left);
         let s = g.fit(F::Med, size::CAPTION, &e.sub, SHELF_S);
         g.text(F::Med, size::CAPTION, &s, x, y + SHELF_S + 66.0, color::TEXT2, Align::Left);
-        if sel >= 2 && i == cur {
+        if sel >= 2 && i == cur && !app.top {
             design::focus(g, x, y, SHELF_S, SHELF_S, 14.0);
         }
     }
@@ -335,7 +374,7 @@ pub fn draw_grid(g: &mut Gfx, app: &mut App) {
         g.text(F::Semi, size::CAPTION, &t, x, y + GRID_S + 34.0, color::WHITE, Align::Left);
         let s = g.fit(F::Med, size::CAPTION, &e.sub, GRID_S);
         g.text(F::Med, size::CAPTION, &s, x, y + GRID_S + 66.0, color::TEXT2, Align::Left);
-        if i == sel {
+        if i == sel && !app.top {
             design::focus(g, x, y, GRID_S, GRID_S, 16.0);
         }
     }
@@ -382,7 +421,7 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
     let rw = right - M;
     for (k, i) in (first..n).take(fit + 1).enumerate() {
         let y = y0 + k as f32 * ROWH;
-        let on = i == sel;
+        let on = i == sel && !app.top;
         if pair && i == 0 {
             let at = app.stack.last().unwrap().st.sel;
             let bw = (rw - 16.0) / 2.0;
@@ -395,7 +434,7 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
                 let tx = x + (bw - lw) / 2.0 + 18.0;
                 g.glyph(gl, tx - 26.0, y + 34.0, 28.0, color::WHITE);
                 g.text(F::Semi, size::CAPTION, &l, tx, y + 43.0, color::WHITE, Align::Left);
-                if at == b {
+                if at == b && !app.top {
                     design::focus(g, x, y, bw, 68.0, 34.0);
                 }
             }

@@ -6,7 +6,7 @@ What everything does and how to set it up. New here? Start with [installing it](
 
 - **Home**: Settings › Home Screen has two. *Classic* is a menu, a big music card and two widgets.
   *Album Alive* is a row of widgets over a grid of apps, with more pages when you need them.
-  While music plays it takes the colours of the album.
+  Widgets and icons are glass over your wallpaper.
 - **Widgets** (D-pad left): weather, panchang, clocks, calendar, battery, Wi-Fi, storage, notes,
   flashlight and timer.
 - **Control Centre**: Wi-Fi, Bluetooth, the music that's playing, brightness and volume, the
@@ -30,6 +30,14 @@ in a small background service after you leave the app, and Home, Control Centre 
 all show and control it.
 **Album Flow** shows your albums as a row of covers in 3D, with reflections: the d-pad
 glides through them, A opens one.
+
+Your library and its covers are kept on the Brick, so pages open at once. Music asks the
+server for a list again after Navidrome has scanned its folders, when you love a song, or
+every ten minutes, and updates the page quietly. Menu leaves Music open behind Home; open it
+again and you are where you left off.
+
+While a song is loaded its cover sits at the top of every page: press Up from the first row,
+then A, for Now Playing.
 
 ### Now Playing, seventeen ways
 

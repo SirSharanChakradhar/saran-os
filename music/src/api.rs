@@ -197,6 +197,13 @@ impl Server {
         Some(Server { base: std::sync::Arc::new(std::sync::Mutex::new(base)), agent })
     }
 
+    /// A name for this server and account: it changes when Settings › Music does.
+    pub fn account(&self) -> String {
+        let b = self.base.lock().unwrap();
+        let t = b.stamp.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+        format!("{t:x}")
+    }
+
     pub fn quality(&self) -> String {
         self.base.lock().unwrap().quality.clone()
     }
@@ -518,6 +525,7 @@ impl Server {
             return;
         }
         let _ = self.call(if on { "star" } else { "unstar" }, &format!("&id={}", enc(id)));
+        crate::keep::changed(self);
     }
 
     /// submission=false is "now playing", true counts a play.
@@ -570,9 +578,16 @@ impl Server {
             r.into_reader().take(2 << 20).read_to_end(&mut b).ok()?;
             return Some(b);
         }
+        if let Some(b) = crate::keep::cover(self, id, size) {
+            return Some(b);
+        }
         let r = self.agent.get(&self.url("getCoverArt", &format!("&id={}&size={size}", enc(id)))).timeout(Duration::from_secs(15)).call().ok()?;
         let mut b = Vec::new();
+        let picture = r.content_type().starts_with("image/");
         r.into_reader().take(4 << 20).read_to_end(&mut b).ok()?;
+        if picture {
+            crate::keep::put_cover(self, id, size, &b);
+        }
         Some(b)
     }
 }

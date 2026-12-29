@@ -1254,6 +1254,9 @@ impl App {
             return self.toast("SaranPod Music isn't installed");
         }
         // the music app runs as its own pak; we come back here when it exits
+        if now {
+            let _ = std::fs::write("/tmp/saranpod_music_now", ""); // for a Music that is open already
+        }
         let _ = std::fs::write("/tmp/next", format!("'{exe}'{}", if now { " --now" } else { "" }));
         self.opening = Some(("ui", "music".into(), "Music".into()));
         self.quit = true;

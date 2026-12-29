@@ -56,6 +56,10 @@ fn name_in(cmd: &str) -> String {
     crate::display_name_of(&crate::pak_name(launch))
 }
 
+fn is_music(cmd: &str) -> bool {
+    cmd.contains("/SaranPod Music.pak/launch.sh'")
+}
+
 /// Is an app open behind Home? (the keeper keeps a picture of each)
 pub fn any_open() -> bool {
     std::fs::read_dir(PICS).is_ok_and(|mut d| d.next().is_some())
@@ -67,6 +71,8 @@ impl Switcher {
         let mut cards: Vec<Card> = out
             .lines()
             .filter_map(line)
+            // (a song loaded: Music has its own card, below)
+            .filter(|l| app.music.song.is_none() || !is_music(&l.2))
             .map(|(n, secs, cmd)| {
                 let pic = std::fs::read(format!("{PICS}/{n}")).ok().and_then(|b| Pixmap::from_vec(b, IntSize::from_wh(CARD_PIC.0, CARD_PIC.1)?));
                 Card { name: name_in(&cmd), note: ago(secs), pic, what: What::Hidden { n, cmd } }
@@ -79,7 +85,8 @@ impl Switcher {
             cards.insert(if app.music.playing { 0 } else { cards.len() }, m);
         }
         // start on the app left last: Menu, Menu, A goes straight back to it
-        let sel = cards.iter().position(|c| matches!(c.what, What::Hidden { .. })).unwrap_or(0);
+        let music_last = out.lines().next().and_then(line).is_some_and(|l| is_music(&l.2));
+        let sel = cards.iter().position(|c| matches!(c.what, What::Hidden { .. }) != (music_last && app.music.song.is_some())).unwrap_or(0);
         Switcher { cards, sel }
     }
 
@@ -152,6 +159,11 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
                 g.image(p, x + (cw - a) / 2.0, y + (ch - a) / 2.0, a, a, 24.0 * k, dim);
             }
             (Some(p), _) => g.image(p, x, y, cw, ch, ROUND, dim),
+            (None, What::Music) => {
+                // a song without a cover
+                g.glass(x, y, cw, ch, ROUND);
+                g.note(x + cw / 2.0, y + ch / 2.0, ch * 0.36, color::WHITE);
+            }
             (None, _) => g.glass(x, y, cw, ch, ROUND),
         }
         if d == 0 {

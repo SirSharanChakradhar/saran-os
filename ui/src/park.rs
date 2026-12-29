@@ -27,15 +27,32 @@ pub enum Back {
     Cannot, // hiding isn't possible here
 }
 
+/// At an app's start: programs it starts (the music player) don't get the socket.
+pub fn ready() {
+    LazyLock::force(&LINK);
+}
+
 /// Hide until shown again. `px`: the app's picture, 1024×768 RGBA.
 pub fn hide(px: &[u8], w: u32, h: u32) -> Back {
     let mut l = LINK.lock().unwrap();
     let Some(s) = l.as_mut() else { return Back::Cannot };
+    let was = looks();
     let r = hide_on(s, &small(px, w, h), || crate::app::signalled().is_some());
+    if r == Back::Shown && looks() != was {
+        std::process::exit(saranpod_hw::bus::AGAIN); // drawn anew in today's look
+    }
     if r == Back::Closed {
         *l = None;
     }
     r
+}
+
+/// The settings that change how an app is drawn, as they are now.
+fn looks() -> Vec<String> {
+    let mut v: Vec<String> = ["look", "mode", "accent", "font", "shape", "filter"].iter().map(|f| std::fs::read_to_string(saranpod_hw::conf::settings(f)).unwrap_or_default()).collect();
+    let theme = saranpod_hw::conf::text(saranpod_hw::conf::THEME);
+    v.extend(theme.lines().filter(|l| l.starts_with("wallpaper=") || l.starts_with("wp=")).map(String::from));
+    v
 }
 
 fn hide_on(s: &mut UnixStream, pic: &[u8], closing: impl Fn() -> bool) -> Back {
