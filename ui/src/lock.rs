@@ -115,15 +115,47 @@ pub fn set_after(i: usize) {
     let _ = std::fs::write(conf::settings(conf::LOCK_AFTER), AFTER[i.min(AFTER.len() - 1)].1.to_string());
 }
 
-/// How the lock screen looks (Settings › System › Lock screen).
-pub const STYLES: [&str; 5] = ["Glass", "Bold", "Stacked", "Corner", "Cover"];
+/// The lock screen (Settings › System): how its clock looks, and where things are. Every
+/// theme works with every layout.
+pub const THEMES: [&str; 5] = ["Glass", "White", "Accent", "Two-Tone", "Light"];
+pub const LAYOUTS: [&str; 5] = ["Centre", "Large", "Stacked", "Corner", "Cover"];
 
-pub fn style() -> usize {
-    std::fs::read_to_string(conf::settings(conf::LOCK_STYLE)).ok().and_then(|t| STYLES.iter().position(|s| *s == t.trim())).unwrap_or(0)
+fn chosen(file: &str, all: &[&str]) -> usize {
+    std::fs::read_to_string(conf::settings(file)).ok().and_then(|t| all.iter().position(|s| *s == t.trim())).unwrap_or(0)
 }
 
-pub fn set_style(i: usize) {
-    let _ = std::fs::write(conf::settings(conf::LOCK_STYLE), STYLES[i.min(STYLES.len() - 1)]);
+pub fn theme() -> usize {
+    chosen(conf::LOCK_THEME, &THEMES)
+}
+
+pub fn layout() -> usize {
+    chosen(conf::LOCK_LAYOUT, &LAYOUTS)
+}
+
+pub fn set_theme(i: usize) {
+    let _ = std::fs::write(conf::settings(conf::LOCK_THEME), THEMES[i.min(THEMES.len() - 1)]);
+}
+
+pub fn set_layout(i: usize) {
+    let _ = std::fs::write(conf::settings(conf::LOCK_LAYOUT), LAYOUTS[i.min(LAYOUTS.len() - 1)]);
+}
+
+/// The time in the chosen theme: `hours` then `minutes` (either may be empty), in one line.
+fn digits(g: &mut Gfx, theme: usize, s: f32, hours: &str, minutes: &str, x: f32, y: f32, align: Align) {
+    let accent = crate::theme::accent_on_dark();
+    let all = format!("{hours}{minutes}");
+    match THEMES[theme] {
+        "White" => g.text(F::Bold, s, &all, x, y, color::WHITE, align),
+        "Accent" => g.text(F::Bold, s, &all, x, y, accent, align),
+        "Light" => g.text(F::Med, s, &all, x, y, color::WHITE, align),
+        "Two-Tone" => {
+            let (a, b) = (g.fonts.width(F::Bold, s, hours), g.fonts.width(F::Bold, s, minutes));
+            let left = if align == Align::Center { x - (a + b) / 2.0 } else { x };
+            g.text(F::Bold, s, hours, left, y, color::WHITE, Align::Left);
+            g.text(F::Bold, s, minutes, left + a, y, accent, Align::Left)
+        }
+        _ => g.glass_text(F::Bold, s, &all, x, y, color::WHITE, align),
+    };
 }
 
 /// Settings › Lock now.
@@ -281,7 +313,9 @@ impl Pad {
         format!("Too many tries. Again in {}:{:02}", self.waits / 60, self.waits % 60)
     }
 
-    fn draw_locked(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, music: &State) {
+    /// The lock screen in one theme (THEMES) and layout (LAYOUTS).
+    pub fn draw_locked(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, music: &State, theme: usize, layout: usize) {
+        let _keep = crate::mode::as_is();
         wd::backdrop(g, wall, accent, 0); // the wallpaper as it is…
         g.pill_gradient(0.0, 0.0, W as f32, 380.0, 0.0, color::CALM_TOP, color::NOTHING); // …calmer behind the words
         g.pill_gradient(0.0, H as f32 - 260.0, W as f32, 260.0, 0.0, color::NOTHING, color::CALM_LOW);
@@ -294,32 +328,32 @@ impl Pad {
                 self.music_card(g, music, &s.title, &s.artist, x, w);
             }
         };
-        match STYLES[style()] {
-            "Bold" => {
+        // "8:15" is "8:" and "15" (and whatever follows the minutes)
+        let (h, m) = time.split_at(time.find(':').map_or(time.len(), |i| i + 1));
+        match LAYOUTS[layout] {
+            "Large" => {
                 padlock(g, cx, 58.0, 34.0);
-                g.text(F::Bold, size::CLOCK_XL, &time, cx, 290.0, color::WHITE, Align::Center);
+                digits(g, theme, size::CLOCK_XL, h, m, cx, 290.0, Align::Center);
                 g.text(F::Semi, size::TITLE3, &day, cx, 360.0, color::WHITE, Align::Center);
                 card(g, 172.0, 680.0);
             }
             "Stacked" => {
-                // hours over minutes, the minutes in the accent colour
+                // hours over minutes
                 padlock(g, left + 14.0, 58.0, 34.0);
                 g.text(F::Semi, size::TITLE3, &day, left, 134.0, color::WHITE, Align::Left);
-                let t: String = time.chars().filter(|c| c.is_ascii_digit() || *c == ':').collect();
-                let (h, m) = t.split_once(':').unwrap_or((&t, ""));
-                g.text(F::Bold, size::CLOCK_XL, h, left, 330.0, color::WHITE, Align::Left);
-                g.text(F::Bold, size::CLOCK_XL, m, left, 530.0, crate::theme::accent_on_dark(), Align::Left);
+                digits(g, theme, size::CLOCK_XL, h.trim_end_matches(':'), "", left, 330.0, Align::Left);
+                digits(g, theme, size::CLOCK_XL, "", m, left, 530.0, Align::Left);
                 card(g, 404.0, 564.0);
             }
             "Corner" => {
                 // the picture first: everything small, low and to the left
                 padlock(g, left + 14.0, 58.0, 34.0);
                 g.text(F::Semi, size::TITLE3, &day, left, 336.0, color::WHITE, Align::Left);
-                g.text(F::Bold, size::CLOCK_M, &time, left, 446.0, color::WHITE, Align::Left);
+                digits(g, theme, size::CLOCK_M, h, m, left, 446.0, Align::Left);
                 card(g, left - 8.0, 680.0);
             }
             "Cover" if song.is_some() => {
-                g.text(F::Bold, size::CLOCK_S, &time, cx, 112.0, color::WHITE, Align::Center);
+                digits(g, theme, size::CLOCK_S, h, m, cx, 112.0, Align::Center);
                 g.text(F::Semi, size::CAPTION, &day, cx, 152.0, color::WHITE, Align::Center);
                 let s = 300.0;
                 self.cover(g, music, cx - s / 2.0, 180.0, s);
@@ -328,7 +362,7 @@ impl Pad {
             _ => {
                 padlock(g, cx, 58.0, 34.0);
                 g.text(F::Semi, size::TITLE3, &day, cx, 134.0, color::WHITE, Align::Center);
-                g.glass_text(F::Bold, size::CLOCK_L, &time, cx, 306.0, color::WHITE, Align::Center);
+                digits(g, theme, size::CLOCK_L, h, m, cx, 306.0, Align::Center);
                 card(g, 172.0, 680.0);
             }
         }
@@ -457,7 +491,7 @@ impl Pad {
     pub fn draw(&self, g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, music: &State) {
         let _keep = crate::mode::as_is(); // white on the picture, in both modes
         if self.ask == Ask::Unlock && !self.entering() {
-            return self.draw_locked(g, wall, accent, music);
+            return self.draw_locked(g, wall, accent, music, theme(), layout());
         }
         wd::backdrop(g, wall, accent, 0x99000000);
         let cx = W as f32 / 2.0;

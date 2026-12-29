@@ -493,11 +493,17 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let mut code = vec![row("pass", "Passcode", Ctl::Button(if pass { "Change" } else { "Set" }.into()))];
             if pass {
                 code.push(row("pass-after", "Require passcode", Ctl::Popup(saranpod_ui::lock::after(), saranpod_ui::lock::AFTER.iter().map(|a| a.0).collect(), vec![])));
-                code.push(row("lock-style", "Lock screen", Ctl::Popup(saranpod_ui::lock::style(), saranpod_ui::lock::STYLES.to_vec(), vec![])));
-                code.push(row("lock-now", "See it now", Ctl::Button("Lock".into())));
                 code.push(row("pass-off", "Turn passcode off", Ctl::Button("Turn off".into())));
             }
-            vec![
+            let lock_look = pass.then(|| Group {
+                title: "Lock screen · any theme with any layout",
+                rows: vec![
+                    row("lock-theme", "Theme", Ctl::Popup(saranpod_ui::lock::theme(), saranpod_ui::lock::THEMES.to_vec(), vec![])),
+                    row("lock-layout", "Layout", Ctl::Popup(saranpod_ui::lock::layout(), saranpod_ui::lock::LAYOUTS.to_vec(), vec![])),
+                    row("lock-now", "See it now", Ctl::Button("Lock".into())),
+                ],
+            });
+            let mut all = vec![
                 Group { title: "Passcode · for the lock screen and new apps", rows: code },
                 Group {
                     title: "Buttons",
@@ -508,7 +514,11 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 },
                 Group { title: "Running · A stops an app or restarts a service", rows: running },
                 Group { title: "Logs · newest first", rows: logs },
-            ]
+            ];
+            if let Some(l) = lock_look {
+                all.insert(1, l);
+            }
+            all
         }
         "Wi-Fi" => {
             let mut groups = vec![
@@ -1380,7 +1390,8 @@ fn choose(app: &mut App, key: &str, i: usize) {
             app.cfg.save();
         }
         "filter" => filter::set(filter::Filter { kind: i, ..filter::get() }),
-        "lock-style" => saranpod_ui::lock::set_style(i),
+        "lock-theme" => saranpod_ui::lock::set_theme(i),
+        "lock-layout" => saranpod_ui::lock::set_layout(i),
         "pass-after" => saranpod_ui::lock::set_after(i),
         "autolock" => {
             app.cfg.autolock = i.min(crate::AUTOLOCK.len() - 1);
