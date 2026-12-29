@@ -29,7 +29,7 @@
 <img src="docs/images/home-light.webp" width="100%" alt="Home with widgets and apps, the Widgets page and Control Centre">
 </picture>
 
-Widgets over a grid of your apps. While music plays, Home takes the colours of the album. Search, Control Centre and the App Library are one press away, and `.pak` apps work too.
+Widgets over a grid of your apps. Every widget and icon sits on glass that bends the wallpaper behind it. Search, Control Centre and the App Library are one press away, and `.pak` apps work too.
 
 ## Now Playing, seventeen ways
 

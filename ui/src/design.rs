@@ -136,8 +136,8 @@ static IN_LAYER: AtomicBool = AtomicBool::new(false);
 /// The layer lies over a picture that already has its glass (`plates`): only a colour is added.
 static ON_PLATES: AtomicBool = AtomicBool::new(false);
 
-/// Draw into a see-through layer that is laid over moving content later (Home's drifting
-/// colours). Glass drawn inside cannot see what is behind it, so it uses the light kind.
+/// Draw into a see-through layer that is laid over Home's picture later. Glass drawn
+/// inside cannot see what is behind it: `plates` says the picture has it already.
 pub fn layer<T>(plates: bool, f: impl FnOnce() -> T) -> T {
     IN_LAYER.store(true, Ordering::Relaxed);
     ON_PLATES.store(plates, Ordering::Relaxed);

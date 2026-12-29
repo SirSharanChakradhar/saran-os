@@ -1,7 +1,6 @@
-//! Album Alive: a Home screen that takes its colour from the song playing.
+//! Home: widgets and apps as glass over the wallpaper.
 //!
-//! Three small widgets over two rows of six apps, sized in saranpod_ui::design. Behind them, soft clouds in the cover's own colours,
-//! made once per song. Page 2 is the App Library (Right off the edge), as before.
+//! Three small widgets over two rows of six apps, sized in saranpod_ui::design. Behind them, the wallpaper. Page 2 is the App Library (Right off the edge), as before.
 use saranpod_ui::design::color;
 use crate::{App, Rect4, Zone};
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -17,21 +16,14 @@ const WY: f32 = 84.0; // widgets' top
 const IY: f32 = WY + WS + 34.0; // first app row's top (the widgets have no names)
 const BASE: f32 = 391.0; // the widget size its insides were laid out at
 const LIFT_MS: f32 = 140.0;
-const FADE_MS: f32 = 1200.0; // clouds crossfade when the song changes
-const DRIFT: (f32, f32) = (32.0, 24.0); // how far the clouds wander (they are made this much bigger)
-const FRAME: Duration = Duration::from_millis(90); // drifting: about 11 frames a second
+const FRAME: Duration = Duration::from_millis(90); // the level bars: about 11 frames a second
 
-/// What moves: the focus lift, the clouds' crossfade and drift.
+/// What moves: the focus lift, and the level bars while a song plays.
 struct Anim {
     key: (u8, usize),
     prev: (u8, usize),
     since: Instant,
-    fade: Option<(Pixmap, Instant)>,
-    start: Instant,
     last: Instant,
-    /// 0 = the wallpaper (nothing playing), 1 = the song's colours; eased between
-    mix: f32,
-    mix_at: Instant,
     /// the minute last drawn (the clock icon moves once a minute)
     drawn_min: u64,
 }
@@ -64,12 +56,9 @@ pub fn busy(app: &App) -> bool {
     }
     let a = ANIM.lock().unwrap();
     let Some(a) = a.as_ref() else { return false };
-    let target = if app.music.playing { 1.0 } else { 0.0 };
     let shown = apps(&app.cfg);
     let gear_on = app.zone == Zone::Grid && shown.get(app.grid_sel).is_some_and(|p| p == "app:settings");
     a.since.elapsed().as_millis() < LIFT_MS as u128 + 120 // past the end, so the settled frame is drawn
-        || a.fade.is_some()
-        || a.mix != target
         || (app.music.playing && a.last.elapsed() >= FRAME)
         || (gear_on && !LIVE.is_empty() && a.since.elapsed() < Duration::from_millis(GEAR_MS as u64 + 120)) // its one turn
         || (shown.iter().any(|p| LIVE.contains(&"app:clockapp") && p == "app:clockapp") && minute_now() != a.drawn_min) // the clock's minute hand
@@ -294,9 +283,7 @@ fn lift(key: (u8, usize)) -> f32 {
     if key == cur { e } else if key == prev { 1.0 - e } else { 0.0 }
 }
 
-// ---- the clouds behind everything, made once per song
-
-static CLOUDS: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+// ---- the picture behind everything
 
 /// Three colours from the cover: its top-left, centre and bottom-right, made a little richer.
 fn palette(art: Option<&Pixmap>) -> [u32; 3] {
@@ -331,94 +318,15 @@ fn rich(r: u32, g: u32, b: u32) -> u32 {
     color::BLACK | c(r) << 16 | c(g) << 8 | c(b)
 }
 
-/// How white the clouds' darkest part is in light mode (0..255).
-const PALE: f32 = 158.0;
 
-/// The cloud picture: a dark base with three soft glows, darker towards the bottom so white
-/// names stay readable.
-fn make_clouds(cols: [u32; 3]) -> Pixmap {
-    // worked out at a quarter size, then scaled up (soft anyway)
-    let (sw, sh) = ((W + 2 * DRIFT.0 as u32) / 4, (H + 2 * DRIFT.1 as u32) / 4);
-    let mut small = Pixmap::new(sw, sh).expect("pixmap");
-    let blobs = [(0.17f32, 0.18f32, 0.42f32, cols[0]), (0.82, 0.24, 0.40, cols[2]), (0.52, 0.86, 0.46, cols[1])];
-    let data = small.data_mut();
-    for y in 0..sh as usize {
-        for x in 0..sw as usize {
-            let (fx, fy) = (x as f32 / sw as f32, y as f32 / sh as f32);
-            let (mut r, mut g, mut b) = (7.0f32, 6.0f32, 11.0f32);
-            for &(cx, cy, rad, c) in &blobs {
-                let dx = (fx - cx) * 1.33;
-                let dy = fy - cy;
-                let k = (-(dx * dx + dy * dy) / (rad * rad)).exp() * 0.85;
-                r += ((c >> 16) & 255) as f32 * k;
-                g += ((c >> 8) & 255) as f32 * k;
-                b += (c & 255) as f32 * k;
-            }
-            let shade = 1.0 - 0.45 * fy * fy; // the bottom a little darker
-            let i = (y * sw as usize + x) * 4;
-            if saranpod_ui::mode::light() {
-                // light mode: the same colours as a pale wash, so cards, icons and names match
-                let pale = |v: f32| (PALE + (1.0 - PALE / 255.0) * v.min(255.0) * 1.15).min(255.0) as u8;
-                (data[i], data[i + 1], data[i + 2], data[i + 3]) = (pale(r), pale(g), pale(b), 255);
-                continue;
-            }
-            data[i] = (r * shade).min(255.0) as u8;
-            data[i + 1] = (g * shade).min(255.0) as u8;
-            data[i + 2] = (b * shade).min(255.0) as u8;
-            data[i + 3] = 255;
-        }
-    }
-    let mut full = Pixmap::new(sw * 4, sh * 4).expect("pixmap");
-    full.draw_pixmap(0, 0, small.as_ref(), &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, tiny_skia::Transform::from_scale(4.0, 4.0), None);
-    full
-}
-
+/// The wallpaper, as on the Widgets page and in the App Library.
 fn backdrop(g: &mut Gfx, app: &mut App) {
-    let key = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}", s.title, s.artist, app.art.is_some())).unwrap_or_default();
-    let key = format!("{key}\t{}", saranpod_ui::mode::light());
-    let mut c = CLOUDS.lock().unwrap();
     let mut anim = ANIM.lock().unwrap();
-    let target = if app.music.playing { 1.0 } else { 0.0 };
-    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), fade: None, start: Instant::now(), last: Instant::now(), mix: target, mix_at: Instant::now(), drawn_min: 0 });
+    let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), last: Instant::now(), drawn_min: 0 });
     a.last = Instant::now();
     a.drawn_min = minute_now();
-    // ease between the wallpaper and the song's colours
-    let step = a.mix_at.elapsed().as_millis() as f32 / FADE_MS;
-    a.mix_at = Instant::now();
-    a.mix = if a.mix < target { (a.mix + step).min(target) } else { (a.mix - step).max(target) };
-    let mix = a.mix;
-    if c.as_ref().map(|x| &x.0) != Some(&key) {
-        let art = app.art.as_ref().filter(|_| app.music.song.is_some());
-        let old = c.take().map(|x| x.1);
-        *c = Some((key, make_clouds(palette(art))));
-        // the first picture comes straight in; a new song fades over the old one
-        a.fade = old.map(|p| (p, Instant::now()));
-    }
-    if mix < 1.0 {
-        let wp = crate::wallpaper(app, None);
-        wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
-    }
-    if mix <= 0.0 {
-        return;
-    }
-    let Some((_, px)) = c.as_ref() else { return };
-    // the clouds wander slowly while the song plays (a slow figure of eight)
-    let still = !app.music.playing;
-    let t = a.start.elapsed().as_secs_f32();
-    let (ox, oy) = if still { (DRIFT.0, DRIFT.1) } else { (DRIFT.0 * (1.0 + (t * 0.11).sin()), DRIFT.1 * (1.0 + (t * 0.07 + 1.3).sin())) };
-    if mix >= 1.0 {
-        copy_at(g, px, ox as usize, oy as usize);
-    } else {
-        blend_at(g, px, ox as usize, oy as usize, mix);
-    }
-    if let Some((old, at)) = a.fade.as_ref() {
-        let e = at.elapsed().as_millis() as f32 / FADE_MS;
-        if e >= 1.0 {
-            a.fade = None;
-        } else {
-            blend_at(g, old, ox as usize, oy as usize, 1.0 - e);
-        }
-    }
+    let wp = crate::wallpaper(app, None);
+    wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
 }
 
 /// Lay a see-through layer (premultiplied, the same size as the screen) over it: a plain
@@ -437,30 +345,6 @@ fn over(g: &mut Gfx, layer: &Pixmap) {
         let k = 255 - a;
         for i in 0..4 {
             dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
-        }
-    }
-}
-
-/// Copy a W×H window of a bigger picture, from (ox, oy), onto the screen.
-fn copy_at(g: &mut Gfx, src: &Pixmap, ox: usize, oy: usize) {
-    let (sw, row) = (src.width() as usize * 4, W as usize * 4);
-    let (s, d) = (src.data(), g.px.data_mut());
-    for y in 0..H as usize {
-        let a = (y + oy) * sw + ox * 4;
-        d[y * row..y * row + row].copy_from_slice(&s[a..a + row]);
-    }
-}
-
-/// Lay a W×H window of the old picture over the screen at strength k (0..1).
-fn blend_at(g: &mut Gfx, src: &Pixmap, ox: usize, oy: usize, k: f32) {
-    let (sw, row) = (src.width() as usize * 4, W as usize * 4);
-    let (s, d) = (src.data(), g.px.data_mut());
-    let k = (k * 256.0) as u32;
-    for y in 0..H as usize {
-        let a = (y + oy) * sw + ox * 4;
-        for i in 0..row {
-            let (o, n) = (s[a + i] as u32, d[y * row + i] as u32);
-            d[y * row + i] = ((o * k + n * (256 - k)) >> 8) as u8;
         }
     }
 }
@@ -486,18 +370,17 @@ fn step_lift(app: &App) {
 
 // ---- drawing
 
-/// The widgets and apps, drawn once into a see-through layer and reused while only the clouds
-/// move; drawn again when focus, the song or the minute changes.
+/// The widgets and apps, drawn once into a see-through layer and reused while only the level
+/// bars move; drawn again when focus, the song or the minute changes.
 static FG: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
 
 /// The wallpaper with the glass of every widget and app on it, drawn once: real glass (it bends
 /// what is behind it) takes long, and nothing about it changes while focus moves.
 static PLATES: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
 
-/// Real glass, when what is behind it stands still. False while a song's colours drift: glass
-/// is then painted into the layer.
+/// The real glass of the Widgets page and the App Library. False in Noir: its cards are black.
 fn plates(g: &mut Gfx, app: &App) -> bool {
-    if gfx::noir() || ANIM.lock().unwrap().as_ref().is_none_or(|a| a.mix > 0.0) {
+    if gfx::noir() {
         return false;
     }
     let mut boxes: Vec<(f32, f32, f32, f32)> = if app.cfg.page == 0 { row_layout(&app.cfg).into_iter().map(|l| (l.3, WY, l.4, WS)).collect() } else { vec![] };
