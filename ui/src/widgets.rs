@@ -399,7 +399,7 @@ pub fn no_wifi(g: &mut Gfx, msg: &str) {
     let w = g.fonts.width(F::Semi, size::CAPTION, msg) + 64.0;
     let (x, y) = ((W as f32 - w) / 2.0, 62.0);
     g.shadow(x, y, w, 40.0, 20.0, 0.35);
-    g.pill(x, y, w, 40.0, 20.0, 0xf01c1c1e);
+    g.solid(x, y, w, 40.0, 20.0, 0xf01c1c1e);
     g.wifi(x + 30.0, y + 24.0, false, color::RED);
     g.text(F::Semi, size::CAPTION, msg, x + 52.0, y + 27.0, color::WHITE, Align::Left);
 }

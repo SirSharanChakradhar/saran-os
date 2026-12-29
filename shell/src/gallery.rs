@@ -553,7 +553,7 @@ impl Gallery {
         g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, color::ON_ART2, Align::Left);
         if let Some((n, _)) = &self.note {
             let w = g.fonts.width(F::Semi, size::CAPTION, n) + 48.0;
-            g.pill(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
+            g.solid(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
             g.text(F::Semi, size::CAPTION, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);
         }
     }

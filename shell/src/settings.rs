@@ -3,6 +3,7 @@
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use super::{DATE_FORMATS, default_music_app, pak_launch, set_default_music_app, sysd, App, Theme, B_A, B_B, B_MENU, B_L1, B_R1, B_SELECT, B_START, B_X, B_Y, MUSIC_APPS};
+use saranpod_ui::design::on_accent;
 use saranpod_ui::keyboard::{Kb, Keyboard};
 use saranpod_ui::gfx::{self, Align, Gfx, F, H, W};
 use saranpod_ui::nowplaying::{self, STYLES, WIDGET_STYLES};
@@ -409,6 +410,9 @@ struct Group {
 }
 
 impl SetUi {
+    pub fn typing(&self) -> bool {
+        self.kb.is_some()
+    }
     /// Settings opened on one section (by its name in ALL_CATS), with the focus in it.
     pub fn at(name: &str) -> SetUi {
         SetUi { cat: cats().iter().position(|c| c.0 == name).unwrap_or(0), right: true, ..Default::default() }
@@ -1598,7 +1602,8 @@ pub fn button(app: &mut App, b: u8) {
                     "cl-url" => "Bridge address (e.g. http://my-pc.lan:8787)",
                     _ => label,
                 };
-                let kb = Keyboard::new(hint, &cur, max).plain();
+                let kb = Keyboard::new(hint, &cur, max);
+                let kb = if matches!(key, "nd-local" | "nd-public" | "cl-url") { kb.address() } else { kb.plain() };
                 ui.kb = Some((key, if secret { kb.password() } else { kb }));
             }
             Some(("wallpick", false, None)) => ui.wpick = Some(crate::wallpick::Picker::open(&app.cfg.wp)),
@@ -1716,16 +1721,6 @@ pub fn hat(app: &mut App, dx: i32, dy: i32) {
 // ---------------------------------------------------------------- drawing
 
 const GREEN: u32 = 0xff34c759;
-
-/// Text colour on an accent fill: dark on light colours (like lime), white otherwise.
-fn on_accent(c: u32) -> u32 {
-    let (r, g, b) = (((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32);
-    if 0.299 * r + 0.587 * g + 0.114 * b > 170.0 {
-        color::BG
-    } else {
-        color::WHITE
-    }
-}
 
 fn squircle(g: &mut Gfx, cx: f32, cy: f32, s: f32, colour: u32, glyph: &str) {
     // Noir: no colour, a dark tile with a white symbol
@@ -2030,11 +2025,11 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             g.pill(vx - 2.0, vy - 2.0, pw2 + 4.0, ph2 + 4.0, 20.0, 0x59ffffff);
             g.image(&pic, vx, vy, pw2, ph2, 18.0, 1.0);
             let name = if key == "player" { STYLES[sel] } else { WIDGET_STYLES[sel] };
-            g.pill(vx + 12.0, vy + 12.0, g.fonts.width(F::Semi, size::CAPTION, name) + 28.0, 34.0, 17.0, 0xcc1c1c1e);
+            g.solid(vx + 12.0, vy + 12.0, g.fonts.width(F::Semi, size::CAPTION, name) + 28.0, 34.0, 17.0, 0xcc1c1c1e);
             g.text(F::Semi, size::CAPTION, name, vx + 26.0, vy + 36.0, color::WHITE, Align::Left);
         }
         g.pill(x - 1.0, y + 3.0, w + 2.0, h + 2.0, 17.0, 0x59000000);
-        g.pill(x, y, w, h, 16.0, 0xff2a2a2e);
+        g.solid(x, y, w, h, 16.0, 0xff2a2a2e);
         for i in first..first + vis {
             let iy = y + 6.0 + (i - first) as f32 * ih;
             if i == sel {

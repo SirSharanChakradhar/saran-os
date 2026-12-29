@@ -1851,7 +1851,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             let label = label.as_str();
             let cx = x + isz / 2.0;
             let w = g.fonts.width(F::Semi, size::CAPTION, label) + 30.0;
-            g.pill(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
+            g.solid(cx - w / 2.0, y - 18.0 - 48.0, w, 38.0, 19.0, 0xe6202024);
             g.text(F::Semi, size::CAPTION, label, cx, y - 18.0 - 22.0, color::WHITE, Align::Center);
         }
     }
@@ -2226,7 +2226,7 @@ fn rail_tag(g: &mut Gfx, app: &mut App) {
     for k in 0..5 {
         g.pill(tx - k as f32, cy - 23.0 + k as f32, w + 2.0 * k as f32, 52.0, 26.0 + k as f32, 0x10000000);
     }
-    g.pill(tx, cy - 26.0, w, 52.0, 26.0, 0xf2232326);
+    g.solid(tx, cy - 26.0, w, 52.0, 26.0, 0xf2232326);
     g.text(F::Semi, size::BODY, &name, tx + w / 2.0, cy + 10.0, color::WHITE, Align::Center);
 }
 
@@ -3429,6 +3429,11 @@ fn on_home(app: &App) -> bool {
     app.cfg.layout == 1 && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.spot.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none()
 }
 
+/// A keyboard is up: the d-pad, and B (`del`), repeat while held.
+fn typing(app: &App, del: bool) -> bool {
+    app.set.as_ref().is_some_and(|s| s.typing()) || app.spot.as_ref().is_some_and(|s| s.typing(del)) || app.apps.typing()
+}
+
 /// The Widgets page with nothing over it.
 fn on_widgets(app: &App) -> bool {
     app.widgets.is_some_and(|s| s < NW) && !app.now && app.set.is_none() && app.cc.is_none() && app.apps.open.is_none() && app.spot.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none()
@@ -3756,6 +3761,8 @@ fn main() {
     let mut off_since: Option<Instant> = None; // the screen went off at
     let mut woke_at: Option<Instant> = None; // back from deep sleep (the waking press is not a toggle)
     let mut held: Option<(i32, Instant, Instant)> = None;
+    // the d-pad or B held on a keyboard: (that press, since when, last repeat)
+    let mut key_held: Option<(Event, Instant, Instant)> = None;
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut under_at = Instant::now() - Duration::from_secs(10); // when the screen under a sheet was last drawn
     let mut island = saranpod_ui::island::Island::default();
@@ -3780,7 +3787,7 @@ fn main() {
         // wakes us at once and timed redraws (clock, progress) can wait up to 100 ms
         // a press wakes us at once (input_wait); the timeout only paces timed checks
         // (music every 400 ms, the clock each minute)
-        let wait = if !screen_on { 400 } else if fast || held.is_some() { 16 } else { 400 };
+        let wait = if !screen_on { 400 } else if fast || held.is_some() || key_held.is_some() { 16 } else { 400 };
         // SDL 2.30 can't sleep while a game controller is open: its wait checks every
         // millisecond (~10% CPU doing nothing). So sleep on the input devices ourselves,
         // then let SDL read what came.
@@ -3822,6 +3829,29 @@ fn main() {
         // a short A press on Home comes back here once it is let go
         let mut evs = evs;
         evs.extend(std::mem::take(&mut app.replay));
+        for e in &evs {
+            match e {
+                Event::JoyHatMotion { state, .. } => {
+                    let now = Instant::now();
+                    key_held = (*state != sdl2::joystick::HatState::Centered && typing(&app, false)).then(|| (Event::JoyHatMotion { timestamp: 0, which: A_REPLAY, hat_idx: 0, state: *state }, now, now));
+                }
+                Event::JoyButtonDown { button_idx, which, .. } => {
+                    let now = Instant::now();
+                    key_held = (*button_idx == B_B && *which != TEST_PAD && typing(&app, true)).then(|| (Event::JoyButtonDown { timestamp: 0, which: A_REPLAY, button_idx: B_B }, now, now));
+                }
+                Event::JoyButtonUp { button_idx: B_B, .. } => key_held = None,
+                _ => {}
+            }
+        }
+        if let Some((e, since, last)) = key_held.as_mut() {
+            if !typing(&app, matches!(e, Event::JoyButtonDown { .. })) {
+                key_held = None;
+            } else if since.elapsed() > Duration::from_millis(350) && last.elapsed() > Duration::from_millis(70) {
+                *last = Instant::now();
+                evs.push(e.clone());
+                dirty = true;
+            }
+        }
         // A held long enough on Home: edit mode, like a long press on iPhone
         if app.a_down.is_some_and(|t| t.elapsed() >= Duration::from_millis(HOLD_MS)) {
             app.a_down = None;
@@ -4356,6 +4386,8 @@ fn main() {
                                 app.now = true;
                             }
                         }
+                        // Menu left an app open: Menu again shows the open ones
+                        B_MENU if on_home(&app) && switcher::any_open() => app.switcher = Some(switcher::Switcher::open(&app)),
                         B_MENU => {
                             app.stack.clear();
                             app.lib = None;

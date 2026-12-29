@@ -56,6 +56,11 @@ fn name_in(cmd: &str) -> String {
     crate::display_name_of(&crate::pak_name(launch))
 }
 
+/// Is an app open behind Home? (the keeper keeps a picture of each)
+pub fn any_open() -> bool {
+    std::fs::read_dir(PICS).is_ok_and(|mut d| d.next().is_some())
+}
+
 impl Switcher {
     pub fn open(app: &App) -> Switcher {
         let out = std::process::Command::new(KEEPER).arg("list").stderr(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
@@ -73,7 +78,9 @@ impl Switcher {
             // playing: it is what you hear now, so first; paused: last
             cards.insert(if app.music.playing { 0 } else { cards.len() }, m);
         }
-        Switcher { cards, sel: 0 }
+        // start on the app left last: Menu, Menu, A goes straight back to it
+        let sel = cards.iter().position(|c| matches!(c.what, What::Hidden { .. })).unwrap_or(0);
+        Switcher { cards, sel }
     }
 
     pub fn step(&mut self, dx: i32) {

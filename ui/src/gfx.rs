@@ -581,6 +581,13 @@ impl Gfx {
         }
     }
 
+    /// A panel that covers what is behind it in every mode: a keyboard, a menu, a label.
+    /// (Natural mode makes a dark card drawn with `pill` clear glass.)
+    pub fn solid(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, argb: u32) {
+        let _keep = crate::mode::clear().then(crate::mode::as_is);
+        self.pill(x, y, w, h, r, argb);
+    }
+
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, argb: u32) {
         if let Some(p) = PathBuilder::from_circle(cx, cy, r) {
             self.px.fill_path(&p, &paint(argb), FillRule::Winding, Transform::identity(), None);

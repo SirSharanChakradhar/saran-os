@@ -300,10 +300,10 @@ fn main() {
                         K::B | K::Menu => return,
                         K::Up => st.sel = (st.sel + n - 1) % n,
                         K::Down => st.sel = (st.sel + 1) % n,
-                        K::Start => kb = Some(Keyboard::new("Address or search", "", 300).plain()),
+                        K::Start => kb = Some(Keyboard::new("Address or search", "", 300).address()),
                         K::A => match st.sel {
                             0 => kb = Some(Keyboard::new("Search", "", 200)),
-                            1 => kb = Some(Keyboard::new("Address", "", 300).plain()),
+                            1 => kb = Some(Keyboard::new("Address", "", 300).address()),
                             i if i < 2 + marks.len() => go(Job::Open(marks[i - 2].1.clone()), &mut loading, &job_tx),
                             i => go(Job::Open(START_PAGES[i - 2 - marks.len()].1.to_string()), &mut loading, &job_tx),
                         },
@@ -350,7 +350,7 @@ fn main() {
                             let ok = add_bookmark(&v.page.title, &v.url);
                             msg = Some((if ok { "Bookmarked".into() } else { "Already bookmarked".into() }, std::time::Instant::now()));
                         }
-                        K::Start => kb = Some(Keyboard::new("Address or search", if v.url.starts_with("search:") { "" } else { &v.url }, 300).plain()),
+                        K::Start => kb = Some(Keyboard::new("Address or search", if v.url.starts_with("search:") { "" } else { &v.url }, 300).address()),
                         K::Select => screen = Screen::Start(ListState::new()),
                         K::Menu => return,
                         _ => {}

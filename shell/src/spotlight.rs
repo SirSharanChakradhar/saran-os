@@ -98,6 +98,11 @@ fn store_names() -> Vec<(String, String, String)> {
 }
 
 impl Spot {
+    /// The keyboard is up (`del`: and B would delete; on an empty one it closes Spotlight).
+    pub fn typing(&self, del: bool) -> bool {
+        self.keys && !(del && self.kb.text.is_empty())
+    }
+
     pub fn new(apps: Vec<AppEntry>) -> Spot {
         let mut s = Spot {
             kb: Keyboard::new("Search", "", 60).plain(),

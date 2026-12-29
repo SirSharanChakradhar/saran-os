@@ -340,7 +340,7 @@ impl Stock {
     pub fn hints(&self, key: &str) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str)>) {
         let (mut l, r) = self.hints_app(key);
         if self.notes.kb.is_some() && key == "notes" {
-            return (vec![("X", "Space"), ("Y", "Shift")], vec![("B", "Delete"), ("START", "Save")]);
+            return (vec![], vec![]); // (the keyboard has its own hints)
         }
         if key != "storeapp" && key != "homeapp" && key != "gallery" && self.clock.ringing.is_none() && self.clock.picking.is_none() {
             l.insert(0, ("START", "Settings"));
@@ -1454,7 +1454,7 @@ pub struct Notes {
     pub list: Vec<crate::apps::Memo>,
     sel: usize,
     view: Option<usize>, // reading a note: lines scrolled
-    kb: Option<saranpod_ui::keyboard::Keyboard>,
+    pub kb: Option<saranpod_ui::keyboard::Keyboard>,
     loading: bool,
     error: Option<String>,
     when: Option<Instant>,

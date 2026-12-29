@@ -142,6 +142,14 @@ pub struct Apps {
 }
 
 impl Apps {
+    /// A keyboard is up in the open app.
+    pub fn typing(&self) -> bool {
+        match self.open {
+            Some("claude") => self.chat_kb.is_some(),
+            Some("notes") => self.stock.notes.kb.is_some(),
+            _ => false,
+        }
+    }
     pub fn new() -> Apps {
         let (tx, rx) = channel();
         let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false, chat_quick: None };
@@ -697,7 +705,7 @@ impl Apps {
             B_A if asking => self.answer(true),
             B_X if asking => self.answer(false),
             B_A if self.watcher.is_some() && self.claude().reachable => {
-                self.chat_kb = Some(Keyboard::new("Message Claude", "", 2000).plain());
+                self.chat_kb = Some(Keyboard::new("Message Claude", "", 2000).no_emoji());
             }
             B_X if self.watcher.is_some() && self.claude().reachable => self.chat_quick = Some(0),
             _ => return false,

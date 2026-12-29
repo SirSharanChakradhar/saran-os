@@ -488,3 +488,13 @@ pub fn wifi_mark(g: &mut Gfx, cx: f32, apex_y: f32, s: f32, c: u32) {
     g.arc(cx, apex_y, s * 0.6 - w / 2.0, a0, a1, w, c);
     g.circle(cx, apex_y - s * 0.12, s * 0.14, c);
 }
+
+/// Text colour on an accent fill: dark on light colours (like lime), white otherwise.
+pub fn on_accent(c: u32) -> u32 {
+    let (r, g, b) = (((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32);
+    if 0.299 * r + 0.587 * g + 0.114 * b > 170.0 {
+        color::BG
+    } else {
+        color::WHITE
+    }
+}
