@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "saran-sandbox"
 path = "src/main.rs"
 
+[[bin]]
+name = "saran-keeper"
+path = "src/bin/saran-keeper.rs"
+
 [dependencies]
 libc = { workspace = true }
 saranpod-hw = { path = "../hw" }

@@ -15,6 +15,7 @@ mod store;
 mod homeapp;
 mod alive;
 mod gallery;
+mod switcher;
 mod tasks;
 mod wallpick;
 mod water;
@@ -51,7 +52,7 @@ pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("SARAN
 const LED_CHORD_MS: u64 = 400;
 
 /// What a light button can do (Settings > System > Buttons).
-pub const LED_ACTIONS: [&str; 7] = ["Recent apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing", "Screenshot"];
+pub const LED_ACTIONS: [&str; 7] = ["Open apps", "Now Playing", "Control Centre", "Play / Pause", "Home", "Nothing", "Screenshot"];
 
 use saranpod_ui::conf;
 const PAKS: &str = "/usr/saranpod/bin/saranpod-paks";
@@ -1069,6 +1070,7 @@ struct App {
     stack: Vec<Screen>,
     lib: Option<Lib>,
     set: Option<settings::SetUi>, // Settings open
+    switcher: Option<switcher::Switcher>, // the open apps
     font_reload: bool,              // the font was changed in Settings
     widgets: Option<usize>, // Widgets page open: selected widget (0..NW) or setting (NW..)
     wscroll: usize,         // first widget row shown on the Widgets page
@@ -1301,11 +1303,14 @@ impl App {
             a.stack.clear();
             a.now = false;
             a.set = None;
+            a.switcher = None;
         };
         match act {
             0 => {
+                let was = self.switcher.is_some();
                 close(self);
-                self.set = Some(settings::SetUi::at("System"));
+                // the same button again puts it away
+                self.switcher = (!was).then(|| switcher::Switcher::open(self));
             }
             1 => {
                 close(self);
@@ -3655,6 +3660,7 @@ fn main() {
         stack: vec![],
         lib: None,
         set: None,
+        switcher: None,
         font_reload: false,
         widgets: None,
         stats: Stats::read(),
@@ -3719,7 +3725,7 @@ fn main() {
             Some(("settings", v)) => app.set = Some(settings::SetUi::at(v)),
             // a light button pressed in an app (sysd closed it): open what it asks for
             Some(("led", v)) => match v.parse::<usize>().unwrap_or(9) {
-                0 => app.set = Some(settings::SetUi::at("System")),
+                0 => app.switcher = Some(switcher::Switcher::open(&app)),
                 1 => app.zone = Zone::Music,
                 2 => app.cc = Some(0),
                 4 => app.zone = Zone::Menu,
@@ -4018,6 +4024,15 @@ fn main() {
                                 }
                                 _ => {}
                             },
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    if app.switcher.is_some() {
+                        match button_idx {
+                            B_A => switcher::choose(&mut app),
+                            B_X => switcher::close(&mut app),
+                            B_B | B_MENU => app.switcher = None,
                             _ => {}
                         }
                         continue;
@@ -4386,6 +4401,10 @@ fn main() {
                         } else if dy > 0 {
                             app.cc = None; // pushed back up, like iOS
                         }
+                        continue;
+                    }
+                    if let Some(s) = app.switcher.as_mut() {
+                        s.step(dx);
                         continue;
                     }
                     if app.now {
@@ -4775,6 +4794,8 @@ fn main() {
             "refresh"
         } else if app.standby {
             "standby"
+        } else if app.switcher.is_some() {
+            "open-apps"
         } else if app.now {
             "nowplaying"
         } else if app.set.is_some() {
@@ -4819,6 +4840,8 @@ fn main() {
             const WALK: [(i32, i32); 8] = [(0, 0), (4, 2), (6, -3), (2, -6), (-3, -4), (-6, 1), (-4, 5), (1, 4)];
             let (dx, dy) = WALK[(m % 8) as usize];
             g.shift(dx, dy);
+        } else if app.switcher.is_some() {
+            switcher::draw(&mut g, &mut app);
         } else if app.now {
             let st = app.music.clone();
             let (badge, detail) = st.song.as_ref().map(|s| saranpod_ui::nowplaying::quality(s, None)).unwrap_or_default();

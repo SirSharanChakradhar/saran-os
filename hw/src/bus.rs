@@ -8,6 +8,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 pub const RUN: &str = "/tmp/saran-run";
 /// Store apps run as users from here up (see saran-sandbox).
 pub const APP_UID: u32 = 20000;
+/// The picture a hidden app leaves for the app switcher, RGBA.
+pub const CARD_PIC: (u32, u32) = (600, 450);
 
 /// Listen on `link` (/tmp/saranpod-music.sock): the socket itself lives in /tmp/saran-run.
 /// Anyone may connect; what an app may ask for is the service's to check (`from_app`).

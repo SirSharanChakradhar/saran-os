@@ -200,6 +200,9 @@ impl Ui {
                 _ => {}
             }
         }
+        if out.contains(&K::Menu) && self.leave() {
+            return vec![]; // Menu was "leave it open", not a press for the app
+        }
         if let Some((k, t)) = self.held {
             if t.elapsed() > Duration::from_millis(380) && self.last_rep.elapsed() > Duration::from_millis(85) {
                 self.last_rep = Instant::now();
@@ -207,6 +210,27 @@ impl Ui {
             }
         }
         out
+    }
+
+    /// Menu: hide behind Home until picked again. False where hiding isn't possible (Menu is
+    /// then the app's own, and closes it).
+    fn leave(&mut self) -> bool {
+        use crate::park::{hide, Back};
+        match hide(self.g.px.data(), W, H) {
+            Back::Cannot => return false,
+            Back::Closed => SIG.store(libc::SIGTERM, Ordering::SeqCst),
+            Back::Shown => {
+                // presses made in the meantime were for Home, not for us
+                for _ in self.pump.poll_iter() {}
+                self.held = None;
+                // the same picture again, on both of the screen's pages
+                for _ in 0..2 {
+                    self.canvas.copy(&self.tex, None, None).ok();
+                    self.canvas.present();
+                }
+            }
+        }
+        true
     }
 
     /// The d-pad press being handled is a new press, not a held repeat.

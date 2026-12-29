@@ -42,7 +42,7 @@ them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cf
 | `tiles` | `0` | Home menu as tiles instead of a list |
 | `home` | `battery,calendar` | The two widgets on Home |
 | `pins` | *(empty)* | Apps pinned to the dock |
-| `led` | `0,1` | Left and right light buttons: Recent apps, Now Playing |
+| `led` | `0,1` | Left and right light buttons: Open apps, Now Playing |
 | `autolock` | `2` | Auto-Lock after (index: 2 = 2 minutes) |
 | `standby` | `1` | StandBy while charging |
 | `standby_off` | `1` | Screen off in StandBy after (index) |

@@ -13,6 +13,8 @@ NEXT=/tmp/next
 export SARANPOD_HOME=1
 # Saran's journal (one file a day, kept): what opened, how it ended
 J() { d=/mnt/UDISK/saranpod/logs/journal; mkdir -p "$d"; echo "$(date '+%m-%d %H:%M:%S') home: $*" >> "$d/$(date +%Y-%m-%d).log"; }
+# keeps the hidden apps; started again if it ever stops
+command -v saran-keeper >/dev/null 2>&1 && ( while :; do saran-keeper serve; sleep 10; done ) &
 fails=0
 while :; do
 	rm -f "$NEXT" /tmp/saranpod_games
@@ -38,10 +40,14 @@ while :; do
 		CMD=$(cat "$NEXT"); rm -f "$NEXT"
 		J "open $CMD"
 		t0=$(cut -d. -f1 /proc/uptime)
-		eval "$CMD" 2>/tmp/saran-app-err.txt
+		# one of Saran's own apps may hide (code 88) and stay open behind Home
+		if command -v saran-keeper >/dev/null 2>&1; then saran-keeper open "$CMD" 2>/tmp/saran-app-err.txt
+		else eval "$CMD" 2>/tmp/saran-app-err.txt; fi
 		code=$?
 		t1=$(cut -d. -f1 /proc/uptime)
-		if [ "$code" -ne 0 ]; then
+		if [ "$code" -eq 88 ]; then
+			J "app hidden after $((t1 - t0)) s"
+		elif [ "$code" -ne 0 ]; then
 			J "app ended with code $code after $((t1 - t0)) s; its last errors:"
 			tail -n 15 /tmp/saran-app-err.txt | while IFS= read -r l; do J "  $l"; done
 		else
