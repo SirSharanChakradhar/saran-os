@@ -3010,7 +3010,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
             let (bx, by) = (x + cw - 10.0, y + 10.0);
             g.circle(bx, by, 17.0, 0xff1c1c20);
             g.circle(bx, by, 14.0, 0xff34c759);
-            g.text(F::Bold, size::CAPTION, "✓", bx, by + 6.0, color::WHITE, Align::Center);
+            g.glyph("check", bx, by, 16.0, color::WHITE); // drawn, not typed: most fonts have no tick
         }
     }
     if let Some((x, y, cw, ch)) = glow {
