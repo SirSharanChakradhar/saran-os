@@ -485,7 +485,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     step_lift(app);
     let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
     let (cur, prev, e) = *LIFTS.lock().unwrap();
-    let song = app.music.song.as_ref().map(|s| format!("{}\t{}", s.title, s.artist)).unwrap_or_default();
+    let song = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}{}", s.title, s.artist, s.starred, s.plays)).unwrap_or_default();
     let key = format!("{cur:?}{prev:?}{:.2}|{song}|{}|{minute}|{}|{}|{}{:?}", e, app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, app.cfg.home_more);
     let mut fg = FG.lock().unwrap();
     if fg.as_ref().map(|x| &x.0) != Some(&key) {
@@ -681,8 +681,11 @@ fn music_bars(g: &mut Gfx, app: &mut App) {
     }
     let song = app.music.song.clone();
     let art = app.art.clone().filter(|_| song.is_some());
-    let (x, y, w, _h) = design::lifted(M, WY, WS, WS, lift((0, 0)));
-    let k = w / BASE;
+    // (wherever the widget is in the row, small or big; none when it isn't there)
+    let row = row_of(&app.cfg);
+    let Some((_, zone, zi, x0, w0)) = row_layout(&app.cfg).into_iter().find(|l| row[l.0].0 == "music") else { return };
+    let (x, y, w, h) = design::lifted(x0, WY, w0, WS, lift((zkey(zone), zi)));
+    let k = h / BASE;
     let pad = 40.0 * k;
     // three little level bars, top right: they move while the song plays
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) as f32 / 1000.0;
