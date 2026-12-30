@@ -366,45 +366,65 @@ pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
 /// changes once a minute; a second hand would redraw the screen every second (battery).
 pub fn clock_icon(g: &mut Gfx, x: f32, y: f32, s: f32, h: u32, m: u32) {
     let _keep = crate::mode::as_is();
-    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, color::BLACK);
-    let (cx, cy, r) = (x + s / 2.0, y + s / 2.0, s * 0.40);
+    g.polygon(&squircle(x + s * 0.03, y + s * 0.03, s * 0.94), color::BLACK);
+    let (cx, cy, r) = (x + s / 2.0, y + s / 2.0, s * 0.415);
     g.circle(cx, cy, r, color::WHITE);
-    for i in 0..12 {
-        let a = i as f32 / 12.0 * std::f32::consts::TAU;
-        let (sn, cs) = a.sin_cos();
-        let (r0, r1) = if i % 3 == 0 { (r * 0.76, r * 0.92) } else { (r * 0.82, r * 0.92) };
-        g.line(&[(cx + sn * r0, cy - cs * r0), (cx + sn * r1, cy - cs * r1)], (s * 0.022).max(1.0), 0xff1c1c1e);
+    let num = s * 0.115;
+    for i in 1..=12 {
+        let (sn, cs) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+        g.text(F::Semi, num, &i.to_string(), cx + sn * r * 0.80, cy - cs * r * 0.80 + num * 0.36, color::BLACK, Align::Center);
     }
-    let hand = |g: &mut Gfx, turn: f32, len: f32, wid: f32, c: u32, back: f32| {
+    // a thin neck at the middle, then the hand itself
+    let hand = |g: &mut Gfx, turn: f32, len: f32| {
         let (sn, cs) = (turn * std::f32::consts::TAU).sin_cos();
-        g.line(&[(cx - sn * back, cy + cs * back), (cx + sn * len, cy - cs * len)], wid, c);
+        let at = |d: f32| (cx + sn * d, cy - cs * d);
+        g.line(&[at(0.0), at(r * 0.2)], (s * 0.02).max(1.0), color::BLACK);
+        g.line(&[at(r * 0.2), at(len)], (s * 0.042).max(2.0), color::BLACK);
     };
-    let (hf, mf) = (((h % 12) as f32 + m as f32 / 60.0) / 12.0, m as f32 / 60.0);
-    hand(g, hf, r * 0.50, (s * 0.055).max(2.0), color::BLACK, 0.0);
-    hand(g, mf, r * 0.78, (s * 0.04).max(2.0), color::BLACK, 0.0);
-    g.circle(cx, cy, s * 0.03, color::ORANGE);
+    hand(g, ((h % 12) as f32 + m as f32 / 60.0) / 12.0, r * 0.52);
+    hand(g, m as f32 / 60.0, r * 0.86);
+    // the second hand rests: moving it would redraw Home every second, all day
+    let (sn, cs) = (0.6 * std::f32::consts::TAU).sin_cos();
+    g.circle(cx, cy, s * 0.028, color::BLACK);
+    g.line(&[(cx - sn * r * 0.2, cy + cs * r * 0.2), (cx + sn * r * 0.9, cy - cs * r * 0.9)], (s * 0.012).max(1.0), color::ORANGE);
+    g.circle(cx, cy, s * 0.018, color::ORANGE);
 }
 
 /// Settings' icon: a grey gear, turned by `angle` (radians; it turns while focused).
 pub fn settings_icon(g: &mut Gfx, x: f32, y: f32, s: f32, angle: f32) {
+    const DARK: u32 = 0xff3a3a3e;
+    const PLATE: u32 = 0xffc4c4c9;
     let _keep = crate::mode::as_is();
-    let r = s * 0.225;
-    g.pill_gradient(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, 0xffa5a5ab, 0xff6c6c72);
+    let sq = squircle(x + s * 0.03, y + s * 0.03, s * 0.94);
+    g.polygon(&sq, PLATE);
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
-    let (outer, inner, teeth) = (s * 0.36, s * 0.29, 12);
-    let mut pts = Vec::with_capacity(teeth * 4);
-    for i in 0..teeth {
-        let a0 = angle + i as f32 / teeth as f32 * std::f32::consts::TAU;
-        let step = std::f32::consts::TAU / teeth as f32;
-        for (f, rr) in [(0.0, inner), (0.18, outer), (0.50, outer), (0.68, inner)] {
-            let a = a0 + step * f;
-            pts.push((cx + a.cos() * rr, cy + a.sin() * rr));
-        }
+    let round = std::f32::consts::TAU;
+    // a wheel of fine teeth, its rim, three spokes and the hub
+    const TEETH: usize = 36;
+    let pts: Vec<(f32, f32)> = (0..TEETH).flat_map(|i| [(0.0, 0.352), (0.2, 0.392), (0.5, 0.392), (0.7, 0.352)].map(|(f, r)| {
+        let a = angle + (i as f32 + f) / TEETH as f32 * round;
+        (cx + a.cos() * r * s, cy + a.sin() * r * s)
+    })).collect();
+    g.polygon(&pts, DARK);
+    g.ring(cx, cy, s * 0.325, s * 0.014, PLATE);
+    g.circle(cx, cy, s * 0.272, PLATE);
+    for i in 0..3 {
+        let a = angle + i as f32 / 3.0 * round - round / 4.0;
+        g.line(&[(cx, cy), (cx + a.cos() * s * 0.29, cy + a.sin() * s * 0.29)], s * 0.05, DARK);
     }
-    g.polygon(&pts, 0xff3a3a3e);
-    g.circle(cx, cy, s * 0.21, 0xff8e8e93);
-    g.circle(cx, cy, s * 0.13, 0xff3a3a3e);
-    g.circle(cx, cy, s * 0.07, 0xffa5a5ab);
+    g.circle(cx, cy, s * 0.095, DARK);
+    g.circle(cx, cy, s * 0.05, PLATE);
+}
+
+/// The rounded square of a phone's app icon: its sides run into the corners without a seam.
+/// The same whatever the Shape setting, as an icon is a picture, not a card.
+fn squircle(x: f32, y: f32, s: f32) -> Vec<(f32, f32)> {
+    let h = s / 2.0;
+    (0..96).map(|i| {
+        let (sn, cs) = (i as f32 / 96.0 * std::f32::consts::TAU).sin_cos();
+        let p = |v: f32| v.signum() * v.abs().powf(2.0 / 5.0) * h;
+        (x + h + p(cs), y + h + p(sn))
+    }).collect()
 }
 
 // ---------------------------------------------------------------- docks

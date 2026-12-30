@@ -909,9 +909,9 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
             let (h, m, _, _) = crate::time_at(None);
             design::clock_icon(g, ax, ay, s, h as u32, m as u32);
         } else {
-            // focus arriving turns it by two teeth, easing out, then it rests
+            // focus arriving turns it from one spoke to the next, easing out, then it rests
             let e = 1.0 - (1.0 - turn).powi(3);
-            let spin = if focused(app, Zone::Grid, k) { e * std::f32::consts::TAU / 6.0 } else { 0.0 };
+            let spin = if focused(app, Zone::Grid, k) { e * std::f32::consts::TAU / 3.0 } else { 0.0 };
             design::settings_icon(g, ax, ay, s, spin);
         }
     }
