@@ -1312,7 +1312,7 @@ impl App {
         match emulator(&r.system) {
             Some(emu) => {
                 add_recent(r);
-                self.opening = Some(("", String::new(), r.name.clone()));
+                self.opening = Some(("sys", r.system.clone(), r.name.clone()));
                 // through saranpod-paks: it gives the emulator the card's folders (cores, saves, BIOS)
                 let run = if std::path::Path::new(PAKS).exists() { format!("{PAKS} run ") } else { String::new() };
                 self.launch(format!("{run}'{emu}' '{}'", r.path.replace('\'', "'\\''")), true);
@@ -1583,11 +1583,7 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
     g.fill(color::BLACK);
     let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
     let sz = 132.0;
-    if kind.is_empty() {
-        g.glyph("gamepad", cx, cy - 60.0, 96.0, 0xccffffff);
-    } else {
-        draw_app_icon(g, app, kind, name, cx - sz / 2.0, cy - 60.0 - sz / 2.0, sz);
-    }
+    draw_app_icon(g, app, kind, name, cx - sz / 2.0, cy - 60.0 - sz / 2.0, sz);
     let t = g.fit(F::Semi, size::BODY, &format!("Opening {label}…"), W as f32 - 160.0);
     g.text(F::Semi, size::BODY, &t, cx, cy + 62.0, color::WHITE, Align::Center);
     g.text(F::Med, size::CAPTION, "One moment", cx, cy + 100.0, 0x80ffffff, Align::Center);
@@ -1666,6 +1662,9 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
         Some(img) => g.image(&img, x, y, s, s, 0.0, 1.0),
         None => {
             g.pill(x, y, s, s, s * 0.24, 0xff3a3a40);
+            if kind == "sys" {
+                return g.glyph("gamepad", x + s / 2.0, y + s / 2.0, s * 0.6, color::WHITE);
+            }
             let l: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
             g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, color::WHITE, Align::Center);
         }
@@ -3812,6 +3811,10 @@ fn main() {
     settings::nd_upgrade();
     behind::start();
 
+    // back from a game or another app that Home made room for: its last picture, still on the
+    // screen, shrinks into its icon (nothing of the kind at start-up)
+    let left = std::path::Path::new("/tmp/saranpod_resume").exists().then(saranpod_hw::fb::picture).flatten();
+
     let sdl = sdl2::init().expect("sdl");
     let video = sdl.video().expect("video");
     let joy = sdl.joystick().expect("joystick");
@@ -3822,6 +3825,14 @@ fn main() {
     let tc = canvas.texture_creator();
     let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");
     let mut mover = anim::Anim::new(&tc);
+    if let (Some(p), Some(m)) = (left, mover.as_mut()) {
+        // shown until Home's first picture is ready, not a black screen
+        if tex.update(None, &p, (W * 4) as usize).is_ok() {
+            canvas.copy(&tex, None, None).ok();
+            canvas.present();
+            m.from_app(true);
+        }
+    }
     let (home_up, mut update_told) = (Instant::now(), false);
     let mut stood: Option<(usize, Vec<(String, alive::Part)>)> = None; // edit mode: the page, and where things were
     let sdl_events = sdl.event().expect("events");
@@ -4812,7 +4823,7 @@ fn main() {
             // This frame stays up until the app draws its own.
             if let Some((kind, name, label)) = app.opening.take() {
                 let cmd = std::fs::read_to_string("/tmp/next").unwrap_or_default();
-                let before = mover.as_mut().and_then(|m| m.before(&mut g, anim::Place::App("opening")));
+                let before = mover.as_mut().and_then(|m| m.before(&mut g, anim::OPENING));
                 // an app that is open already grows out of its icon as you left it
                 match switcher::last_look(&cmd) {
                     Some(p) => g.image_live(&p, 0.0, 0.0, W as f32, H as f32, 0.0),

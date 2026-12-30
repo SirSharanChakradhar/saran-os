@@ -244,6 +244,7 @@ pub fn list(g: &mut Gfx, accent: u32, rows: &[Row], st: &mut ListState, card: (f
         let sel = i == st.sel;
         if sel {
             g.pill(cx0 + 12.0, y + 4.0, cw - 24.0, row_h - 8.0, (row_h - 8.0) / 2.0, color::TEXT4);
+            g.focus_at = Some((cx0 + 12.0, y + 4.0, cw - 24.0, row_h - 8.0)); // (what opens grows from its row)
         }
         let ix = cx0 + 50.0;
         let cz = (29.0f32).min(row_h / 2.0 - 6.0);

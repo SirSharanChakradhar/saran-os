@@ -38,6 +38,8 @@ pub enum Place {
 
 pub const WIDGETS: Place = Place::Page(-1);
 pub const LIBRARY: Place = Place::Page(100);
+/// The screen a starting game or app waits behind: it grows out of what was chosen, wherever.
+pub const OPENING: Place = Place::App("opening");
 /// An open folder of the App Library: it grows out of its tile, and apps grow out of it.
 pub const FOLDER: Place = Place::Over("folder");
 
@@ -61,6 +63,7 @@ fn kind(a: &Place, b: &Place, was: Option<Box4>, now: Option<Box4>, reduce: bool
         _ if a == b => None,
         (Still, _) | (_, Still) => None,
         _ if reduce => Some(Kind::Fade),
+        (_, o) if *o == OPENING => Some(Kind::Open(was.unwrap_or(mid))),
         (Page(p), Page(q)) => Some(Kind::Slide(if q > p { 1.0 } else { -1.0 })),
         (Page(_), App(_)) => Some(Kind::Open(was.unwrap_or(mid))),
         (App(_), Page(_)) => Some(Kind::Close(now.unwrap_or(mid))),
@@ -326,6 +329,10 @@ mod tests {
         assert_eq!(kind(&LIBRARY, &FOLDER, b, None, false), Some(Kind::Open(b.unwrap())));
         assert_eq!(kind(&FOLDER, &LIBRARY, None, b, false), Some(Kind::Close(b.unwrap())));
         assert_eq!(kind(&FOLDER, &app, b, None, false), Some(Kind::Open(b.unwrap())));
+        // a game out of its row in a list, and out of the app switcher
+        assert_eq!(kind(&Place::App("screen"), &OPENING, b, None, false), Some(Kind::Open(b.unwrap())));
+        assert_eq!(kind(&Place::Over("switcher"), &OPENING, b, None, false), Some(Kind::Open(b.unwrap())));
+        assert_eq!(kind(&Place::Still, &OPENING, b, None, false), None);
         assert_eq!(kind(&app, &FOLDER, None, b, false), Some(Kind::Close(b.unwrap())));
         assert_eq!(kind(&FOLDER, &Place::Over("search"), b, b, false), Some(Kind::Fade));
         // the lock screen shows at once, and staying put is no move
