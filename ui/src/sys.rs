@@ -75,9 +75,7 @@ impl Sys {
         hw::battery()
     }
     pub fn wifi(&self) -> bool {
-        // connected = wlan0 is up with a carrier (the Brick has no /proc/net/wireless)
-        let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/net/wlan0/{f}")).unwrap_or_default();
-        rd("operstate").trim() == "up" && rd("carrier").trim() == "1"
+        net().up
     }
     /// Keep the CPU moderate: enough for FLAC decode + UI.
     pub fn cpu(&self, min_khz: u32, max_khz: u32) {
@@ -199,6 +197,78 @@ pub fn boost_reset_stale() {
 
 /// The Wi-Fi network the Brick is on ("" if none).
 pub fn ssid() -> String {
+    net().ssid
+}
+
+/// Wi-Fi as it is now.
+#[derive(Clone, Default)]
+pub struct Net {
+    pub up: bool,
+    pub ip: String,
+    pub ssid: String,
+}
+
+/// The last known state, at once. A thread of its own asks the driver: a stuck Wi-Fi chip
+/// holds up whoever asks it anything (22 s once), and that must never be the screen.
+pub fn net() -> Net {
+    use std::sync::{Condvar, LazyLock, Mutex};
+    use std::time::Duration;
+    static NET: Mutex<Option<Net>> = Mutex::new(None);
+    static FIRST: Condvar = Condvar::new();
+    static ASKING: LazyLock<()> = LazyLock::new(|| {
+        std::thread::spawn(|| {
+            let mut n = 0u32;
+            loop {
+                // up or not, each second; the name and address when that changes, and now and then
+                let up = wlan_up();
+                let was = NET.lock().unwrap().clone();
+                let new = match was {
+                    Some(w) if w.up == up && n % 10 != 0 && (!up || !w.ip.is_empty()) => w,
+                    _ if up => Net { up, ip: wlan_ip(), ssid: wlan_ssid() },
+                    _ => Net::default(),
+                };
+                *NET.lock().unwrap() = Some(new);
+                FIRST.notify_all();
+                n = n.wrapping_add(1);
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+    });
+    LazyLock::force(&ASKING);
+    let n = NET.lock().unwrap();
+    // (the very first time: a moment for the first answer)
+    let (n, _) = FIRST.wait_timeout_while(n, Duration::from_millis(400), |n| n.is_none()).unwrap();
+    n.clone().unwrap_or_default()
+}
+
+fn wlan_up() -> bool {
+    // up with a carrier (the Brick has no /proc/net/wireless)
+    let rd = |f: &str| std::fs::read_to_string(format!("/sys/class/net/wlan0/{f}")).unwrap_or_default();
+    rd("operstate").trim() == "up" && rd("carrier").trim() == "1"
+}
+
+fn wlan_ip() -> String {
+    let mut ip = String::new();
+    // SAFETY: walks the list getifaddrs made, then frees it
+    unsafe {
+        let mut ifs: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut ifs) == 0 {
+            let mut p = ifs;
+            while !p.is_null() {
+                let a = (*p).ifa_addr;
+                if !a.is_null() && (*a).sa_family as i32 == libc::AF_INET && std::ffi::CStr::from_ptr((*p).ifa_name).to_bytes() == b"wlan0" {
+                    let sin = a as *const libc::sockaddr_in;
+                    ip = std::net::Ipv4Addr::from(u32::from_be((*sin).sin_addr.s_addr)).to_string();
+                }
+                p = (*p).ifa_next;
+            }
+            libc::freeifaddrs(ifs);
+        }
+    }
+    ip
+}
+
+fn wlan_ssid() -> String {
     let out = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     out.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(|v| v.to_string())).unwrap_or_default()
 }

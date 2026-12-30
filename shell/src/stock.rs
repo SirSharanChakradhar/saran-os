@@ -5,6 +5,7 @@
 use saranpod_ui::design::{color, size};
 use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_SELECT, B_X, B_Y};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
+use saranpod_ui::alarm::{self, Alarm};
 use saranpod_ui::widgets as wd;
 use serde_json::json;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -47,13 +48,21 @@ pub fn is_stock(key: &str) -> bool {
     STOCK.iter().any(|s| s.0 == key)
 }
 
-const TABS: [&str; 3] = ["World", "Stopwatch", "Timer"];
+const TABS: [&str; 4] = ["World", "Alarm", "Stopwatch", "Timer"];
+const ALARM: usize = 1;
+const WATCH: usize = 2;
+const TIMER: usize = 3;
 
 #[derive(Default)]
 pub struct Clock {
     tab: usize,
     sel: usize,
     picking: Option<usize>, // adding a city: highlighted row of ZONES
+    // alarms
+    alarms: Vec<Alarm>,
+    asel: usize,               // the row; after the last alarm comes "Add Alarm"
+    edit: Option<Edit>,        // setting one
+    sure: Option<Instant>,     // X pressed once: again deletes it
     // stopwatch
     sw_start: Option<Instant>,
     sw_kept: Duration,
@@ -62,7 +71,14 @@ pub struct Clock {
     t_set: u64, // seconds
     t_end: Option<Instant>,
     t_left: Option<Duration>, // paused with this much left
-    pub ringing: Option<Instant>,
+}
+
+/// Setting an alarm: which one (none = new), as it is now, and the part being changed
+/// (0 the hour, 1 the minutes, 2 to 8 the days from Monday).
+struct Edit {
+    which: Option<usize>,
+    alarm: Alarm,
+    at: usize,
 }
 
 #[derive(Default)]
@@ -138,9 +154,9 @@ impl Stock {
             nrx, clock: Self::clock_back(), calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
     }
 
-    /// Called every pass: weather results, the timer going off, and a redraw while a clock runs.
-    /// Returns (redraw, open this app).
-    pub fn poll(&mut self, open: Option<&str>) -> (bool, Option<&'static str>) {
+    /// Called every pass: weather results, the timer ending, and a redraw while a clock runs.
+    /// Returns whether to draw again.
+    pub fn poll(&mut self, open: Option<&str>) -> bool {
         let mut redraw = self.store.poll() && open == Some("storeapp");
         redraw |= self.home.poll(open == Some("homeapp"));
         redraw |= self.gallery.poll(open == Some("gallery"));
@@ -192,18 +208,9 @@ impl Stock {
             self.tick = Instant::now();
             redraw = true;
         }
-        let mut want = None;
-        let c = &mut self.clock;
-        if c.t_end.is_some_and(|e| Instant::now() >= e) {
-            c.t_end = None;
-            c.ringing = Some(Instant::now());
-            saranpod_ui::notify::post("Clock", "recent", "Timer done", "Your timer has finished");
-            c.tab = 2;
-            want = Some("clockapp");
-            redraw = true;
-        }
-        if c.ringing.is_some_and(|t| t.elapsed() > Duration::from_secs(60)) {
-            c.ringing = None;
+        // the timer ended: sysd rings it, on any screen (sysd/src/ring.rs)
+        if self.clock.t_end.is_some_and(|e| Instant::now() >= e) {
+            self.clock.t_end = None;
             redraw = true;
         }
         // a running clock face: about 10 frames a second
@@ -211,7 +218,7 @@ impl Stock {
             self.tick = Instant::now();
             redraw = true;
         }
-        (redraw, want)
+        redraw
     }
 
     pub fn open(&mut self, key: &str, cfg: &std::collections::HashMap<String, String>) {
@@ -226,6 +233,10 @@ impl Stock {
             if self.notes.when.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                 self.fetch_notes();
             }
+        }
+        if key == "clockapp" {
+            self.clock.alarms = alarm::load();
+            (self.clock.edit, self.clock.sure) = (None, None);
         }
         if key == "torch" {
             self.torch.on();
@@ -327,10 +338,9 @@ impl Stock {
         let ms = |k: &str| v[k].as_u64();
         let (now, at) = (now_ms(), Instant::now());
         Clock {
-            tab: ms("tab").unwrap_or(0).min(2) as usize,
+            tab: ms("tab").unwrap_or(0).min(TIMER as u64) as usize,
             t_set: ms("set").unwrap_or(300),
-            // (one that ended in the meantime rings now)
-            t_end: ms("end").map(|e| at + Duration::from_millis(e.saturating_sub(now))),
+            t_end: ms("end").filter(|&e| e > now).map(|e| at + Duration::from_millis(e.saturating_sub(now))),
             t_left: ms("left").map(Duration::from_millis),
             sw_start: ms("sw").and_then(|s| at.checked_sub(Duration::from_millis(now.saturating_sub(s)))),
             sw_kept: Duration::from_millis(ms("sw_kept").unwrap_or(0)),
@@ -448,7 +458,7 @@ impl Stock {
         if self.notes.kb.is_some() && key == "notes" {
             return (vec![], vec![]); // (the keyboard has its own hints)
         }
-        if key != "storeapp" && key != "homeapp" && key != "gallery" && self.clock.ringing.is_none() && self.clock.picking.is_none() {
+        if key != "storeapp" && key != "homeapp" && key != "gallery" && self.clock.edit.is_none() && self.clock.picking.is_none() {
             l.insert(0, ("START", "Settings"));
         }
         (l, r)
@@ -458,22 +468,27 @@ impl Stock {
         match key {
             "clockapp" => {
                 let c = &self.clock;
-                if c.ringing.is_some() {
-                    return (vec![], vec![("A", "Stop")]);
+                if c.edit.is_some() {
+                    return (vec![], vec![("B", "Cancel"), ("A", "Save")]);
                 }
                 if c.picking.is_some() {
                     return (vec![], vec![("B", "Cancel"), ("A", "Add")]);
                 }
                 let right: Vec<(&str, &str)> = match c.tab {
                     0 => vec![("B", "Close"), ("A", "Add City")],
-                    1 => vec![("B", "Close"), ("A", if c.sw_start.is_some() { "Stop" } else { "Start" })],
+                    ALARM => vec![("B", "Close"), ("A", c.alarms.get(c.asel).map_or("Add", |a| if a.on { "Turn off" } else { "Turn on" }))],
+                    WATCH => vec![("B", "Close"), ("A", if c.sw_start.is_some() { "Stop" } else { "Start" })],
                     _ => vec![("B", "Close"), ("A", if c.t_end.is_some() { "Pause" } else { "Start" })],
                 };
                 let left: Vec<(&str, &str)> = match c.tab {
                     0 if c.sel > 0 => vec![("L1/R1", "Tabs"), ("X", "Remove")],
-                    1 if c.sw_start.is_some() => vec![("L1/R1", "Tabs"), ("X", "Lap")],
-                    1 => vec![("L1/R1", "Tabs"), ("X", "Reset")],
-                    2 => vec![("L1/R1", "Tabs"), ("X", "Reset")],
+                    ALARM if c.asel < c.alarms.len() => {
+                        let del = if c.sure.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) { "Again" } else { "Delete" };
+                        vec![("L1/R1", "Tabs"), ("X", del), ("Y", "Edit")]
+                    }
+                    WATCH if c.sw_start.is_some() => vec![("L1/R1", "Tabs"), ("X", "Lap")],
+                    WATCH => vec![("L1/R1", "Tabs"), ("X", "Reset")],
+                    TIMER => vec![("L1/R1", "Tabs"), ("X", "Reset")],
                     _ => vec![("L1/R1", "Tabs")],
                 };
                 (left, right)
@@ -556,10 +571,25 @@ impl Stock {
 
     fn clock_button(&mut self, b: u8) -> bool {
         let c = &mut self.clock;
-        if c.ringing.is_some() {
-            c.ringing = None;
+        if let Some(e) = c.edit.as_mut() {
+            match b {
+                B_A => {
+                    let a = Alarm { on: true, ..e.alarm };
+                    let mut v = alarm::load(); // (one that just rang may have turned itself off)
+                    match e.which.filter(|&i| i < v.len()) {
+                        Some(i) => v[i] = a,
+                        None => v.push(a),
+                    }
+                    alarm::save(&mut v);
+                    c.asel = v.iter().position(|x| *x == a).unwrap_or(0);
+                    (c.alarms, c.edit) = (v, None);
+                }
+                B_B | B_MENU => c.edit = None,
+                _ => {}
+            }
             return false;
         }
+        let sure = c.sure.take().is_some_and(|t| t.elapsed() < Duration::from_secs(3));
         if let Some(p) = c.picking {
             match b {
                 B_A => {
@@ -583,7 +613,17 @@ impl Stock {
             B_R1 => c.tab = (c.tab + 1) % TABS.len(),
             B_A => match c.tab {
                 0 => c.picking = Some(0),
-                1 => match c.sw_start.take() {
+                ALARM => {
+                    c.alarms = alarm::load();
+                    match c.alarms.get_mut(c.asel) {
+                        Some(a) => {
+                            a.on = !a.on;
+                            alarm::save(&mut c.alarms);
+                        }
+                        None => c.edit = Some(Edit { which: None, alarm: Alarm { h: 7, m: 0, days: 0, on: true }, at: 0 }),
+                    }
+                }
+                WATCH => match c.sw_start.take() {
                     Some(s) => c.sw_kept += s.elapsed(),
                     None => c.sw_start = Some(Instant::now()),
                 },
@@ -597,6 +637,11 @@ impl Stock {
                     }
                 },
             },
+            B_Y if c.tab == ALARM => {
+                if let Some(a) = c.alarms.get(c.asel) {
+                    c.edit = Some(Edit { which: Some(c.asel), alarm: *a, at: 0 });
+                }
+            }
             B_X => match c.tab {
                 0 if c.sel > 0 => {
                     let mut v = Self::cities();
@@ -606,7 +651,16 @@ impl Stock {
                         c.sel = c.sel.min(v.len());
                     }
                 }
-                1 => match c.sw_start {
+                ALARM if c.asel < c.alarms.len() => {
+                    if sure {
+                        c.alarms = alarm::load();
+                        c.alarms.remove(c.asel.min(c.alarms.len() - 1));
+                        alarm::save(&mut c.alarms);
+                    } else {
+                        c.sure = Some(Instant::now());
+                    }
+                }
+                WATCH => match c.sw_start {
                     Some(s) => {
                         let t = c.sw_kept + s.elapsed();
                         c.laps.insert(0, t);
@@ -617,13 +671,17 @@ impl Stock {
                         c.laps.clear();
                     }
                 },
-                2 => {
+                TIMER => {
                     c.t_end = None;
                     c.t_left = None;
                 }
                 _ => {}
             },
             _ => {}
+        }
+        if c.tab == TIMER {
+            // sysd rings it at that time, whatever is open then
+            alarm::set_timer(c.t_end.map(|e| now_ms() + e.saturating_duration_since(Instant::now()).as_millis() as u64));
         }
         false
     }
@@ -634,13 +692,25 @@ impl Stock {
             *p = (*p as i32 + dy + dx * 6).clamp(0, crate::settings::zones().len() as i32 - 1) as usize;
             return;
         }
+        if let Some(e) = c.edit.as_mut() {
+            e.at = (e.at as i32 + dx).clamp(0, 8) as usize;
+            match e.at {
+                _ if dy == 0 => {}
+                0 => e.alarm.h = (e.alarm.h - dy).rem_euclid(24),
+                1 => e.alarm.m = (e.alarm.m - dy).rem_euclid(60),
+                d => e.alarm.days ^= 1 << (d - 2),
+            }
+            return;
+        }
+        c.sure = None;
         if dx != 0 {
             c.tab = ((c.tab as i32 + dx).rem_euclid(TABS.len() as i32)) as usize;
             return;
         }
         match c.tab {
             0 => c.sel = (c.sel as i32 + dy).clamp(0, Self::cities().len() as i32) as usize,
-            2 if c.t_end.is_none() && c.t_left.is_none() => {
+            ALARM => c.asel = (c.asel as i32 + dy).clamp(0, c.alarms.len() as i32) as usize,
+            TIMER if c.t_end.is_none() && c.t_left.is_none() => {
                 // up adds a minute, down takes one away (1 min to 3 h)
                 c.t_set = (c.t_set as i64 - dy as i64 * 60).clamp(60, 3 * 3600) as u64;
             }
@@ -1206,6 +1276,91 @@ fn mini_clock(g: &mut Gfx, cx: f32, cy: f32, r: f32, h: i32, m: i32, day: bool) 
     g.circle(cx, cy, 3.0, ORANGE);
 }
 
+/// The alarms, a row each: the time, when it repeats, its switch. Last comes "Add Alarm".
+fn draw_alarms(g: &mut Gfx, c: &Clock, w: f32, bottom: f32) {
+    const T: f32 = size::TITLE1;
+    let (rh, top) = (100.0, 150.0);
+    let fit = ((bottom - top) / rh) as usize;
+    let first = c.asel.saturating_sub(fit - 1);
+    for i in (first..=c.alarms.len()).take(fit) {
+        let ry = top + (i - first) as f32 * rh;
+        if i == c.asel {
+            g.pill(24.0, ry + 4.0, w - 48.0, rh - 8.0, 22.0, color::BG);
+        }
+        let Some(a) = c.alarms.get(i) else {
+            g.glyph("plus", 68.0, ry + rh / 2.0, 30.0, ORANGE);
+            g.text(F::Semi, size::BODY, "Add Alarm", 104.0, ry + rh / 2.0 + 11.0, ORANGE, Align::Left);
+            break;
+        };
+        let ink = if a.on { color::WHITE } else { GREY_TXT };
+        let (t, ap) = hm(a.h, a.m);
+        g.text(F::Med, T, &t, 48.0, ry + 68.0, ink, Align::Left);
+        let x = 48.0 + g.fonts.width(F::Med, T, &t) + 10.0;
+        g.text(F::Med, size::CAPTION, ap, x, ry + 68.0, ink, Align::Left);
+        crate::settings::switch(g, w - 56.0, ry + rh / 2.0, a.on);
+        g.text(F::Med, size::CAPTION, &a.repeat(), w - 146.0, ry + rh / 2.0 + 9.0, GREY_TXT, Align::Right);
+        if i != c.asel && i + 1 != c.asel {
+            g.rect(48.0, ry + rh - 1.0, w - 96.0, 1.0, HAIR);
+        }
+    }
+}
+
+/// Setting an alarm: the hour, the minutes and the days in one row of stops for the d-pad;
+/// up and down change the one that is lit.
+fn draw_alarm_edit(g: &mut Gfx, e: &Edit, w: f32) {
+    g.text(F::Bold, size::TITLE2, if e.which.is_some() { "Edit Alarm" } else { "New Alarm" }, 48.0, 130.0, color::WHITE, Align::Left);
+    let (t, ap) = hm(e.alarm.h, e.alarm.m);
+    let (h, m) = t.split_once(':').unwrap_or((&t, ""));
+    let (cx, y, half) = (w / 2.0, 320.0, 105.0);
+    for (i, (txt, x)) in [(h, cx - half - 20.0), (m, cx + half + 20.0)].into_iter().enumerate() {
+        let on = e.at == i;
+        if on {
+            g.pill(x - half, y - 80.0, half * 2.0, 160.0, 28.0, color::RAISED);
+            g.glyph("up", x, y - 112.0, 30.0, GREY_TXT);
+            g.glyph("down", x, y + 112.0, 30.0, GREY_TXT);
+        }
+        g.text(F::Med, size::CLOCK_M, txt, x, y + 43.0, if on { ORANGE } else { color::WHITE }, Align::Center);
+    }
+    g.text(F::Med, size::CLOCK_M, ":", cx, y + 36.0, color::WHITE, Align::Center);
+    g.text(F::Med, size::HEADLINE, ap, cx + half * 2.0 + 44.0, y + 43.0, GREY_TXT, Align::Left);
+    let step = 92.0;
+    for (i, d) in ["M", "T", "W", "T", "F", "S", "S"].into_iter().enumerate() {
+        let (x, y) = (cx + (i as f32 - 3.0) * step, 510.0);
+        let (set, on) = (e.alarm.days & (1 << i) != 0, e.at == i + 2);
+        round_button(g, x, y, 36.0, if set { ORANGE } else { color::RAISED }, d, if set { color::BLACK } else { color::WHITE }, size::CAPTION, on);
+    }
+    let when = match e.alarm.days {
+        0 => "Rings once".into(),
+        _ => format!("Repeats: {}", e.alarm.repeat()),
+    };
+    g.text(F::Med, size::BODY, &when, cx, 595.0, GREY_TXT, Align::Center);
+}
+
+/// Over everything while an alarm or the timer rings.
+pub fn draw_ringing(g: &mut Gfx, what: &alarm::What) {
+    app_bg(g);
+    let cx = W as f32 / 2.0;
+    let (head, glyph) = match what {
+        alarm::What::Alarm(_) => ("Alarm", "bell"),
+        alarm::What::Timer => ("Timer done", "bolt"),
+    };
+    g.glyph(glyph, cx, 150.0, 64.0, ORANGE);
+    g.text(F::Semi, size::TITLE2, head, cx, 240.0, ORANGE, Align::Center);
+    let (h, m, _, _) = crate::time_at(None);
+    let (t, ap) = hm(h, m);
+    g.text(F::Semi, size::CLOCK_L, &t, cx, 440.0, color::WHITE, Align::Center);
+    g.text(F::Med, size::TITLE3, ap, cx, 495.0, GREY_TXT, Align::Center);
+    if let alarm::What::Alarm(_) = what {
+        round_button(g, cx - 130.0, 620.0, 64.0, color::RAISED, "Snooze", color::WHITE, size::CAPTION, false);
+        round_button(g, cx + 130.0, 620.0, 64.0, ORANGE, "Stop", color::BLACK, size::CAPTION, false);
+        g.text(F::Med, size::CAPTION, "Any button", cx - 130.0, 724.0, GREY_TXT, Align::Center);
+        g.text(F::Med, size::CAPTION, "A", cx + 130.0, 724.0, GREY_TXT, Align::Center);
+    } else {
+        round_button(g, cx, 620.0, 64.0, ORANGE, "Stop", color::BLACK, size::CAPTION, false);
+        g.text(F::Med, size::CAPTION, "Any button", cx, 724.0, GREY_TXT, Align::Center);
+    }
+}
+
 impl Stock {
     // ---------------------------------------------------------------- Clock (iOS look)
 
@@ -1213,28 +1368,22 @@ impl Stock {
         let c = &self.clock;
         let (w, h) = (APP_W, H as f32);
         app_bg(g);
-        const TITLES: [&str; 3] = ["World Clock", "Stopwatch", "Timer"];
-        const ICONS: [&str; 3] = ["recent", "now", "bolt"];
+        const TITLES: [&str; 4] = ["World Clock", "Alarms", "Stopwatch", "Timer"];
+        const ICONS: [&str; 4] = ["recent", "bell", "now", "bolt"];
         // the tab bar along the bottom, like iOS
         let tb = h - 150.0;
         g.rect(0.0, tb, w, 1.0, HAIR);
         let tw = 180.0;
-        let tx0 = w / 2.0 - tw * 1.5;
-        for i in 0..3 {
+        let tx0 = w / 2.0 - tw * TABS.len() as f32 / 2.0;
+        for i in 0..TABS.len() {
             let on = i == c.tab;
             let cx = tx0 + tw * (i as f32 + 0.5);
             let col = if on { ORANGE } else { GREY_TXT };
             g.glyph(ICONS[i], cx, tb + 28.0, 28.0, col);
             g.text(F::Semi, size::CAPTION, TABS[i], cx, tb + 72.0, col, Align::Center);
         }
-        if c.ringing.is_some() {
-            let pulse = c.ringing.map(|t| (t.elapsed().as_secs_f32() * 3.0).sin() * 0.5 + 0.5).unwrap_or(1.0);
-            g.circle(w / 2.0, h * 0.4, 120.0 + pulse * 18.0, 0x33ff9f0a);
-            g.circle(w / 2.0, h * 0.4, 110.0, ORANGE);
-            g.glyph("bolt", w / 2.0, h * 0.4, 90.0, color::WHITE);
-            g.text(F::Bold, 54.0, "Timer", w / 2.0, h * 0.4 + 190.0, color::WHITE, Align::Center);
-            g.text(F::Med, size::BODY, "Press A to stop", w / 2.0, h * 0.4 + 230.0, GREY_TXT, Align::Center);
-            return;
+        if let Some(e) = &c.edit {
+            return draw_alarm_edit(g, e, w);
         }
         if let Some(p) = c.picking {
             g.text(F::Bold, 44.0, "Choose a City", 48.0, 130.0, color::WHITE, Align::Left);
@@ -1297,7 +1446,8 @@ impl Stock {
                     }
                 }
             }
-            1 => {
+            ALARM => draw_alarms(g, c, w, tb),
+            WATCH => {
                 let t = c.sw_kept + c.sw_start.map(|s| s.elapsed()).unwrap_or_default();
                 g.text(F::Med, 150.0, &stopwatch(t), w / 2.0, 300.0, color::WHITE, Align::Center);
                 let running = c.sw_start.is_some();

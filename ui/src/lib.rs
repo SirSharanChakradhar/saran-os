@@ -1,5 +1,5 @@
 //! SaranPod design kit shared by SaranPod Music and the SaranPod theme (shell).
-pub use saranpod_hw::{bus, conf};
+pub use saranpod_hw::{alarm, bus, conf};
 pub mod panchang;
 pub mod park;
 pub mod app;

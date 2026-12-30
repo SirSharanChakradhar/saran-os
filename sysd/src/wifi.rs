@@ -103,8 +103,85 @@ fn select(id: &str, ssid: &str, eap: bool) -> Result<String, String> {
     r
 }
 
+/// The chip as it answers now: connected, looking for a network, or deaf (its software doesn't
+/// answer, or it can't hear a single network).
+#[derive(PartialEq, Debug)]
+enum Chip {
+    Connected,
+    Looking,
+    Deaf,
+}
+
+fn chip() -> Chip {
+    if !std::path::Path::new("/sys/class/net/wlan0").exists() {
+        return Chip::Deaf;
+    }
+    match status().0.as_str() {
+        "COMPLETED" => Chip::Connected,
+        "" => Chip::Deaf,
+        _ => {
+            w(&["scan"]);
+            sleep(Duration::from_secs(5));
+            if w(&["scan_results"]).lines().count() > 1 { Chip::Looking } else { Chip::Deaf }
+        }
+    }
+}
+
+/// Load the Wi-Fi chip's driver afresh, as at power-on. It got stuck on 30 Dec 2026, some
+/// minutes after a deep sleep: nothing but this (or a restart) brings it back.
+pub fn reset() {
+    crate::log("Wi-Fi chip stuck: loading its driver again");
+    for p in ["wpa_supplicant", "udhcpc"] {
+        crate::pids(p).iter().for_each(|&p| unsafe { libc::kill(p, libc::SIGKILL); });
+    }
+    let dir = std::fs::read_dir("/lib/modules").ok().and_then(|mut d| d.find_map(|e| e.ok().filter(|e| e.path().join("xradio_core.ko").exists()))).map(|e| e.path());
+    let Some(dir) = dir else { return };
+    const MODS: [&str; 3] = ["xradio_mac", "xradio_core", "xradio_wlan"];
+    crate::run("ifconfig", &["wlan0", "down"]);
+    MODS.iter().rev().for_each(|m| { crate::run("rmmod", &[m]); });
+    sleep(Duration::from_secs(1));
+    MODS.iter().for_each(|m| { crate::run("insmod", &[&dir.join(format!("{m}.ko")).to_string_lossy()]); });
+    sleep(Duration::from_secs(2));
+    if saranpod_hw::load().wifi {
+        crate::wifi(true);
+    }
+}
+
+/// Runs for good, on its own thread (a stuck chip holds up whoever asks it anything).
+pub fn watch() {
+    let mut deaf = 0;
+    let mut wait = 1; // checks to let pass after a reset: longer each time it didn't help
+    let mut quiet = 0;
+    loop {
+        sleep(Duration::from_secs(20));
+        if quiet > 0 {
+            quiet -= 1;
+            continue;
+        }
+        // (not while Settings is joining, or turning it on)
+        if !saranpod_hw::load().wifi || crate::proc_tree().iter().any(|p| p.2.contains("saranpod-sysd wifi")) {
+            deaf = 0;
+            continue;
+        }
+        match chip() {
+            Chip::Connected => (deaf, wait) = (0, 1),
+            Chip::Looking => deaf = 0,
+            Chip::Deaf => deaf += 1,
+        }
+        if deaf >= 3 {
+            reset();
+            (deaf, quiet) = (0, wait);
+            wait = (wait * 3).min(90); // (at most every half hour)
+        }
+    }
+}
+
 pub fn cmd(a: &[String]) {
     match a[0].as_str() {
+        "wifi-reset" => {
+            reset();
+            println!("{:?}", chip());
+        }
         // "ssid|signal dBm|security" for each network in range, strongest first;
         // security is open, psk, eap, or sae/wep (the radio's software cannot join those)
         "wifi-scan" => {

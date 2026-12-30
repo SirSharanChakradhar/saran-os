@@ -10,6 +10,7 @@
 //!   saranpod-sysd wifi <on|off>        saranpod-sysd bt <on|off>
 //!   saranpod-sysd poweroff|reboot
 
+mod ring;
 mod wifi;
 
 use saranpod_hw as hw;
@@ -615,6 +616,7 @@ fn daemon() {
         wifi(s.wifi);
         bluetooth(s.bluetooth);
     });
+    std::thread::spawn(wifi::watch);
 
     let mut inputs = vec![];
     open_inputs(&mut inputs);
@@ -630,6 +632,9 @@ fn daemon() {
     let mut sink = -1;
     let mut next_batt = Instant::now() + Duration::from_secs(60);
     let mut low_reads = 0;
+    hw::alarm::stop(); // (left by a sysd that ended while it rang)
+    let mut next_ring = Instant::now();
+    let mut rung = hw::alarm::now();
 
     loop {
         let mut pfds: Vec<libc::pollfd> = inputs.iter().map(|(_, f)| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
@@ -637,6 +642,10 @@ fn daemon() {
         let wait = if held.is_some() { 50 } else { 200 };
         unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as _, wait) };
         let now = Instant::now();
+        if now >= next_ring {
+            next_ring = now + Duration::from_secs(1);
+            ring::check(&mut rung);
+        }
         // a nearly flat battery: power off properly (save, unmount) before the battery
         // cuts the power mid-write, which damages the SD card's file system
         if now >= next_batt {
@@ -721,7 +730,12 @@ fn daemon() {
                         let which = (ev.code - BTN_THUMBL) as usize;
                         std::thread::spawn(move || led_in_app(which));
                     }
-                    (EV_KEY, BTN_MENU) => menu = ev.value != 0,
+                    (EV_KEY, BTN_MENU) => {
+                        menu = ev.value != 0;
+                        if menu {
+                            ring::menu();
+                        }
+                    }
                     (EV_KEY, BTN_SELECT) => select = ev.value != 0,
                     (EV_KEY, KEY_VOLUP | KEY_VOLDOWN) if ev.value <= 1 => {
                         let dir = if ev.code == KEY_VOLUP { 1 } else { -1 };
@@ -997,7 +1011,7 @@ fn main() {
             hw::update(|s| s.wifi = on(1));
             wifi(on(1));
         }
-        Some("wifi-scan") | Some("wifi-saved") => wifi::cmd(&a),
+        Some("wifi-scan") | Some("wifi-saved") | Some("wifi-reset") => wifi::cmd(&a),
         Some("wifi-join") | Some("wifi-use") | Some("wifi-forget") => {
             // these leave the current network: worth a line in the log
             note(&format!("{} {} (asked by {})", a[0], a.get(1).map(|s| s.as_str()).unwrap_or(""), caller()));

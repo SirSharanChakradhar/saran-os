@@ -28,6 +28,8 @@ pub const THEME: &str = "theme.cfg";
 pub const HW: &str = "hw.cfg";
 /// the built-in apps' options: weather place and units, calculator, flashlight, clocks (key=value)
 pub const APPS: &str = "apps.cfg";
+/// the Clock app's alarms, one a line (hw/src/alarm.rs)
+pub const ALARMS: &str = "alarms.cfg";
 /// Glass, Noir or Liquid
 pub const LOOK: &str = "look";
 /// accent colour key

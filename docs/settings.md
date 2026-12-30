@@ -74,6 +74,7 @@ are used once, in place of these defaults.
 | `calc_decimals` | *(empty: as needed)* | Calculator decimal places |
 | `torch_leds` | `1` | Flashlight also lights the LEDs |
 | `clocks` | `Asia/Kolkata,Europe/London,America/New_York` | Clock app's cities |
+| `alarm_volume` | | How loud alarms get: `low`, empty for medium, or `high`. Half as loud in headphones |
 | `store_url` | *(empty: Saran's catalogue)* | Saran Store catalogue address |
 | `speed_lan` | *(empty)* | Speed test's home-network server |
 
@@ -96,6 +97,11 @@ are used once, in place of these defaults.
 | `hidden-apps` | *(none)* | Apps hidden from the App Library, one per line |
 | `bt-icons` | *(none)* | Icon chosen per Bluetooth device, `address=icon` |
 | `ssh-off` | *(absent)* | Present: Saran's SSH server stays off |
+
+### `alarms.cfg` — alarms (Clock › Alarm)
+
+One alarm a line: the time, seven marks for Monday to Sunday (`1` repeats that day; all `0` rings once),
+and `on` or `off`. Example: `07:30 1111100 on`.
 
 ### `shape` — glass shape (Settings › Appearance)
 

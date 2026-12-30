@@ -1567,6 +1567,17 @@ impl Gfx {
                 self.stroke(pb, s * 0.08, c);
             }
             "heart" => self.love(cx, cy, s * 0.9, c),
+            "bell" => {
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx - s * 0.36, cy + s * 0.22);
+                pb.cubic_to(cx - s * 0.22, cy + s * 0.08, cx - s * 0.27, cy - s * 0.06, cx - s * 0.25, cy - s * 0.16);
+                pb.cubic_to(cx - s * 0.22, cy - s * 0.46, cx + s * 0.22, cy - s * 0.46, cx + s * 0.25, cy - s * 0.16);
+                pb.cubic_to(cx + s * 0.27, cy - s * 0.06, cx + s * 0.22, cy + s * 0.08, cx + s * 0.36, cy + s * 0.22);
+                pb.close();
+                self.fill_path(pb, c);
+                self.circle(cx, cy - s * 0.41, s * 0.06, c);
+                self.pill(cx - s * 0.11, cy + s * 0.28, s * 0.22, s * 0.11, s * 0.055, c); // the clapper
+            }
             "shuffle" => {
                 let w = s * 0.08;
                 let mut a = PathBuilder::new();

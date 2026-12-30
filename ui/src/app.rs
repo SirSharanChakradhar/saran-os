@@ -203,6 +203,10 @@ impl Ui {
                 _ => {}
             }
         }
+        // an alarm rings: make way for Home, which shows it
+        if crate::alarm::ringing().is_some() && self.leave() {
+            return vec![K::Shown];
+        }
         if out.contains(&K::Menu) && self.leave() {
             return vec![K::Shown]; // Menu was "leave it open", not a press for the app
         }

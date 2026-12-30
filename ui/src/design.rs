@@ -463,43 +463,6 @@ pub fn remove_mark(g: &mut Gfx, cx: f32, cy: f32) {
     g.pill(cx - 8.0, cy - 1.75, 16.0, 3.5, 1.75, color::WHITE);
 }
 
-// ---------------------------------------------------------------- status
-
-/// The status icon (iPhone Duo style): the battery as a ring with its percentage inside,
-/// and Wi-Fi beside it (drawn to the left of `cx`; returns where it starts). The ring is
-/// Apple's capacity gauge: the fill runs clockwise from the top to the charge left over a
-/// faint track; red at 20% or less, green while charging.
-pub fn status_orb(g: &mut Gfx, cx: f32, cy: f32, wifi: bool, pct: u32, charging: bool, ink: u32) -> f32 {
-    use std::f32::consts::FRAC_PI_2;
-    let r = 19.0;
-    let stroke = 2.4;
-    let p = (pct.min(100) as f32 / 100.0).max(0.03);
-    let ring = if charging { color::GREEN } else if pct <= 20 { color::RED } else { ink };
-    // Apple's capacity gauge: a faint full-circle track, and the fill from the top,
-    // clockwise, stopping at the value. (The iPhone Duo's bottom dots are cellular
-    // signal; the Brick has no cellular, so no dots.)
-    g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, stroke, fade(ink, 0.25));
-    g.arc(cx, cy, r, -FRAC_PI_2, -FRAC_PI_2 + std::f32::consts::TAU * p, stroke, ring);
-    // the percentage inside the ring, in its colour; Wi-Fi sits beside it (dim when off)
-    let t = format!("{}", pct.min(100));
-    g.text(F::Bold, size::BADGE, &t, cx, cy + 7.0, ring, Align::Center);
-    let wx = cx - r - 20.0;
-    wifi_mark(g, wx, cy + 9.0, 14.5, if wifi { ink } else { fade(ink, 0.35) });
-    wx - 16.0
-}
-
-/// Wi-Fi at any size: a dot and two bands above it, fanning out from (cx, apex_y), `s` the
-/// outer band's radius (the status icon's middle).
-pub fn wifi_mark(g: &mut Gfx, cx: f32, apex_y: f32, s: f32, c: u32) {
-    use std::f32::consts::FRAC_PI_2;
-    let spread = 0.78; // half the fan's angle, about 45°
-    let (a0, a1) = (-FRAC_PI_2 - spread, -FRAC_PI_2 + spread);
-    let w = s * 0.23;
-    g.arc(cx, apex_y, s - w / 2.0, a0, a1, w, c);
-    g.arc(cx, apex_y, s * 0.6 - w / 2.0, a0, a1, w, c);
-    g.circle(cx, apex_y - s * 0.12, s * 0.14, c);
-}
-
 /// Text colour on an accent fill: dark on light colours (like lime), white otherwise.
 pub fn on_accent(c: u32) -> u32 {
     let (r, g, b) = (((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32);

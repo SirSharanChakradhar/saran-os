@@ -247,6 +247,7 @@ pub fn run(srv: Server) {
                     }
                     Err(e) => log(&format!("announce: {e}")),
                 },
+                "hush" => player.sh.voice.lock().unwrap().clear(), // (an alarm that was stopped)
                 "toggle" => player.toggle(),
                 "pause" => player.sh.paused.store(true, Relaxed),
                 "resume" => player.sh.paused.store(false, Relaxed),

@@ -5,7 +5,7 @@
 use saranpod_ui::design::color;
 use saran_apps::html::{self, Block};
 use saranpod_ui::app::{K, Ui, signalled};
-use saranpod_ui::gfx::{Align, F, Gfx, H, W};
+use saranpod_ui::gfx::{Align, F, Gfx, H};
 use saranpod_ui::keyboard::{Kb, Keyboard};
 use saranpod_ui::widgets::{self as wd, Icon, ListState, Row};
 use std::io::Read as _;

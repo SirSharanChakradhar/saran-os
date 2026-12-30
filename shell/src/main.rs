@@ -315,27 +315,14 @@ impl Stats {
                     st.int_total += t;
                 }
             }
-            let mut ifs: *mut libc::ifaddrs = std::ptr::null_mut();
-            if libc::getifaddrs(&mut ifs) == 0 {
-                let mut p = ifs;
-                while !p.is_null() {
-                    let a = (*p).ifa_addr;
-                    if !a.is_null() && (*a).sa_family as i32 == libc::AF_INET && std::ffi::CStr::from_ptr((*p).ifa_name).to_bytes() == b"wlan0" {
-                        let sin = a as *const libc::sockaddr_in;
-                        st.ip = std::net::Ipv4Addr::from(u32::from_be((*sin).sin_addr.s_addr)).to_string();
-                    }
-                    p = (*p).ifa_next;
-                }
-                libc::freeifaddrs(ifs);
-            }
         }
+        let net = saranpod_ui::sys::net();
+        (st.ip, st.ssid) = (net.ip, net.ssid);
         let mi = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let kb = |k: &str| mi.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         let (tot, avail) = (kb("MemTotal:"), kb("MemAvailable:"));
         st.mem_pct = if tot > 0.0 { 100.0 * (1.0 - avail / tot) } else { 0.0 };
         st.temp = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.0) / 1000.0;
-        let link = std::process::Command::new("iw").args(["dev", "wlan0", "link"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-        st.ssid = link.lines().find_map(|l| l.trim().strip_prefix("SSID: ").map(String::from)).unwrap_or_default();
         st.bt_on = std::fs::read_to_string("/mnt/UDISK/userdata/shared/minuisettings.txt".to_string()).unwrap_or_default().lines().any(|l| l.trim() == "bluetooth=1");
         st.uptime = std::fs::read_to_string("/proc/uptime").ok().and_then(|v| v.split('.').next().and_then(|x| x.parse().ok())).unwrap_or(0);
         st
@@ -1522,6 +1509,8 @@ fn keep_awake(app: &App) -> Option<&'static str> {
         Some("Home mode")
     } else if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
         Some("Claude asking")
+    } else if saranpod_ui::alarm::next().is_some_and(|t| t - saranpod_ui::alarm::now() < 120 || !saranpod_ui::alarm::can_wake()) {
+        Some("an alarm")
     } else {
         None
     }
@@ -1530,11 +1519,22 @@ fn keep_awake(app: &App) -> Option<&'static str> {
 /// The whole Brick sleeps until the power button (as the stock firmware does it: the input
 /// service is told first so it leaves the backlight alone). Returns once awake again.
 fn deep_sleep() {
+    use saranpod_ui::alarm;
+    // up again a moment before the next alarm
+    if let Some(t) = alarm::next() {
+        if !alarm::wake_in(t - alarm::now() - WAKE_EARLY) {
+            return log("the clock chip can't wake the Brick");
+        }
+    }
     let _ = std::fs::write("/tmp/system_suspend", "");
     unsafe { libc::sync() };
     let _ = std::fs::write("/sys/power/state", "mem");
     let _ = std::fs::remove_file("/tmp/system_suspend");
+    alarm::wake_off();
 }
+
+/// Seconds before an alarm that a sleeping Brick wakes.
+const WAKE_EARLY: i64 = 8;
 
 fn wallpaper(app: &mut App, folder: Option<&str>) -> Option<Pic> {
     if !app.cfg.wallpaper {
@@ -3862,6 +3862,7 @@ fn main() {
     DEV_HUD.store(std::path::Path::new(&saranpod_ui::conf::settings("dev-hud")).exists(), std::sync::atomic::Ordering::Relaxed);
     let mut hud_ms = 0f32;
     let mut off_since: Option<Instant> = None; // the screen went off at
+    let mut rings: Option<(saranpod_ui::alarm::What, Instant)> = None; // an alarm or the timer rings, since when
     let mut woke_at: Option<Instant> = None; // back from deep sleep (the waking press is not a toggle)
     let mut held: Option<(i32, Instant, Instant)> = None;
     // the d-pad or B held on a keyboard: (that press, since when, last repeat)
@@ -3983,6 +3984,22 @@ fn main() {
                 }
             }
         }
+        // an alarm or the timer rings (sysd makes the sound): over everything, even asleep
+        let what = saranpod_ui::alarm::ringing();
+        if what != rings.as_ref().map(|r| r.0.clone()) {
+            dirty = true;
+            if what.is_some() && !screen_on {
+                screen_on = true;
+                app.sys.backlight(true);
+            }
+            if what.is_some() && std::mem::take(&mut app.standby) {
+                app.sys.backlight(true);
+            }
+            rings = what.map(|w| (w, Instant::now()));
+        }
+        if rings.is_some() {
+            (app.last_input, held, key_held, app.a_down) = (Instant::now(), None, None, None);
+        }
         // the lock screen: the code is needed and nothing has asked for it yet
         if owner::ask_if_locked(&mut app) {
             (held, key_held) = (None, None);
@@ -3990,6 +4007,30 @@ fn main() {
         }
         dirty |= owner::tick(&mut app);
         for e in evs {
+            if let Some((_, since)) = rings.as_ref().filter(|_| screen_on) {
+                use saranpod_ui::alarm;
+                let press = match e {
+                    Event::JoyButtonDown { button_idx, .. } => Some(button_idx == B_A),
+                    Event::KeyDown { scancode: Some(Scancode::Power), repeat: false, .. } => Some(false),
+                    _ => None,
+                };
+                // (not a press that was meant for the game this came over)
+                if let Some(stop) = press.filter(|_| since.elapsed() > Duration::from_millis(800)) {
+                    if stop {
+                        alarm::stop();
+                    } else {
+                        alarm::snooze();
+                        if saranpod_ui::alarm::next().is_some() && matches!(rings, Some((alarm::What::Alarm(_), _))) {
+                            app.toast(&format!("Snoozed for {} minutes", alarm::SNOOZE_MIN));
+                        }
+                    }
+                    rings = None;
+                    dirty = true;
+                }
+                if !matches!(e, Event::Quit { .. }) {
+                    continue;
+                }
+            }
             if screen_on && !app.standby && app.pad.is_some() && owner::event(&mut app, &e) {
                 app.last_input = Instant::now();
                 dirty = true;
@@ -5058,6 +5099,9 @@ fn main() {
         // over everything: nothing of yours shows behind it
         if app.pad.is_some() && !app.standby {
             owner::draw(&mut g, &mut app);
+        }
+        if let Some((w, _)) = &rings {
+            stock::draw_ringing(&mut g, w);
         }
         if DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) {
             let t = hud_text(hud_ms);

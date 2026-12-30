@@ -123,11 +123,12 @@ fn status_bar_with(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool, pill: b
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();
     let (pct, chg) = sys.battery();
-    // one round icon: Wi-Fi inside the battery's ring (design::status_orb)
-    let ox = x1 - 22.0;
-    let tx = design::status_orb(g, ox, 44.0, sys.wifi(), pct, chg, ink);
-    // Bluetooth on: its symbol next to it
-    let mut right = tx - 10.0;
+    // the battery with its percentage inside, Wi-Fi beside it (no ring: the user's choice)
+    let bx = x1 - 56.0;
+    g.battery(bx, 44.0, pct, chg, ink);
+    g.wifi(bx - 30.0, 44.0, sys.wifi(), ink);
+    // Bluetooth on: its symbol next to Wi-Fi
+    let mut right = bx - 30.0 - 22.0;
     if saranpod_hw::load().bluetooth {
         g.glyph("bluetooth", right - 8.0, 44.0, 24.0, ink);
         right -= 34.0;
@@ -771,7 +772,7 @@ fn rail_hints_as(g: &mut Gfx, left: &[(&str, &str)], right: &[(&str, &str)], hor
     } else if !items.is_empty() {
         side_rail(g, &items, None);
     }
-    let rest: Vec<(&str, &str)> = all.iter().filter(|h| !["B", "A", "X", "Y", "MENU"].contains(&h.0)).copied().collect();
+    let rest: Vec<(&str, &str)> = all.iter().filter(|h| !["B", "A", "MENU"].contains(&h.0) && (!APP_DOCKS || !["X", "Y"].contains(&h.0))).copied().collect();
     if !rest.is_empty() {
         hints(g, &rest, &[]);
     }

@@ -82,6 +82,7 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 17] = [
 
 /// Weather units and Calculator decimals: (config value, shown as).
 const WX_UNITS: [(&str, &str); 2] = [("c", "Celsius (°C)"), ("f", "Fahrenheit (°F)")];
+const ALARM_VOL: [(&str, &str); 3] = [("low", "Low"), ("", "Medium"), ("high", "High")];
 const CALC_DEC: [(&str, &str); 4] = [("", "As needed"), ("0", "None"), ("2", "2 places"), ("4", "4 places")];
 
 /// Music streaming quality: (config value, shown as).
@@ -804,12 +805,14 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
         "Apps" => {
             let cities = crate::stock::app_cfg("clocks").map(|c| c.split(',').filter(|s| !s.is_empty()).count()).unwrap_or(3);
             let units = WX_UNITS.iter().position(|u| Some(u.0.to_string()) == crate::stock::app_cfg("weather_units")).unwrap_or(0);
+            let vol = ALARM_VOL.iter().position(|u| Some(u.0.to_string()) == crate::stock::app_cfg("alarm_volume")).unwrap_or(1);
             let dec = CALC_DEC.iter().position(|u| Some(u.0.to_string()) == crate::stock::app_cfg("calc_decimals")).unwrap_or(0);
             vec![
                 Group {
                     title: "Clock",
                     rows: vec![
                         row("open-clockapp", "Open Clock", Ctl::Button(String::new())),
+                        row("alarm-vol", "Alarm volume", Ctl::Popup(vol, ALARM_VOL.iter().map(|u| u.1).collect(), vec![])),
                         info("World cities", format!("{cities} · add in Clock › World")),
                         row("world", "World Clock widget city", Ctl::Popup(zones().iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), zones().iter().map(|z| z.1).collect(), vec![])),
                         row("clock12", "12-hour clock", Ctl::Toggle(app.cfg.clock12)),
@@ -1390,6 +1393,11 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 app.apps.stock.weather.now = None;
             }
         }
+        "alarm-vol" => {
+            if let Some(u) = ALARM_VOL.get(i) {
+                cfg_set(APPS_CFG, "alarm_volume", u.0);
+            }
+        }
         "calc-dec" => {
             if let Some(u) = CALC_DEC.get(i) {
                 cfg_set(APPS_CFG, "calc_decimals", u.0);
@@ -1775,7 +1783,7 @@ fn squircle(g: &mut Gfx, cx: f32, cy: f32, s: f32, colour: u32, glyph: &str) {
 }
 
 /// iOS switch: green when on, the white knob slides to the end.
-fn switch(g: &mut Gfx, rx: f32, cy: f32, on: bool) {
+pub fn switch(g: &mut Gfx, rx: f32, cy: f32, on: bool) {
     let (w, h) = (64.0, 34.0);
     let x = rx - w;
     let noir = gfx::noir();

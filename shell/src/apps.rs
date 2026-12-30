@@ -249,11 +249,7 @@ impl Apps {
         if let Some(w) = self.watcher.as_mut() {
             changed |= w.poll();
         }
-        let (redraw, want) = self.stock.poll(self.open);
-        changed |= redraw;
-        if let Some(k) = want {
-            self.open = Some(k); // the timer went off: show it on any screen
-        }
+        changed |= self.stock.poll(self.open);
         while let Ok(m) = self.rx.try_recv() {
             changed = true;
             match m {
@@ -338,9 +334,9 @@ impl Apps {
     }
 
     /// Menu: leave Notes, Calendar and the like open behind Home, as a card in the switcher.
-    /// False for the others (Menu is theirs), and while a timer rings (any button stops it).
+    /// False for the others (Menu is theirs).
     pub fn leave(&mut self, px: &[u8]) -> bool {
-        let Some(k) = self.open.filter(|_| self.stock.clock.ringing.is_none()) else { return false };
+        let Some(k) = self.open else { return false };
         if !crate::switcher::keep(k, px, &self.stock.state(k)) {
             return false;
         }
@@ -353,7 +349,7 @@ impl Apps {
     pub fn button(&mut self, b: u8) {
         let Some(k) = self.open else { return };
         if crate::stock::is_stock(k) {
-            if b == B_START && self.stock.clock.ringing.is_none() {
+            if b == B_START {
                 self.open = None;
                 self.want_settings = true;
                 return;

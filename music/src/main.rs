@@ -1689,7 +1689,8 @@ fn main() {
                 dirty = true;
             }
         }
-        if app.quit || app.leave {
+        // (an alarm rings: make way for Home, which shows it)
+        if app.quit || app.leave || saranpod_ui::alarm::ringing().is_some() {
             use saranpod_ui::park::{hide, Back};
             (app.quit, app.leave, app.y_down, app.led_pending, held) = (false, false, None, None, None);
             if hide(g.px.data(), W, H) != Back::Shown {
