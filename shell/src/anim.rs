@@ -113,6 +113,11 @@ impl<'a> Anim<'a> {
         self.at = if seen { Place::App("app") } else { Place::Still };
     }
 
+    /// Only the wallpaper is in the shown texture: the first screen fades in on it.
+    pub fn from_wall(&mut self) {
+        self.at = Place::Over("wall");
+    }
+
     /// Before the new frame is drawn: is it another place? Then what the old one looked like.
     pub fn before(&mut self, g: &mut Gfx, place: Place) -> Option<Before> {
         let focus = g.focus_at.take();

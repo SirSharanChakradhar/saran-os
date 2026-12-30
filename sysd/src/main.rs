@@ -504,7 +504,8 @@ fn led_in_app(which: usize) {
             if std::process::Command::new("/usr/saranpod/bin/saran-keeper").arg("pause").status().is_ok_and(|s| s.success()) {
                 return;
             }
-            // the app and everything it started
+            // the app and everything it started (home.sh: Saran closes it, the Brick stays on)
+            let _ = fs::write("/tmp/saran-closing", "");
             let mut all = vec![root];
             let mut i = 0;
             while i < all.len() {

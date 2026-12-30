@@ -420,6 +420,12 @@ impl Keeper {
 
     /// Ask the app to close; after two seconds, make it.
     fn close(&self, n: u32) {
+        self.ask_to_close(n);
+        // an emulator told to close says "power off": only this app goes, the Brick stays on
+        let _ = std::fs::remove_file("/tmp/poweroff");
+    }
+
+    fn ask_to_close(&self, n: u32) {
         let alive = |k: &Keeper| k.apps.lock().unwrap().1.iter().find(|a| a.n == n && a.ended.is_none()).map(|a| a.pid);
         let Some(pid) = alive(self) else { return };
         // (a paused one hears it only when it goes on)

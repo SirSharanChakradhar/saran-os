@@ -16,6 +16,17 @@ pub fn screen() -> Option<Vec<u8>> {
     Some(b)
 }
 
+/// Home's wallpaper, left by Home for home.sh to put on the screen the moment a game ends (an
+/// emulator leaves it black, and Home takes a second or two to start). Never Home itself: the
+/// Brick may have been locked meanwhile.
+pub const WALL: &str = "/tmp/saran-wall.raw";
+
+/// Keep a picture (red first) the way the screen's memory has it.
+pub fn keep_wall(rgba: &[u8]) {
+    let b: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let _ = std::fs::write(format!("{WALL}.new"), b).and_then(|_| std::fs::rename(format!("{WALL}.new"), WALL));
+}
+
 /// The same as a plain picture, red first and opaque; None when it is all black.
 pub fn picture() -> Option<Vec<u8>> {
     let b = screen()?;

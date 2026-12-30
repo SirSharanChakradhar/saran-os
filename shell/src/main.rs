@@ -3839,7 +3839,8 @@ fn main() {
         if tex.update(None, &p, (W * 4) as usize).is_ok() {
             canvas.copy(&tex, None, None).ok();
             canvas.present();
-            m.from_app(true);
+            // (the wallpaper home.sh put there isn't an app: Home just comes in on it)
+            if std::fs::remove_file(saranpod_hw::fb::WALL).is_ok() { m.from_wall() } else { m.from_app(true) }
         }
     }
     let (home_up, mut update_told) = (Instant::now(), false);
@@ -4879,6 +4880,10 @@ fn main() {
                 dirty = true;
                 continue;
             }
+            // Home ends to make room: its wallpaper is what comes back first
+            let wp = wallpaper(&mut app, None);
+            wd::home_backdrop(&mut g, wp.as_deref(), app.theme.accent);
+            saranpod_ui::filter::through(g.px.data(), saranpod_hw::fb::keep_wall);
             break;
         }
         // Home has run for a while: an update that was on trial stays

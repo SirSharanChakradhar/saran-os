@@ -39,11 +39,16 @@ while :; do
 		saranpod-sysd cpu performance
 		CMD=$(cat "$NEXT"); rm -f "$NEXT"
 		J "open $CMD"
+		rm -f /tmp/saran-closing /tmp/poweroff /tmp/reboot
 		t0=$(cut -d. -f1 /proc/uptime)
 		# one of Saran's own apps may hide (code 88) and stay open behind Home
 		if command -v saran-keeper >/dev/null 2>&1; then saran-keeper open "$CMD" 2>/tmp/saran-app-err.txt
 		else eval "$CMD" 2>/tmp/saran-app-err.txt; fi
 		code=$?
+		# at once the wallpaper Home left (hw/src/fb.rs), not a black screen until Home is up
+		if [ -f /tmp/saran-wall.raw ] && [ ! -f /tmp/poweroff ] && [ ! -f /tmp/reboot ]; then
+			dd if=/tmp/saran-wall.raw of=/dev/fb0 bs=4096 seek="$(cut -d, -f2 /sys/class/graphics/fb0/pan)" conv=notrunc 2>/dev/null
+		fi
 		t1=$(cut -d. -f1 /proc/uptime)
 		if [ "$code" -eq 88 ]; then
 			J "app hidden after $((t1 - t0)) s"
@@ -53,6 +58,10 @@ while :; do
 		else
 			J "app closed after $((t1 - t0)) s"
 		fi
+		# an emulator that is told to close says "power off" (/tmp/poweroff): not when it was Saran
+		# that closed it. When it was the person, holding Power in the game, the Brick goes off now
+		if [ -f /tmp/saran-closing ]; then rm -f /tmp/saran-closing /tmp/poweroff /tmp/reboot
+		elif [ -f /tmp/poweroff ] || [ -f /tmp/reboot ]; then J "switched off from the app"; exit 0; fi
 		continue
 	fi
 	# plain exit (Menu held): fall through to the card's menu
