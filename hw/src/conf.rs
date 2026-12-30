@@ -239,6 +239,13 @@ pub fn random_text(len: usize) -> String {
     out
 }
 
+/// Reduce Motion (Settings › Display) is on while this file is there.
+pub const REDUCE_MOTION: &str = "reduce-motion";
+
+pub fn reduce_motion() -> bool {
+    std::path::Path::new(&settings(REDUCE_MOTION)).exists()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

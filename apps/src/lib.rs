@@ -490,7 +490,8 @@ fn light(c: u32) -> u32 {
     color::BLACK | mix(16) | mix(8) | mix(0)
 }
 
-fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32) {
+/// The tabs at the top right, the chosen one in the accent colour.
+pub fn draw_tabs(ui: &mut Ui, title: &str, tabs: &[String], sel: usize, accent: u32) {
     let g = &mut ui.g;
     let mut x = wd::RAIL_EDGE;
     let y = 96.0;

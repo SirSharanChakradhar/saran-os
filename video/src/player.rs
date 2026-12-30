@@ -8,13 +8,16 @@ use crate::Video;
 use saranpod_ui::app::{K, Ui, signalled};
 use saranpod_ui::gfx::{Align, F, H, W};
 use saranpod_ui::widgets as wd;
-use sdl2::audio::{AudioCallback, AudioSpecDesired};
+use sdl2::audio::{AudioCallback, AudioDevice, AudioSpecDesired};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Shared = Arc<Mutex<Option<Arc<Video>>>>;
 
-struct Sound(Shared);
+/// Tests run without a sound: with this file in the app's data, the clock goes on and the speaker stays silent.
+const QUIET: &str = "/mnt/SDCARD/Saran/Data/quiet";
+
+struct Sound(Shared, bool);
 
 impl AudioCallback for Sound {
     type Channel = i16;
@@ -23,6 +26,61 @@ impl AudioCallback for Sound {
             Some(v) => v.audio(out),
             None => out.fill(0),
         }
+        if self.1 {
+            out.fill(0);
+        }
+    }
+}
+
+/// The speaker, for one video at a time. It is taken when sound starts and let go of when the
+/// app hides, so music can play meanwhile.
+#[derive(Default)]
+pub(crate) struct Speaker {
+    video: Shared,
+    dev: Option<AudioDevice<Sound>>,
+}
+
+impl Speaker {
+    pub fn set(&self, v: Option<Arc<Video>>) {
+        *self.video.lock().unwrap() = v;
+    }
+
+    pub fn play(&mut self, ui: &Ui) -> Result<(), String> {
+        if self.dev.is_none() {
+            quiet_music();
+            let audio = ui.sdl().audio()?;
+            let want = AudioSpecDesired { freq: Some(crate::RATE), channels: Some(2), samples: Some(1024) };
+            // the speaker can take a moment to be let go by whoever had it
+            let mut tries = 0;
+            self.dev = Some(loop {
+                match audio.open_playback(None, &want, |_| Sound(self.video.clone(), std::path::Path::new(QUIET).exists())) {
+                    Ok(d) => break d,
+                    Err(e) if tries >= 5 => return Err(format!("The speaker is busy: {e}")),
+                    Err(_) => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
+            });
+            // the speaker's hard mute can be left latched at volume 0
+            let _ = std::fs::write("/sys/class/speaker/mute", "0");
+        }
+        if let Some(d) = &self.dev {
+            d.resume();
+        }
+        Ok(())
+    }
+
+    pub fn pause(&self) {
+        if let Some(d) = &self.dev {
+            d.pause();
+        }
+    }
+
+    /// Hide behind Home with the speaker free. False where the app can't hide.
+    pub fn leave(&mut self, ui: &mut Ui) -> bool {
+        self.dev = None;
+        ui.leave()
     }
 }
 
@@ -52,25 +110,14 @@ fn mmss(t: f64) -> String {
 /// `tv`, when given, is the address a TV can play (one file, picture and sound): X then
 /// offers Play on TV.
 pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option<String>), String>, tv: Option<&dyn Fn() -> Result<String, String>>) -> Result<(), String> {
-    quiet_music();
-    let shared: Shared = Arc::new(Mutex::new(None));
-    let audio = ui.sdl().audio().map_err(|e| e.to_string())?;
-    let want = AudioSpecDesired { freq: Some(crate::RATE), channels: Some(2), samples: Some(1024) };
-    // the speaker can take a moment to be let go by whoever had it
-    let mut tries = 0;
-    let dev = loop {
-        match audio.open_playback(None, &want, |_| Sound(shared.clone())) {
-            Ok(d) => break d,
-            Err(e) if tries >= 5 => return Err(format!("The speaker is busy: {e}")),
-            Err(_) => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-        }
-    };
-    // the speaker's hard mute can be left latched at volume 0
-    let _ = std::fs::write("/sys/class/speaker/mute", "0");
+    ui.own_menu = true;
+    let r = run(ui, title, fresh, tv);
+    ui.own_menu = false;
+    r
+}
 
+fn run(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option<String>), String>, tv: Option<&dyn Fn() -> Result<String, String>>) -> Result<(), String> {
+    let mut sound = Speaker::default();
     let mut start = 0.0f64;
     let mut frame = [0u8, 0, 0, 255].repeat((W * H) as usize); // the last frame, full screen, black around it
     let mut have_frame = false;
@@ -89,9 +136,9 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
         };
         first = false;
         let (vx, vy) = ((W - v.w) / 2, (H - v.h) / 2);
-        *shared.lock().unwrap() = Some(v.clone());
+        sound.set(Some(v.clone()));
         if !paused {
-            dev.resume();
+            sound.play(ui)?;
         }
         let opened = Instant::now();
         let mut no_sound_clock = Instant::now();
@@ -109,14 +156,23 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                 shown = Instant::now();
                 dirty = true;
                 let jump = match k {
-                    K::B | K::Menu => break 'open,
+                    K::B => break 'open,
+                    K::Menu => {
+                        // back later at this moment, paused, like the phone
+                        pause_at = clock;
+                        paused = true;
+                        if !sound.leave(ui) {
+                            break 'open;
+                        }
+                        0.0
+                    }
                     K::A | K::Start => {
                         paused = !paused;
                         if paused {
                             pause_at = clock;
-                            dev.pause();
+                            sound.pause();
                         } else {
-                            dev.resume();
+                            sound.play(ui)?;
                             no_sound_clock = Instant::now();
                             start = pause_at;
                         }
@@ -124,7 +180,7 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                     }
                     K::X if tv.is_some() => {
                         // Play on TV: the Brick goes quiet and becomes the remote
-                        dev.pause();
+                        sound.pause();
                         if let Some(r) = crate::tv::pick(ui, &frame) {
                             draw_wait(ui, title, "Asking for a TV version…", &frame, have_frame);
                             match tv.unwrap()() {
@@ -133,7 +189,7 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                                         start = at;
                                         pause_at = at;
                                         paused = false;
-                                        *shared.lock().unwrap() = None;
+                                        sound.set(None);
                                         continue 'open;
                                     }
                                     crate::tv::End::Quit => break 'open,
@@ -145,7 +201,7 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                             }
                         }
                         if !paused {
-                            dev.resume();
+                            sound.play(ui)?;
                         }
                         0.0
                     }
@@ -158,8 +214,8 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
                 if jump != 0.0 {
                     start = (clock + jump).clamp(0.0, (v.duration - 5.0).max(0.0));
                     pause_at = start;
-                    dev.pause();
-                    *shared.lock().unwrap() = None;
+                    sound.pause();
+                    sound.set(None);
                     continue 'open;
                 }
             }
@@ -196,12 +252,13 @@ pub fn play(ui: &mut Ui, title: &str, fresh: &dyn Fn() -> Result<(String, Option
             }
         }
     }
-    dev.pause();
-    *shared.lock().unwrap() = None;
+    sound.pause();
+    sound.set(None);
     Ok(())
 }
 
 fn draw_wait(ui: &mut Ui, title: &str, msg: &str, frame: &[u8], have: bool) {
+    let _keep = saranpod_ui::mode::as_is(); // black in both modes
     if have {
         ui.g.px.data_mut().copy_from_slice(frame);
     } else {

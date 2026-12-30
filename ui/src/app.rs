@@ -127,6 +127,9 @@ pub struct Ui {
     pub wp: Option<Pixmap>,
     held: Option<(K, Instant)>,
     last_rep: Instant,
+    /// The app is told of Menu (and a ringing alarm) and calls `leave` itself: a player first
+    /// lets go of the speaker.
+    pub own_menu: bool,
 }
 
 impl Ui {
@@ -149,7 +152,7 @@ impl Ui {
         let pump = sdl.event_pump().expect("events");
         let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "/usr/saranpod/SaranPod.pak/res/fonts".into());
         let g = Gfx::new(gfx::Fonts::load(&font_dir));
-        Ui { _sdl: sdl, canvas, tex, pump, _sticks: sticks, g, accent: theme.accent, sys: Sys::new(), wp, held: None, last_rep: Instant::now() }
+        Ui { _sdl: sdl, canvas, tex, pump, _sticks: sticks, g, accent: theme.accent, sys: Sys::new(), wp, held: None, last_rep: Instant::now(), own_menu: false }
     }
 
     /// SDL, for an app that also needs sound (`sdl().audio()`).
@@ -204,10 +207,15 @@ impl Ui {
             }
         }
         // an alarm rings: make way for Home, which shows it
-        if crate::alarm::ringing().is_some() && self.leave() {
-            return vec![K::Shown];
+        if crate::alarm::ringing().is_some() {
+            if self.own_menu {
+                return vec![K::Menu];
+            }
+            if self.leave() {
+                return vec![K::Shown];
+            }
         }
-        if out.contains(&K::Menu) && self.leave() {
+        if out.contains(&K::Menu) && !self.own_menu && self.leave() {
             return vec![K::Shown]; // Menu was "leave it open", not a press for the app
         }
         if let Some((k, t)) = self.held {
@@ -221,7 +229,7 @@ impl Ui {
 
     /// Menu: hide behind Home until picked again. False where hiding isn't possible (Menu is
     /// then the app's own, and closes it).
-    fn leave(&mut self) -> bool {
+    pub fn leave(&mut self) -> bool {
         use crate::park::{hide, Back};
         match hide(self.g.px.data(), W, H) {
             Back::Cannot => return false,

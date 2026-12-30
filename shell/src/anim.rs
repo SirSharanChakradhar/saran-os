@@ -5,15 +5,15 @@
 //! pictures: no step is drawn by the processor, and nothing runs once it's over. Any press
 //! ends it at once. With Reduce Motion everything is a short fade.
 use saranpod_ui::gfx::{Gfx, H, W};
-use saranpod_ui::{conf, filter};
+pub use saranpod_ui::conf::reduce_motion as reduced;
+pub use saranpod_ui::conf::REDUCE_MOTION as REDUCE;
+use saranpod_ui::filter;
 use sdl2::event::Event;
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::render::{BlendMode, Canvas, Texture, TextureCreator};
 use sdl2::video::{Window, WindowContext};
 use std::time::{Duration, Instant};
 
-/// Reduce Motion is on while this file is there (Settings › Display).
-pub const REDUCE: &str = "reduce-motion";
 const ZOOM: u64 = 230;
 const SLIDE: u64 = 220;
 const FADE: u64 = 120;
@@ -21,10 +21,6 @@ const FADE: u64 = 120;
 const BAR: usize = 60;
 /// How round an app's corners are while it grows.
 const ROUND: f32 = 56.0;
-
-pub fn reduced() -> bool {
-    std::path::Path::new(&conf::settings(REDUCE)).exists()
-}
 
 /// Where you are, as far as moving between places goes.
 #[derive(Clone, PartialEq, Debug)]

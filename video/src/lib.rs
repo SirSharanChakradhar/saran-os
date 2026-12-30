@@ -19,7 +19,9 @@ extern "C" {
 
 pub const RATE: i32 = 44100;
 
+pub mod invidious;
 pub mod player;
+pub mod shorts;
 pub mod tv;
 
 pub struct Video {

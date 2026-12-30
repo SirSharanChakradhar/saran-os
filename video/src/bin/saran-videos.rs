@@ -7,7 +7,8 @@
 //!   topics=Music,Science,Cooking          (one tab each, a search)
 //!   quality=480                           (480 or 360)
 use saranpod_ui::design::color;
-use saran_apps::{Item, Para, Source, agent, data_path, get_json, run, setting, short_num};
+use saran_apps::{Item, Para, Source, data_path, run, setting, short_num};
+use saran_video::invidious::Invidious;
 use saranpod_ui::app::{K, Ui};
 use saranpod_ui::keyboard::{Kb, Keyboard};
 use std::time::Duration;
@@ -15,10 +16,9 @@ use std::time::Duration;
 const CFG: &str = "videos.cfg";
 
 struct Videos {
-    server: Option<String>,
+    server: Option<Invidious>,
     region: String,
     topics: Vec<String>,
-    quality: u32,
 }
 
 fn enc(s: &str) -> String {
@@ -41,24 +41,13 @@ fn ago(t: i64) -> String {
     }
 }
 
-/// A failed connection means the server is out of reach (often: away from home), not that
-/// the internet is down.
-fn unreachable(e: String) -> String {
-    let l = e.to_lowercase();
-    if l.contains("dns") || l.contains("resolve") || l.contains("connect") || l.contains("network") || l.contains("timed out") {
-        "Can't reach your video server (it may only work at home)".into()
-    } else {
-        e
-    }
-}
-
 impl Videos {
-    fn base(&self) -> Result<&str, String> {
-        self.server.as_deref().ok_or_else(|| "Set your Invidious server: server=http://… in Saran/Data/videos.cfg".to_string())
+    fn server(&self) -> Result<&Invidious, String> {
+        self.server.as_ref().ok_or_else(|| "Set your Invidious server: server=http://… in Saran/Data/videos.cfg".to_string())
     }
 
     fn videos(&self, path: &str) -> Result<Vec<Item>, String> {
-        let v = get_json(&agent(), &format!("{}/api/v1/{path}", self.base()?)).map_err(unreachable)?;
+        let v = self.server()?.api(path)?;
         let list = v.as_array().ok_or_else(|| v["error"].as_str().unwrap_or("bad answer").to_string())?;
         Ok(list
             .iter()
@@ -81,78 +70,6 @@ impl Videos {
                 }
             })
             .collect())
-    }
-
-    /// The video's and its sound's addresses, through the server (H.264 + AAC, which the
-    /// Brick decodes): one file when YouTube has one, else the two separate streams.
-    fn streams(&self, id: &str) -> Result<(String, Option<String>), String> {
-        let base = self.base()?;
-        let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true")).map_err(unreachable)?;
-        if let Some(e) = v["error"].as_str() {
-            return Err(e.to_string());
-        }
-        let has = |key: &str, itag: &str| v[key].as_array().is_some_and(|a| a.iter().any(|f| f["itag"].as_str() == Some(itag)));
-        let url = |itag: &str| format!("{base}/latest_version?id={id}&itag={itag}&local=true");
-        let order: &[&str] = if self.quality >= 480 { &["135", "134"] } else { &["134", "135"] };
-        if let Some(it) = order.iter().find(|i| has("adaptiveFormats", i)) {
-            if has("adaptiveFormats", "140") {
-                return Ok((url(it), Some(url("140"))));
-            }
-        }
-        if has("formatStreams", "18") {
-            return Ok((url("18"), None));
-        }
-        Err("No version of this video the Brick can play".into())
-    }
-}
-
-/// Where an address really leads: the server answers with redirects, which TVs don't follow.
-fn final_url(start: &str) -> String {
-    let a = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(8)).build();
-    let mut u = start.to_string();
-    for _ in 0..6 {
-        let r = match a.get(&u).set("Range", "bytes=0-0").call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(_, r)) => r,
-            Err(_) => break,
-        };
-        if !(300..400).contains(&r.status()) {
-            break;
-        }
-        let Some(loc) = r.header("location").map(String::from) else { break };
-        u = match url::Url::parse(&u).and_then(|b| b.join(&loc)) {
-            Ok(n) => n.to_string(),
-            Err(_) => break,
-        };
-    }
-    u
-}
-
-/// A file's size, from the answer to a one-byte request ("Content-Range: bytes 0-0/N").
-fn size_of(u: &str) -> Option<u64> {
-    let r = agent().get(u).set("Range", "bytes=0-0").call().ok()?;
-    r.header("content-range")?.rsplit('/').next()?.trim().parse().ok()
-}
-
-impl Videos {
-    /// One file with picture and sound, for a TV: 720p when YouTube still has it, else 360p.
-    /// Still through your server; the Brick passes it on to the TV with its size (the
-    /// server's stream doesn't say it, TVs need it: it is in the address, clen=).
-    fn tv_stream(&self, id: &str) -> Result<String, String> {
-        let base = self.base()?;
-        let v = get_json(&agent(), &format!("{base}/api/v1/videos/{id}?local=true")).map_err(unreachable)?;
-        if let Some(e) = v["error"].as_str() {
-            return Err(e.to_string());
-        }
-        let has = |itag: &str| v["formatStreams"].as_array().is_some_and(|a| a.iter().any(|f| f["itag"].as_str() == Some(itag)));
-        let url = ["22", "18"].iter().find(|i| has(i)).map(|it| format!("{base}/latest_version?id={id}&itag={it}&local=true")).ok_or_else(|| "No version of this video a TV can play".to_string())?;
-        let fin = final_url(&url);
-        // its size: from the address when it says (clen=), else ask for one byte of it
-        let clen = url::Url::parse(&fin).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "clen").and_then(|(_, v)| v.parse::<u64>().ok())).or_else(|| size_of(&url.replace("&local=true", ""))).unwrap_or(0);
-        if clen == 0 {
-            return Ok(fin);
-        }
-        saranpod_ui::cast::share_url(&fin, clen, "video/mp4").ok_or_else(|| "Couldn't share the video on the Wi-Fi".to_string())
     }
 }
 
@@ -191,7 +108,7 @@ impl Source for Videos {
         Ok(vec![Para::Text(it.sub.clone())])
     }
     fn open(&self, it: &Item, ui: &mut Ui) -> bool {
-        let r = saran_video::player::play(ui, &it.title, &|| self.streams(&it.id), Some(&|| self.tv_stream(&it.id)));
+        let r = saran_video::player::play(ui, &it.title, &|| self.server()?.clip(&it.id).map(|c| (c.url, c.sound)), Some(&|| self.server()?.tv_stream(&it.id)));
         if let Err(e) = r {
             // say why on a plain screen for a moment
             ui.backdrop(true, 0x99000000);
@@ -281,9 +198,8 @@ fn save(q: &str) {
 fn main() {
     let topics = setting(CFG, "topics").unwrap_or_else(|| "Music,Science,Cooking".into()).split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     run(Videos {
-        server: setting(CFG, "server").map(|s| s.trim_end_matches('/').to_string()),
+        server: setting(CFG, "server").map(|s| Invidious::new(&s, setting(CFG, "quality").and_then(|q| q.parse().ok()).unwrap_or(480))),
         region: setting(CFG, "region").unwrap_or_else(|| "US".into()),
         topics,
-        quality: setting(CFG, "quality").and_then(|q| q.parse().ok()).unwrap_or(480),
     });
 }
