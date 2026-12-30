@@ -1017,6 +1017,13 @@ pub fn calendar_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32) {
     let (wd, d, mo) = saranpod_ui::date();
     const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    if w < 200.0 {
+        // small: the weekday short and big enough to read, the day under it (like the icon)
+        let cx = x + w / 2.0;
+        g.text(F::Bold, SUB, &DAYS[wd.clamp(0, 6) as usize][..3], cx, y + h * 0.29, color::RED, Align::Center);
+        g.text(F::Bold, h * 0.5, &d.to_string(), cx, y + h * 0.79, color::WHITE, Align::Center);
+        return;
+    }
     g.text(F::Bold, SUB * k2, DAYS[wd.clamp(0, 6) as usize], x + pad, y + pad + 24.0 * k2, color::RED, Align::Left);
     g.text(F::Bold, 130.0 * k2, &d.to_string(), x + pad - 4.0 * k2, y + pad + 160.0 * k2, color::WHITE, Align::Left);
     g.text(F::Semi, SUB * k2, MONTHS[mo.clamp(0, 11) as usize], x + pad, y + h - pad - 4.0 * k2, color::TEXT2, Align::Left);

@@ -1846,6 +1846,11 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
         }
         let title = g.fit(F::Bold, ts, &app.cfg.title, mw - 60.0);
         g.glass_text(F::Bold, ts, &title, mx + mw / 2.0, my + 50.0, color::WHITE, Align::Center);
+        // (a long date: the weekday short, so it keeps clear of the card's edge)
+        let date = match date.split_once(',') {
+            Some((day, rest)) if g.fonts.width(F::Med, size::CAPTION, &date) > mw - 48.0 && day.len() > 3 => format!("{},{rest}", &day[..3]),
+            _ => date.clone(),
+        };
         g.text(F::Med, size::CAPTION, &date, mx + mw / 2.0, my + 79.0, color::TEXT2, Align::Center);
         }
         let (lb, small) = list_box(&app.cfg, mh);
@@ -2919,12 +2924,16 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
     match kind {
         "battery" => {
             let (pct, chg) = app.sys.battery();
-            let (bcy, br) = (y + h * 0.44, (h * 0.3).min(w * 0.3));
+            // small: only the ring, in the middle (no room for a name under it)
+            let small = h < 200.0;
+            let (bcy, br) = if small { (y + h * 0.5, h.min(w) * 0.34) } else { (y + h * 0.44, (h * 0.3).min(w * 0.3)) };
             g.arc(cx, bcy, br, 0.0, std::f32::consts::TAU, 12.0, color::FILL);
             let col = if pct <= 20 && !chg { 0xffff3b30 } else { c(0xff34c759) };
             g.arc(cx, bcy, br, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * pct.min(100) as f32 / 100.0, 12.0, col);
             g.text(F::Bold, size::TITLE3, &format!("{pct}%"), cx, bcy + 12.0, color::WHITE, Align::Center);
-            g.text(F::Med, size::CAPTION, if chg { "Charging" } else { "Battery" }, cx, y + h - 18.0, color::TEXT2, Align::Center);
+            if !small {
+                g.text(F::Med, size::CAPTION, if chg { "Charging" } else { "Battery" }, cx, y + h - 18.0, color::TEXT2, Align::Center);
+            }
         }
         "calendar" if w > h * 1.6 && !app.cfg.widget_colour => {
             {
