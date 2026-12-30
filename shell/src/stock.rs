@@ -1006,9 +1006,12 @@ fn describe(code: i32) -> &'static str {
     }
 }
 
-/// A small drawn weather picture: sun, cloud, rain, storm, snow or fog.
-fn weather_icon(g: &mut Gfx, code: i32, cx: f32, cy: f32, s: f32) {
+/// A small drawn weather picture: sun (at night the moon), cloud, rain, storm, snow or fog.
+fn weather_icon(g: &mut Gfx, code: i32, up: bool, cx: f32, cy: f32, s: f32) {
     let sun = |g: &mut Gfx, x: f32, y: f32, r: f32| {
+        if !up {
+            return g.glyph("moon", x, y, r * 2.8, color::YELLOW);
+        }
         for k in 0..8 {
             let a = k as f32 * std::f32::consts::TAU / 8.0;
             g.line(&[(x + a.cos() * r * 1.35, y + a.sin() * r * 1.35), (x + a.cos() * r * 1.75, y + a.sin() * r * 1.75)], r * 0.18, color::YELLOW);
@@ -1108,7 +1111,7 @@ impl Stock {
             "weather" => {
                 let t = wt.now.map(|n| format!("{}°", n.0.round() as i32)).unwrap_or("–".into());
                 design::round(g, x, y, d, &Round::Mark("none", color::NOTHING, &t));
-                weather_icon(g, wt.now.map(|n| n.2).unwrap_or(3), cx, cy - 20.0 * k, 52.0 * k);
+                weather_icon(g, wt.now.map(|n| n.2).unwrap_or(3), wt.day, cx, cy - 20.0 * k, 52.0 * k);
             }
             "date" => design::date_round(g, x, y, d, color::RED),
             "moon" => {
@@ -1146,7 +1149,7 @@ impl Stock {
                         // left: where, the temperature, today's high and low, and UV
                         let lw = if wide { w * 0.5 } else { w };
                         let s = (h * 0.34).min(lw * 0.36);
-                        weather_icon(g, code, x + lw - pad - s * 0.5, y + pad + s * 0.5, s);
+                        weather_icon(g, code, self.weather.day, x + lw - pad - s * 0.5, y + pad + s * 0.5, s);
                         let place = g.fit(F::Semi, CAPTION, &wt.place, lw - 2.0 * pad - s);
                         g.text(F::Semi, CAPTION, &place, x + pad, y + pad + 24.0, color::WHITE, Align::Left);
                         g.text(F::Bold, (h * 0.3).min(88.0), &format!("{}°", t.round() as i32), x + pad - 4.0, y + h * 0.53, color::WHITE, Align::Left);
@@ -1164,10 +1167,10 @@ impl Stock {
                             g.rect(rx, y + pad, 1.0, h - 2.0 * pad, color::TEXT4);
                             let n = wt.hours.len().min(4);
                             let cw = (w - lw - pad) / 4.0;
-                            for (i, (when, c, tt, _)) in wt.hours.iter().take(n).enumerate() {
+                            for (i, (when, c, tt, up)) in wt.hours.iter().take(n).enumerate() {
                                 let cx = rx + pad / 2.0 + cw * (i as f32 + 0.5);
                                 g.text(F::Semi, CAPTION, when, cx, y + pad + 24.0, color::TEXT2, Align::Center);
-                                weather_icon(g, *c, cx, y + h / 2.0, cw * 0.5);
+                                weather_icon(g, *c, *up, cx, y + h / 2.0, cw * 0.5);
                                 g.text(F::Bold, CAPTION, &format!("{}°", tt.round() as i32), cx, y + h - pad, color::WHITE, Align::Center);
                             }
                         }
@@ -1712,10 +1715,10 @@ impl Stock {
         g.text(F::Med, saranpod_ui::design::size::CAPTION, &lf, cx0 + 20.0, 108.0, 0xe6ffffff, Align::Left);
         g.rect(cx0 + 20.0, 120.0, cw - 40.0, 1.0, color::FILL);
         let n = wt.hours.len().min(5); // (as many as fit with readable times)
-        for (i, (lab, hc, ht, _)) in wt.hours.iter().take(n).enumerate() {
+        for (i, (lab, hc, ht, up)) in wt.hours.iter().take(n).enumerate() {
             let x = cx0 + 20.0 + (cw - 40.0) / n as f32 * (i as f32 + 0.5);
             g.text(F::Semi, saranpod_ui::design::size::CAPTION, lab, x, 149.0, color::WHITE, Align::Center);
-            weather_icon(g, *hc, x, 180.0, 38.0);
+            weather_icon(g, *hc, *up, x, 180.0, 38.0);
             g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{}°", ht.round() as i32), x, 231.0, color::WHITE, Align::Center);
         }
         // the week with temperature bars spanning the week's lowest to highest
@@ -1732,7 +1735,7 @@ impl Stock {
         for (i, (day, dc, dhi, dlo, rain)) in wt.days.iter().take(rows).enumerate() {
             let y = wy + 50.0 + i as f32 * rh + rh / 2.0;
             g.text(F::Semi, saranpod_ui::design::size::CAPTION, if i == 0 { "Today" } else { day }, cx0 + 20.0, y + 8.0, color::WHITE, Align::Left);
-            weather_icon(g, *dc, cx0 + 134.0, y, 34.0);
+            weather_icon(g, *dc, true, cx0 + 134.0, y, 34.0);
             if *rain >= 20 {
                 g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("{rain}%"), cx0 + 158.0, y + 8.0, 0xff9fe0ff, Align::Left);
             }
