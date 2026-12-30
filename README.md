@@ -89,10 +89,10 @@ Measured on a real Brick in December 2026. Saran draws only when something chang
 ## Install
 
 > [!NOTE]
-> The first public download isn't out yet. It will appear on the [Releases page](https://github.com/SirSharanChakradhar/saran-os/releases). Until then you can [build it yourself](docs/building.md) and follow the same steps.
+> Version 1.2.1 is out for Bricks that already run Saran OS: open **Store › Updates**. The installer for a new Brick isn't out yet; until then you can [build it yourself](docs/building.md) and follow the steps below.
 
 1. **Back up** your SD card.
-2. **Download** `saran-os-<version>.zip` from [Releases](https://github.com/SirSharanChakradhar/saran-os/releases).
+2. **Get** `saran-os-<version>.zip`: for now, from your own build.
 3. **Unzip** it onto the top level of the SD card. It adds a `SaranOS` folder and an *Install Saran OS* app.
 4. **Open** *Install Saran OS* on the Brick, in the stock menu under Apps.
 5. **Wait** about half a minute. The Brick restarts into Saran.
@@ -103,7 +103,7 @@ The [website](https://sirsharanchakradhar.github.io/saran-os/#install) has the s
 <details>
 <summary><b>Updating, going back and SSH</b></summary>
 
-- **Update:** unzip the new version and open *Install Saran OS* again. Your settings stay.
+- **Update:** Store › Updates on the Brick. Your settings stay, and a version that doesn't start properly is undone by itself.
 - **Go back:** put an empty file named `saranpod-off` on the SD card and restart: the Brick starts the stock way. Then open *Remove Saran OS* to take it off completely.
 - **SSH** works with a public key only. Put your key in `SaranOS/authorized_keys` before installing.
 - The installer writes what it did to `SaranOS/install.log`.
