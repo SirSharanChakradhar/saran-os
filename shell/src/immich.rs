@@ -1,7 +1,8 @@
 //! Your Immich photos, for Gallery: the months, the photos in each, and their pictures.
 //!
-//! It only ever looks: every request is a GET, so nothing in Immich can be changed or deleted
-//! from here (a key that may only read and view is enough). The whole library is a list of
+//! It looks, and it can move one photo at a time to Immich's trash (`Job::Trash`, the only
+//! request that isn't a GET; never "delete for good"). A key that may only read and view is
+//! enough for the rest. The whole library is a list of
 //! months with a count, so any photo has a number at once; a month's photos and their small
 //! pictures are fetched when they come on screen, the newest wish first, and only the last few
 //! screens of them are kept in memory.
@@ -42,6 +43,8 @@ enum Job {
     Full(String),
     /// save this photo as a wallpaper
     Keep(String, u64),
+    /// move this photo to Immich's trash
+    Trash(String),
 }
 
 #[derive(Default)]
@@ -56,6 +59,7 @@ struct Shared {
     order: VecDeque<String>,
     full: Option<(String, Option<Arc<Pixmap>>)>,
     kept: Option<Result<String, String>>,
+    trashed: Option<Result<usize, String>>,
     changed: bool,
     started: bool,
 }
@@ -95,6 +99,18 @@ fn get(a: &ureq::Agent, base: &str, path: &str) -> Result<ureq::Response, String
         Err(ureq::Error::Status(403, _)) => Err("The key needs asset.read and asset.view".into()),
         Err(ureq::Error::Status(c, _)) => Err(format!("Immich error {c}")),
         Err(_) => Err("Can't reach Immich".into()),
+    }
+}
+
+/// Move a photo to Immich's trash (`force` false: Immich keeps it there, to be restored).
+fn trash(a: &ureq::Agent, base: &str, id: &str) -> Result<(), String> {
+    let key = conf::account("immich_key").ok_or("Not set up")?;
+    match a.delete(&format!("{base}/api/assets")).set("x-api-key", &key).send_json(serde_json::json!({ "ids": [id], "force": false })) {
+        Ok(r) if r.status() < 300 => Ok(()),
+        Ok(r) => Err(format!("Not deleted: the address answers with {}", r.status())),
+        Err(ureq::Error::Status(401 | 403, _)) => Err("Not deleted: the key needs asset.delete".into()),
+        Err(ureq::Error::Status(c, _)) => Err(format!("Not deleted: Immich error {c}")),
+        Err(_) => Err("Not deleted: can't reach Immich".into()),
     }
 }
 
@@ -187,6 +203,17 @@ impl Shared {
             m.start = start;
             start += m.count;
         }
+    }
+
+    /// Take a photo out of its month; its number, when it was known.
+    fn remove(&mut self, id: &str) -> Option<usize> {
+        let (i, j) = self.months.iter().enumerate().find_map(|(i, m)| Some((i, m.photos.as_ref()?.iter().position(|p| p.id == id)?)))?;
+        let k = self.months[i].start + j;
+        let key = self.months[i].key.clone();
+        let mut left = self.months[i].photos.take().unwrap_or_default();
+        left.remove(j);
+        self.set_photos(&key, left);
+        Some(k)
     }
 
     fn set_small(&mut self, id: String, p: Option<Arc<Pixmap>>) {
@@ -282,6 +309,12 @@ impl Immich {
                         if s.full.as_ref().is_some_and(|f| f.0 == id) {
                             s.full = Some((id.clone(), p.clone()));
                         }
+                    })
+                }
+                Job::Trash(id) => {
+                    let r = trash(&a, &base, &id);
+                    Box::new(move |s| {
+                        s.trashed = Some(r.clone().map(|_| s.remove(&id).unwrap_or(usize::MAX)));
                     })
                 }
                 Job::Keep(id, when) => {
@@ -416,6 +449,18 @@ impl Immich {
     }
 }
 
+impl Immich {
+    /// Move a photo to Immich's trash; `trashed` says which number it had, or what went wrong.
+    pub fn trash(&self, id: &str) {
+        self.s.0.lock().unwrap().ask(Job::Trash(id.into()));
+        self.s.1.notify_all();
+    }
+
+    pub fn trashed(&self) -> Option<Result<usize, String>> {
+        self.s.0.lock().unwrap().trashed.take()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +487,16 @@ mod tests {
         // asked again: an unchanged month keeps its photos, a changed one is fetched anew
         s.set_months(vec![("2026-12-01".into(), 4), ("2025-02-01".into(), 9)]);
         assert!(s.months[0].photos.is_some() && s.months[1].photos.is_none());
+    }
+
+    #[test]
+    fn a_deleted_photo_leaves_its_month() {
+        let mut s = shared(&[("2026-12-01", 2), ("2026-11-01", 1), ("2026-10-01", 2)]);
+        s.set_photos("2026-12-01", some(2));
+        assert_eq!((s.remove("a1"), s.total(), s.month_of(1).unwrap().key.as_str()), (Some(1), 4, "2026-11-01"));
+        assert_eq!((s.remove("a1"), s.total()), (None, 4)); // only once
+        // the last one of a month: the number goes on to the next month
+        assert_eq!((s.remove("a0"), s.month_of(0).unwrap().key.as_str()), (Some(0), "2026-11-01"));
     }
 
     #[test]

@@ -7,7 +7,8 @@
 //! thread, only for the rows on screen, so a big folder opens at once.
 //!
 //! The Immich tab is the photo library on your own server (immich.rs): to look at, and to
-//! take a wallpaper from. X and Y go a year back and on. Nothing there can be deleted here.
+//! take a wallpaper from. X and Y go a year back and on. X (twice) on an open photo moves it to
+//! Immich's trash, when the key allows it.
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use saranpod_ui::widgets::hints_center;
@@ -57,6 +58,8 @@ pub struct Gallery {
     asked: HashSet<PathBuf>,
     full: Option<(PathBuf, Option<Pixmap>)>,
     confirm: Option<Instant>,
+    /// the Immich photo X was pressed on: the second press deletes only that one
+    sure: Option<String>,
     note: Option<(String, Instant)>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -83,7 +86,7 @@ impl Default for Gallery {
             }
         });
         let now = Instant::now();
-        Gallery { cloud: Default::default(), all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
+        Gallery { cloud: Default::default(), all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, sure: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
     }
 }
 
@@ -237,6 +240,26 @@ impl Gallery {
             }
             None => {}
         }
+        match self.cloud.trashed() {
+            Some(Ok(k)) => {
+                if self.tab == IMMICH {
+                    // the ones after it moved up: stay on the same photo, or go on to the next
+                    let n = self.cloud.count();
+                    if k < self.sel {
+                        self.sel -= 1;
+                    }
+                    self.sel = self.sel.min(n.saturating_sub(1));
+                    self.view &= n > 0;
+                }
+                self.note = Some(("Moved to Immich's trash".into(), Instant::now()));
+                redraw = true;
+            }
+            Some(Err(e)) => {
+                self.note = Some((e, Instant::now()));
+                redraw = true;
+            }
+            None => {}
+        }
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Thumb(p, img) => {
@@ -319,7 +342,17 @@ impl Gallery {
                     self.note = Some(("Saving…".into(), Instant::now()));
                 }
             }
-            B_X if self.view && self.tab == IMMICH => {} // nothing is deleted in Immich
+            B_X if self.view && self.tab == IMMICH => {
+                if let Some(a) = self.cloud.at(self.sel) {
+                    if self.confirm.take().is_some_and(|t| t.elapsed() < Duration::from_secs(3)) && self.sure.take().as_ref() == Some(&a.id) {
+                        self.cloud.trash(&a.id);
+                        self.note = Some(("Deleting…".into(), Instant::now()));
+                    } else {
+                        self.confirm = Some(Instant::now());
+                        self.sure = Some(a.id);
+                    }
+                }
+            }
             B_X | B_Y if self.tab == IMMICH => {
                 if let Some(k) = self.cloud.year(self.sel, b == B_X) {
                     self.sel = k;
@@ -641,7 +674,7 @@ impl Gallery {
             return;
         }
         // what the buttons do, at the top between the time and the status icons
-        let keys: &[(&str, &str)] = if cloud { &[("Y", "Wallpaper"), ("B", "Back")] } else { match (self.tab == BIN, self.confirm.is_some()) {
+        let keys: &[(&str, &str)] = if cloud { &[("Y", "Wallpaper"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else { match (self.tab == BIN, self.confirm.is_some()) {
             (true, true) => &[("Y", "Put Back"), ("X", "Again")],
             (true, false) => &[("Y", "Put Back"), ("X", "Delete")],
             _ => &[("Y", "Wallpaper"), ("X", "Delete")],
@@ -656,14 +689,16 @@ impl Gallery {
         };
         let place = ["", "", "Screenshots", "Pictures", "Wallpapers", "Deleted"][p.tab];
         g.text(F::Semi, size::BODY, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
-        if self.confirm.is_some() {
-            g.text(F::Semi, size::CAPTION, "Press X again to delete this photo for good", 44.0, H as f32 - 150.0, 0xffff6961, Align::Left);
-        }
         let info = if cloud { format!("Immich · {} of {count}", self.sel + 1) } else { format!("{place} · {} of {count} · {:.1} MB", self.sel + 1, p.bytes as f32 / 1_048_576.0) };
         g.text(F::Med, size::CAPTION, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
         let nm = g.fit(F::Med, size::CAPTION, &name, 600.0);
         g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, color::ON_ART2, Align::Left);
-        if let Some((n, _)) = &self.note {
+        let ask = match (self.confirm.is_some(), cloud) {
+            (false, _) => None,
+            (true, true) => Some("Press X again to move it to Immich's trash"),
+            (true, false) => Some("Press X again to delete this photo for good"),
+        };
+        if let Some(n) = ask.or(self.note.as_ref().map(|n| n.0.as_str())) {
             let w = g.fonts.width(F::Semi, size::CAPTION, n) + 48.0;
             g.solid(W as f32 / 2.0 - w / 2.0, 90.0, w, 48.0, 24.0, 0xe61c1c1e);
             g.text(F::Semi, size::CAPTION, n, W as f32 / 2.0, 122.0, color::WHITE, Align::Center);

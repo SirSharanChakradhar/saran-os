@@ -22,8 +22,8 @@ What everything does and how to set it up. New here? Start with [installing it](
 - **Emulators you add** (`Emus/tg5040` on the SD card) show up in the App Library's Games folder.
   Open one with no games and it says which folder in `Roms` its games go in.
 - **Your Immich photos** are a tab in Gallery (L1/R1). Add your server and an API key in Settings ›
-  Accounts; a key that may only read and view (`asset.read`, `asset.view`) is enough. Saran never
-  changes or deletes anything there.
+  Accounts; a key that may only read and view (`asset.read`, `asset.view`) is enough to look.
+  With `asset.delete` as well, X pressed twice on an open photo moves it to Immich's trash.
 - **Four looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
   cards with a thin bright rim), **Liquid Clear** (clear glass that bends the wallpaper at its edges) and **Liquid Tinted** (the same, darker).
 
