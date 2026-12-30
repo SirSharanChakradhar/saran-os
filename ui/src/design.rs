@@ -249,18 +249,20 @@ fn short(g: &mut Gfx, f: F, size: f32, s: &str, cx: f32, y: f32, room: f32, c: u
 /// lock screen, and the app's own card colour in an app).
 pub fn round_in(g: &mut Gfx, x: f32, y: f32, d: f32, what: &Round) {
     let (cx, cy, k) = (x + d / 2.0, y + d / 2.0, d / 140.0);
+    let small = d < 110.0; // (in a list, with its name under it: only the fact itself fits)
     match *what {
         Round::Gauge(part, c, over, text) => {
             let (r, top) = (d / 2.0 - 15.0 * k, -std::f32::consts::FRAC_PI_2);
             g.ring(cx, cy, r, 9.0 * k, color::FILL);
             g.arc(cx, cy, r, top, top + std::f32::consts::TAU * part.clamp(0.01, 1.0), 9.0 * k, c);
-            if over.is_empty() {
+            if over.is_empty() || small {
                 short(g, F::Bold, size::TITLE3, text, cx, cy + 13.0, 1.4 * r, color::WHITE);
             } else {
                 short(g, F::Bold, size::CAPTION, over, cx, cy - 10.0, 1.3 * r, color::TEXT2);
                 short(g, F::Bold, size::TITLE3, text, cx, cy + 27.0, 1.3 * r, color::WHITE);
             }
         }
+        Round::Over(_, _, text) if small => short(g, F::Bold, size::TITLE3, text, cx, cy + 13.0, d * 0.7, color::WHITE),
         Round::Over(over, c, text) => {
             short(g, F::Bold, size::CAPTION, over, cx, cy - 18.0 * k, d * 0.72, c);
             short(g, F::Bold, size::TITLE1, text, cx, cy + 34.0 * k, d * 0.76, color::WHITE);

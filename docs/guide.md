@@ -40,8 +40,9 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
   (Music stays). Add widgets from the Widgets page (D-pad left): Y on one puts it on Home.
 - **On an app**: X takes it off Home (it stays in the App Library), Y adds one. Settings can move too, but not off
   the first page.
-- **Rounds** is a widget of small circles: battery, weather, the date and the moon; big, also UV,
-  humidity, the SD card and your next alarm.
+- **Rounds** are small circles with one fact each: battery, weather, the date, the moon, UV,
+  humidity, the SD card or your next alarm. Y › Rounds adds one; it stands in an icon's place, so it
+  goes anywhere too, and A opens its app. There is also a widget with four of them (eight when big).
 
 ## Leaving an app open
 

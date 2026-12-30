@@ -872,6 +872,9 @@ fn dock_name(p: &str) -> String {
     if let Some(f) = p.strip_prefix("sys:") {
         return console_name(f);
     }
+    if let Some(r) = stock::round_of(p) {
+        return r.1.to_string();
+    }
     match p.strip_prefix("app:") {
         Some("settings") => "Settings".to_string(),
         Some(k) => stock::STOCK.iter().find(|s| s.0 == k).map(|s| s.1.to_string()).unwrap_or_else(|| k.to_string()),
@@ -1601,6 +1604,10 @@ static ICON_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 /// The icon for anything Saran can launch: "sys:<console>", "app:<Saran app>" or a pak path.
 /// Every grid, dock and list draws an app's icon through here.
 pub(crate) fn draw_launch_icon(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, s: f32) {
+    if let Some(r) = stock::round_of(cmd) {
+        let card = (app.stats.sd_free, app.stats.sd_total);
+        return app.apps.stock.one_round(g, r.0, card, x, y, s);
+    }
     let _keep = saranpod_ui::mode::as_is();
     match (cmd.strip_prefix("sys:"), cmd.strip_prefix("app:")) {
         (Some(f), _) => draw_app_icon(g, app, "sys", f, x, y, s),
@@ -3723,10 +3730,14 @@ fn edit_button(app: &mut App, b: u8) {
         B_X if movable && app.carry.is_none() => {
             let gone = alive::remove_app(app, app.grid_sel);
             app.cfg.save();
-            app.toast(&format!("{} removed · still in App Library", dock_name(&gone)));
+            let after = if stock::round_of(&gone).is_some() { "Y brings it back" } else { "still in App Library" };
+            app.toast(&format!("{} removed · {after}", dock_name(&gone)));
         }
         B_Y if app.carry.is_none() => {
-            app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: true });
+            // the rounds first, then every app
+            let mut cats = library();
+            cats.insert(0, ("Rounds".into(), stock::ROUNDS.iter().map(|r| (r.1.to_string(), format!("round:{}", r.0))).collect()));
+            app.lib = Some(Lib { cats, sel: 0, open: None, menu: None, add: true });
         }
         B_SELECT => app.cc = Some(0),
         _ => {}
@@ -4643,7 +4654,7 @@ fn main() {
                                     }
                                     Zone::Grid => {
                                         let launch = alive::apps(&app.cfg).get(app.grid_sel).cloned().unwrap_or_default();
-                                        match launch.strip_prefix("app:") {
+                                        match launch.strip_prefix("app:").or(stock::round_of(&launch).map(|r| r.2)) {
                                             Some("settings") => app.set = Some(settings::SetUi::default()),
                                             Some(k) => app.apps.open(k),
                                             None => app.launch_pak(&launch),

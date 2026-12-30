@@ -262,3 +262,5 @@ independent interpretation.
   up from row to row); in Now Playing every style uses its own `loved` mark, a heart then
   "124 plays". A song never played shows no count.
 - Loved is the accent colour everywhere, never a pink typed by hand.
+- One round alone stands in the place of an app and its name, over the middle of it, at the same size
+  as in the widget. It moves, goes and glows like an app.

@@ -781,7 +781,13 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
             boxes.push((l.3, l.4, l.5, WS, 0.0));
         }
     }
-    boxes.extend(app_places(&app.cfg).into_iter().zip(apps(&app.cfg)).filter(|(_, a)| app.cfg.home_boxes && a != GAP).map(|(p, _)| p).map(|(x, y)| (x, y, IS, IS, 0.0)));
+    for ((x, y), a) in app_places(&app.cfg).into_iter().zip(apps(&app.cfg)) {
+        if crate::stock::round_of(&a).is_some() {
+            boxes.push((round_x(x), y, design::ROUND, design::ROUND, design::ROUND / 2.0));
+        } else if app.cfg.home_boxes && a != GAP {
+            boxes.push((x, y, IS, IS, 0.0));
+        }
+    }
     let word = picture(g);
     let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
     let mut p = PLATES.lock().unwrap();
@@ -851,7 +857,10 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     saranpod_ui::mode::forget_behind();
     music_bars(g, app);
     live_icons(g, app);
-    wd::status_bar(g, &app.sys, M, W as f32 - M, true);
+    // (while Home is arranged, the line at the top says what the buttons do)
+    if !app.home_edit {
+        wd::status_bar(g, &app.sys, M, W as f32 - M, true);
+    }
 }
 
 /// How far a focused item's glow reaches past its place.
@@ -906,9 +915,26 @@ fn widget(g: &mut Gfx, app: &mut App, (i, zone, zi, x0, y0, w0): Placed) {
     }
 }
 
+/// A round stands over the middle of the icon's place at `x`.
+fn round_x(x: f32) -> f32 {
+    x + (IS - design::ROUND) / 2.0
+}
+
 fn icon(g: &mut Gfx, app: &mut App, k: usize, launch: &str) {
     let (cx0, cy0) = app_place(&app.cfg, k);
     let up = lift((2, k));
+    if crate::stock::round_of(launch).is_some() {
+        // a round takes the place of an icon and its name
+        let (x, y, d, _) = design::lifted(round_x(cx0), cy0, design::ROUND, design::ROUND, up);
+        crate::draw_launch_icon(g, app, launch, x, y, d);
+        if up > 0.5 {
+            design::focus(g, x, y, d, d, d / 2.0);
+        }
+        if app.home_edit && app.carry != Some(k) {
+            design::remove_mark(g, x + d * 0.15, y + d * 0.15);
+        }
+        return;
+    }
     let tint = tile_tint(app);
     let boxed = app.cfg.home_boxes;
     let (x, y, w) = design::slot(g, cx0, cy0, IS, tint, up, boxed);
@@ -940,7 +966,7 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         } else if app.carry.is_some() {
             &[("D-pad", "Move anywhere"), ("A", "Put down")]
         } else {
-            &[("A", "Move"), ("X", "Remove"), ("Y", "Add app"), ("B", "Done")]
+            &[("A", "Move"), ("X", "Remove"), ("Y", "Add"), ("B", "Done")]
         };
         wd::hints_center(g, 42.0, h);
     }
@@ -1293,6 +1319,16 @@ pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_round_has_a_name_and_an_app() {
+        for r in crate::stock::ROUNDS {
+            let launch = format!("round:{}", r.0);
+            assert_eq!(crate::dock_name(&launch), r.1);
+            assert!(crate::stock::STOCK.iter().any(|a| a.0 == r.2), "{} opens {}", r.0, r.2);
+        }
+        assert!(crate::stock::round_of("app:battery").is_none() && crate::stock::round_of("round:none").is_none());
+    }
 
     #[test]
     fn a_widget_opens_its_own_app() {

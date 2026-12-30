@@ -1,5 +1,5 @@
 Your Immich videos play in Gallery
 Icons stand anywhere you like, on every page of Home
-Rounds: small round widgets on Home, StandBy, Weather and Battery
+Rounds: battery, weather, date, moon and more, one by one
 New lock screen and StandBy clocks
 Smooth 60 fps videos, loaded ahead over slow Wi-Fi

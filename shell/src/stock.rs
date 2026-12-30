@@ -1060,44 +1060,69 @@ pub fn app_cfg(key: &str) -> Option<String> {
     if conf::ACCOUNT_KEYS.contains(&key) { conf::account(key) } else { conf::get(conf::APPS, key) }
 }
 
+/// The rounds: key ("round:<key>" on Home), name, and the app A opens. In the order the Rounds
+/// widget shows them.
+pub const ROUNDS: [(&str, &str, &str); 8] = [
+    ("battery", "Battery", "batteryapp"),
+    ("weather", "Weather", "weather"),
+    ("date", "Date", "calapp"),
+    ("moon", "Moon", "panchang"),
+    ("uv", "UV", "weather"),
+    ("humidity", "Humidity", "weather"),
+    ("sd", "SD card", "files"),
+    ("alarm", "Next alarm", "clockapp"),
+];
+
+/// The round a place on Home holds ("round:battery").
+pub fn round_of(launch: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    let k = launch.strip_prefix("round:")?;
+    ROUNDS.iter().find(|r| r.0 == k)
+}
+
 impl Stock {
     /// The apps' widgets (Home and the Widgets page). A opens the app.
     /// The Rounds widget: as many short facts as its box holds, each in a circle of its own.
     pub fn rounds(&self, g: &mut Gfx, card: (f64, f64), x: f32, y: f32, w: f32, h: f32) {
-        use saranpod_ui::design::{self, Round, ROUND as d};
+        use saranpod_ui::design;
+        for ((x, y), r) in design::rounds(x, y, w, h).into_iter().zip(ROUNDS) {
+            self.one_round(g, r.0, card, x, y, design::ROUND);
+        }
+    }
+
+    /// One of them, by its key in ROUNDS, `d` across.
+    pub fn one_round(&self, g: &mut Gfx, key: &str, card: (f64, f64), x: f32, y: f32, d: f32) {
+        use saranpod_ui::design::{self, Round};
         let noir = saranpod_ui::gfx::noir();
         let c = |col: u32| if noir { color::WHITE } else { col };
         let wt = &self.weather;
-        for (i, (x, y)) in design::rounds(x, y, w, h).into_iter().enumerate() {
-            let (cx, cy) = (x + d / 2.0, y + d / 2.0);
-            match i {
-                0 => design::battery_round(g, x, y, d),
-                1 => {
-                    let t = wt.now.map(|n| format!("{}°", n.0.round() as i32)).unwrap_or("–".into());
-                    design::round(g, x, y, d, &Round::Mark("none", color::NOTHING, &t));
-                    weather_icon(g, wt.now.map(|n| n.2).unwrap_or(3), cx, cy - 20.0, 52.0);
-                }
-                2 => design::date_round(g, x, y, d, color::RED),
-                3 => {
-                    // tonight's moon, as Panchang draws it
-                    design::glass(g, x, y, d, d, d / 2.0, design::WIDGET_TINT);
-                    let p = self.pan.as_ref().map(|p| p.1.clone()).unwrap_or_else(|| crate::panchang::compute(unix_now(), local_off(), wt.coords));
-                    moon_phase(g, cx, cy, d * 0.27, p.lit, p.waxing ^ wt.coords.is_some_and(|c| c.0 < 0.0));
-                }
-                4 => design::round(g, x, y, d, &Round::Gauge(wt.uv / 11.0, c(uv_colour(wt.uv)), "UV", &format!("{:.0}", wt.uv))),
-                5 => {
-                    let hum = wt.now.map(|n| format!("{}%", n.3)).unwrap_or("–".into());
-                    design::round(g, x, y, d, &Round::Mark("drop", c(color::BLUE), &hum));
-                }
-                6 => {
-                    let used = if card.1 > 0.0 { (1.0 - card.0 / card.1) as f32 } else { 0.0 };
-                    let t = if card.1 > 0.0 { format!("{:.0}%", used * 100.0) } else { "–".into() };
-                    design::round(g, x, y, d, &Round::Gauge(used, c(if used > 0.9 { color::ORANGE } else { color::BLUE }), "SD", &t));
-                }
-                _ => {
-                    let t = saranpod_hw::alarm::next().map(at).unwrap_or("Off".into());
-                    design::round(g, x, y, d, &Round::Mark("bell", c(color::ORANGE), t.split(' ').next().unwrap_or("")));
-                }
+        let (cx, cy, k) = (x + d / 2.0, y + d / 2.0, d / design::ROUND);
+        match key {
+            "battery" => design::battery_round(g, x, y, d),
+            "weather" => {
+                let t = wt.now.map(|n| format!("{}°", n.0.round() as i32)).unwrap_or("–".into());
+                design::round(g, x, y, d, &Round::Mark("none", color::NOTHING, &t));
+                weather_icon(g, wt.now.map(|n| n.2).unwrap_or(3), cx, cy - 20.0 * k, 52.0 * k);
+            }
+            "date" => design::date_round(g, x, y, d, color::RED),
+            "moon" => {
+                // tonight's moon, as Panchang draws it
+                design::glass(g, x, y, d, d, d / 2.0, design::WIDGET_TINT);
+                let p = self.pan.as_ref().map(|p| p.1.clone()).unwrap_or_else(|| crate::panchang::compute(unix_now(), local_off(), wt.coords));
+                moon_phase(g, cx, cy, d * 0.27, p.lit, p.waxing ^ wt.coords.is_some_and(|c| c.0 < 0.0));
+            }
+            "uv" => design::round(g, x, y, d, &Round::Gauge(wt.uv / 11.0, c(uv_colour(wt.uv)), "UV", &format!("{:.0}", wt.uv))),
+            "humidity" => {
+                let hum = wt.now.map(|n| format!("{}%", n.3)).unwrap_or("–".into());
+                design::round(g, x, y, d, &Round::Mark("drop", c(color::BLUE), &hum));
+            }
+            "sd" => {
+                let used = if card.1 > 0.0 { (1.0 - card.0 / card.1) as f32 } else { 0.0 };
+                let t = if card.1 > 0.0 { format!("{:.0}%", used * 100.0) } else { "–".into() };
+                design::round(g, x, y, d, &Round::Gauge(used, c(if used > 0.9 { color::ORANGE } else { color::BLUE }), "SD", &t));
+            }
+            _ => {
+                let t = saranpod_hw::alarm::next().map(at).unwrap_or("Off".into());
+                design::round(g, x, y, d, &Round::Mark("bell", c(color::ORANGE), t.split(' ').next().unwrap_or("")));
             }
         }
     }
