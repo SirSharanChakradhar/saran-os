@@ -7,6 +7,7 @@
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -19,6 +20,13 @@ static LINK: LazyLock<Mutex<Option<UnixStream>>> = LazyLock::new(|| {
     let ok = fd.filter(|&fd| unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == 0);
     Mutex::new(ok.map(|fd| unsafe { UnixStream::from_raw_fd(fd) }).filter(|s| s.peer_addr().is_ok()))
 });
+
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Is another app on the screen now? What goes on behind then takes it easy.
+pub fn hidden() -> bool {
+    HIDDEN.load(Ordering::Relaxed)
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Back {
@@ -37,7 +45,9 @@ pub fn hide(px: &[u8], w: u32, h: u32) -> Back {
     let mut l = LINK.lock().unwrap();
     let Some(s) = l.as_mut() else { return Back::Cannot };
     let was = looks();
+    HIDDEN.store(true, Ordering::Relaxed);
     let r = hide_on(s, &small(px, w, h), || crate::app::signalled().is_some());
+    HIDDEN.store(false, Ordering::Relaxed);
     if r == Back::Shown && looks() != was {
         std::process::exit(saranpod_hw::bus::AGAIN); // drawn anew in today's look
     }

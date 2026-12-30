@@ -3789,6 +3789,7 @@ fn main() {
     let tc = canvas.texture_creator();
     let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");
     let mut mover = anim::Anim::new(&tc);
+    let mut stood: Option<(usize, Vec<(String, alive::Part)>)> = None; // edit mode: the page, and where things were
     let sdl_events = sdl.event().expect("events");
     let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "res/fonts".into());
     let mut g = Gfx::new(gfx::Fonts::load(&font_dir));
@@ -5118,7 +5119,7 @@ fn main() {
                 (_, Some(k)) => anim::Place::Over(k),
                 ("home" | "home-partial", _) => anim::Place::Page(app.cfg.page as i32),
                 ("widgets", _) => anim::WIDGETS,
-                ("library", _) if app.lib.as_ref().is_some_and(|l| l.open.is_some()) => anim::Place::Over("folder"),
+                ("library", _) if app.lib.as_ref().is_some_and(|l| l.open.is_some()) => anim::FOLDER,
                 ("library", _) => anim::LIBRARY,
                 ("nowplaying" | "settings" | "screen", _) => anim::Place::App(screen),
                 _ => anim::Place::Over(screen),
@@ -5208,6 +5209,14 @@ fn main() {
         if let (Some(b), Some(m)) = (before, mover.as_mut()) {
             m.play(&g, b, &mut canvas, &mut tex, &sdl_events);
         }
+        let now = (app.home_edit && screen.starts_with("home")).then(|| (app.cfg.page, alive::places(&app)));
+        if let (Some(m), Some(a), Some(b)) = (mover.as_mut(), &stood, &now) {
+            // (held down it runs across the page: no waiting for each step)
+            if a.0 == b.0 && !held.is_some_and(|h| h.1.elapsed() > Duration::from_millis(300)) {
+                m.glide(&g, &anim::moved(&a.1, &b.1), &mut canvas, &sdl_events);
+            }
+        }
+        stood = now;
         saranpod_ui::filter::through(g.px.data(), |px| tex.update(None, px, (W * 4) as usize).ok());
         canvas.copy(&tex, None, None).ok();
         canvas.present();

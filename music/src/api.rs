@@ -498,7 +498,9 @@ impl Server {
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         // in pieces, so B can stop a big file part-way
         let mut buf = vec![0u8; 256 * 1024];
+        let mut since = 0;
         loop {
+            let t0 = std::time::Instant::now();
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 drop(f);
                 let _ = std::fs::remove_file(&tmp);
@@ -515,6 +517,19 @@ impl Server {
             if let Err(e) = std::io::Write::write_all(&mut f, &buf[..n]) {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(e.to_string());
+            }
+            // (one long mix can be bigger than all the room left)
+            since += n;
+            if since > 16 << 20 {
+                since = 0;
+                if local::free() < KEEP_FREE {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(FULL.into());
+                }
+            }
+            // another app is on the screen: most of the Wi-Fi is for that one
+            if saranpod_ui::park::hidden() {
+                std::thread::sleep(room(n, t0.elapsed()));
             }
         }
         drop(f);
@@ -638,6 +653,14 @@ fn short_err(e: &str) -> String {
 /// Room left on the SD card for games, photos and the rest: downloads stop before it.
 const KEEP_FREE: u64 = 500 << 20;
 pub const FULL: &str = "The SD card is nearly full";
+
+/// The most a download takes while another app is on the screen, bytes a second.
+const BEHIND: f64 = 700_000.0;
+
+/// How long to wait after a piece of `n` bytes that took `took`, to stay under it.
+fn room(n: usize, took: Duration) -> Duration {
+    Duration::from_secs_f64(n as f64 / BEHIND).saturating_sub(took)
+}
 
 /// The files the player opens as they are; the server turns the rest into MP3.
 const PLAYS: [&str; 9] = ["mp3", "flac", "m4a", "aac", "alac", "ogg", "oga", "wav", "mp4"];
@@ -874,5 +897,18 @@ pub mod local {
         }
         let m = p.format.metadata();
         m.current().and_then(|r| r.visuals().first().map(|v| v.data.to_vec()))
+    }
+}
+
+#[cfg(test)]
+mod pace {
+    use super::*;
+
+    #[test]
+    fn a_download_behind_another_app_leaves_the_wifi_alone() {
+        let ms = Duration::from_millis;
+        assert_eq!(room(700_000, ms(0)), ms(1000));
+        assert_eq!(room(70_000, ms(40)), ms(60));
+        assert_eq!(room(70_000, ms(400)), ms(0)); // slow anyway: no wait on top
     }
 }

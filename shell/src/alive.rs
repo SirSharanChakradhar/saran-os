@@ -569,7 +569,7 @@ fn backdrop(g: &mut Gfx, app: &mut App) {
 }
 
 /// A part of the screen in whole pixels: x0, y0, x1, y1.
-type Part = [usize; 4];
+pub type Part = [usize; 4];
 
 fn part(x: f32, y: f32, w: f32, h: f32) -> Part {
     [x.max(0.0) as usize, y.max(0.0) as usize, (x + w).clamp(0.0, W as f32) as usize, (y + h).clamp(0.0, H as f32) as usize]
@@ -729,6 +729,13 @@ fn place(app: &App, (z, i): (u8, usize)) -> Option<Part> {
         return (i < apps(&app.cfg).len()).then(|| part(x - side, y - 12.0, design::PITCH, design::ROWH));
     }
     widget_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)).map(|l| part(l.3 - design::WGAP / 2.0, l.4 - 16.0, l.5 + design::WGAP, WS + 32.0))
+}
+
+/// Every widget and app of the page shown, by name, and its place.
+pub fn places(app: &App) -> Vec<(String, Part)> {
+    let widgets = widget_layout(&app.cfg).into_iter().filter_map(|l| Some((format!("widget {}", widgets_of(&app.cfg)[l.0].k), place(app, (zkey(l.1), l.2))?)));
+    let icons = apps(&app.cfg).into_iter().enumerate().filter_map(|(i, a)| Some((a.to_string(), place(app, (2, i))?)));
+    widgets.chain(icons).collect()
 }
 
 /// One widget or app, as lifted as it is now.
