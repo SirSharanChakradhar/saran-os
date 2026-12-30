@@ -51,7 +51,7 @@ const B_MENU: u8 = 8;
 const B_LED1: u8 = 9;
 const B_LED2: u8 = 10;
 /// Saran's version, shown in Settings (About, General).
-pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " · ", env!("SARAN_GIT"));
+pub const VERSION: &str = concat!(env!("SARAN_VERSION"), " · ", env!("SARAN_GIT"));
 /// Both light buttons within this long count as pressed together.
 const LED_CHORD_MS: u64 = 400;
 
@@ -1631,14 +1631,7 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
         return saranpod_ui::design::settings_icon(g, x, y, s, 0.0);
     }
     if kind == "stock" && name == "calapp" {
-        // Calendar shows today, like iOS: the weekday in red over the day's number
-        let (wd, d, _) = saranpod_ui::date();
-        let day = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][wd.clamp(0, 6) as usize];
-        let r = s * 0.225;
-        g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, color::WHITE);
-        g.text(F::Bold, s * 0.17, day, x + s / 2.0, y + s * 0.30, 0xffff3b30, Align::Center);
-        g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, color::BG, Align::Center);
-        return;
+        return calendar_icon(g, x, y, s);
     }
     if kind == "stock" {
         let icon = stock::STOCK.iter().find(|q| q.0 == name).map(|q| q.2).unwrap_or("app_launcher");
@@ -1676,6 +1669,46 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
             let l: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
             g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, color::WHITE, Align::Center);
         }
+    }
+}
+
+/// Calendar shows today, like iOS: the weekday in red over the day's number.
+fn calendar_icon(g: &mut Gfx, x: f32, y: f32, s: f32) {
+    let (wd, d, _) = saranpod_ui::date();
+    let day = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][wd.clamp(0, 6) as usize];
+    let r = s * 0.225;
+    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, color::WHITE);
+    g.text(F::Bold, s * 0.17, day, x + s / 2.0, y + s * 0.30, 0xffff3b30, Align::Center);
+    g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, color::BG, Align::Center);
+}
+
+/// The icon of an app that is part of Saran OS, for the Store (`img`: from the icon pack).
+pub(crate) fn part_icon(g: &mut Gfx, key: &str, img: Option<&Pixmap>, x: f32, y: f32, s: f32) {
+    let _keep = saranpod_ui::mode::as_is();
+    match key {
+        "music" => g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92),
+        "clockapp" => {
+            let (h, m, _, _) = time_at(None);
+            saranpod_ui::design::clock_icon(g, x, y, s, h as u32, m as u32);
+        }
+        "settings" => saranpod_ui::design::settings_icon(g, x, y, s, 0.0),
+        "calapp" => calendar_icon(g, x, y, s),
+        _ => match img {
+            Some(p) => g.image(p, x, y, s, s, 0.0, 1.0),
+            None if stock_drawn(g, key, x, y, s) => {}
+            // the small apps that are widgets first
+            None => {
+                let (c, glyph) = match key {
+                    "claude" => (color::CLAUDE, "sparkle"),
+                    "speed" => (color::GREEN, "bolt"),
+                    "lan" => (color::BLUE, "wifi"),
+                    "memos" => (color::ORANGE, "info"),
+                    _ => (color::PURPLE, "tv"),
+                };
+                g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, c);
+                g.glyph(glyph, x + s / 2.0, y + s / 2.0, s * 0.5, color::WHITE);
+            }
+        },
     }
 }
 
@@ -3789,6 +3822,7 @@ fn main() {
     let tc = canvas.texture_creator();
     let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");
     let mut mover = anim::Anim::new(&tc);
+    let (home_up, mut update_told) = (Instant::now(), false);
     let mut stood: Option<(usize, Vec<(String, alive::Part)>)> = None; // edit mode: the page, and where things were
     let sdl_events = sdl.event().expect("events");
     let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "res/fonts".into());
@@ -4191,7 +4225,10 @@ fn main() {
                         }
                         if let Some(l) = app.apps.stock.store.launch.take() {
                             app.apps.open = None;
-                            app.launch_pak(&l);
+                            match l.as_str() {
+                                "app:settings" => app.set = Some(settings::SetUi::default()),
+                                _ => app.spot_go(spotlight::Go::App(l)),
+                            }
                         }
                         continue;
                     }
@@ -4823,6 +4860,18 @@ fn main() {
                 continue;
             }
             break;
+        }
+        // Home has run for a while: an update that was on trial stays
+        if !update_told && home_up.elapsed() > Duration::from_secs(20) {
+            update_told = true;
+            match saran_ota::outcome() {
+                Some(saran_ota::Outcome::Updated(v)) => {
+                    saranpod_hw::journal::line("update", &format!("Saran OS {v} works: kept"));
+                    saranpod_ui::notify::post("Store", "down", &format!("Saran OS {v}"), "Your Brick is up to date");
+                }
+                Some(saran_ota::Outcome::WentBack(v, old)) => saranpod_ui::notify::post("Store", "info", &format!("The update to {v} was undone"), &format!("It didn't start properly. Saran OS {old} is back")),
+                None => {}
+            }
         }
         if app.font_reload {
             app.font_reload = false;

@@ -77,6 +77,7 @@ are used once, in place of these defaults.
 | `clocks` | `Asia/Kolkata,Europe/London,America/New_York` | Clock app's cities |
 | `alarm_volume` | | How loud alarms get: `low`, empty for medium, or `high`. Half as loud in headphones |
 | `store_url` | *(empty: Saran's catalogue)* | Saran Store catalogue address |
+| `os_url` | *(empty: Saran's own)* | Where Saran OS updates are announced (they must be signed by Saran all the same) |
 | `speed_lan` | *(empty)* | Speed test's home-network server |
 
 ### One-value files
@@ -143,6 +144,7 @@ and `on` or `off`. Example: `07:30 1111100 on`.
 |---|---|
 | `battery-log` | Battery level every 10 minutes, last two days |
 | `battery-cycles` | Charge cycles Saran has counted |
+| `clock.json` | The timer, and the stopwatch with its laps |
 | `recents.cfg` | Recently used apps |
 | `hw-live.cfg` | Side switch, headphones plugged in, sound output |
 | `tz-auto` | The time zone first start set, or `kept` |

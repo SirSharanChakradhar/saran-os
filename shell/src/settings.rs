@@ -930,7 +930,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     ],
                 },
                 Group { title: "Storage", rows: vec![info("Internal", gb(app.stats.int_free, app.stats.int_total)), info("SD card", if app.stats.sd_total > 0.0 { gb(app.stats.sd_free, app.stats.sd_total) } else { "No card".into() })] },
-                Group { title: "Software", rows: vec![info("Saran", crate::VERSION), info("Firmware", read_trim("/etc/version"))] },
+                Group { title: "Software", rows: vec![row("os-update", "Software Update", Ctl::Button(format!("Saran {}", crate::VERSION))), info("Firmware", read_trim("/etc/version"))] },
             ]
         }
         _ => {
@@ -1229,6 +1229,10 @@ fn press(app: &mut App, key: &str) {
         } else if n >= 3 {
             app.toast(&format!("{} more to Developer mode", 7 - n));
         }
+    } else if key == "os-update" {
+        app.set = None;
+        app.apps.open("storeapp");
+        app.apps.stock.store.show_updates();
     } else if key == "pass" {
         crate::owner::choose(app);
     } else if key == "lock-now" {

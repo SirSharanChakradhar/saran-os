@@ -198,7 +198,7 @@ fn save(s: &Settings) {
     write_atomic(&live_path(), &live);
 }
 
-fn write_atomic(p: &str, body: &str) {
+pub fn write_atomic(p: &str, body: &str) {
     if let Some(d) = std::path::Path::new(p).parent() {
         let _ = fs::create_dir_all(d);
     }

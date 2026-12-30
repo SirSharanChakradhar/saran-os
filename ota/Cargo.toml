@@ -1,0 +1,21 @@
+[package]
+name = "saran-ota"
+version = "0.1.0"
+edition = "2024"
+description = "Saran OS updates over the air: signed, and undone by themselves if the new version doesn't start"
+
+[lib]
+name = "saran_ota"
+path = "src/lib.rs"
+
+[[bin]]
+name = "saran-update"
+path = "src/main.rs"
+
+[dependencies]
+saranpod-hw = { path = "../hw" }
+libc.workspace = true
+serde_json.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+sha2 = "0.10"
+ed25519-dalek = "2"

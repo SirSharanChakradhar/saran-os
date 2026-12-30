@@ -128,7 +128,7 @@ pub struct Stock {
     tried: Option<Instant>, // the last weather fetch, so the widget refreshes on its own
 }
 
-const CLOCK_KEPT: &str = "/tmp/saran-clock";
+const CLOCK_KEPT: &str = "clock.json"; // in data/state: a restart or an update keeps the timer going
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -330,11 +330,11 @@ impl Stock {
             "sw_kept": c.sw_kept.as_millis() as u64,
             "laps": c.laps.iter().map(|d| d.as_millis() as u64).collect::<Vec<_>>(),
         });
-        let _ = std::fs::write(CLOCK_KEPT, v.to_string());
+        saranpod_hw::write_atomic(&saranpod_hw::conf::state(CLOCK_KEPT), &v.to_string());
     }
 
     fn clock_back() -> Clock {
-        let v: serde_json::Value = std::fs::read_to_string(CLOCK_KEPT).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let v: serde_json::Value = std::fs::read_to_string(saranpod_hw::conf::state(CLOCK_KEPT)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let ms = |k: &str| v[k].as_u64();
         let (now, at) = (now_ms(), Instant::now());
         Clock {
@@ -377,7 +377,11 @@ impl Stock {
     /// A button. Returns true to close the app.
     pub fn button(&mut self, key: &str, b: u8, cfg: &std::collections::HashMap<String, String>) -> bool {
         match key {
-            "clockapp" => self.clock_button(b),
+            "clockapp" => {
+                let close = self.clock_button(b);
+                self.clock_keep(); // (the Brick may restart before it is closed)
+                close
+            }
             "calc" => self.calc_button(b),
             "notes" => self.notes_button(b),
             "torch" => self.torch_button(b),

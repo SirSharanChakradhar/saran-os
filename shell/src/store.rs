@@ -6,6 +6,9 @@
 //! the catalog, checks every path in it stays inside `<id>/`, unpacks it next to the apps
 //! and only then swaps it into place, so a failed or cut-off install never leaves half an app.
 //! The App Library (main.rs) lists what is in STORE_APPS.
+//!
+//! The apps built into Saran OS have their pages here too, but are never installed, updated or
+//! removed one by one: they come with the system, which `saran-update` (ota/) brings up to date.
 use saranpod_ui::design::size;
 use saranpod_ui::design::color;
 use crate::STORE_APPS;
@@ -42,6 +45,38 @@ pub struct Entry {
     pub permissions: Vec<String>,
     /// from Saran's own Store (not a test catalog)
     pub official: bool,
+    /// an app of Saran OS itself: what opens it. It has no archive.
+    pub part: Option<&'static str>,
+}
+
+/// The apps that are part of Saran OS: key, name, what opens it, category, what it is.
+#[rustfmt::skip]
+const PARTS: [(&str, &str, &str, &str, &str); 19] = [
+    ("music", "Music", crate::MUSIC_PAK, "Music & Media", "Your own music from Navidrome or the SD card: lossless, with lyrics, downloads and real play counts."),
+    ("gallery", "Gallery", "app:gallery", "Music & Media", "Photos and screenshots on the Brick, and your Immich library."),
+    ("clockapp", "Clock", "app:clockapp", "Utilities", "World clock, alarms, a stopwatch and a timer."),
+    ("weather", "Weather", "app:weather", "Utilities", "Now, the next hours and the week, with sunrise and UV."),
+    ("calapp", "Calendar", "app:calapp", "Utilities", "The month at a glance, with festivals and your calendars."),
+    ("notes", "Notes", "app:notes", "Create", "Quick notes, kept on the Brick or in your own Memos."),
+    ("memos", "Memos", "app:memos", "Create", "The newest notes from your own Memos server."),
+    ("calc", "Calculator", "app:calc", "Utilities", "Sums on the D-pad."),
+    ("panchang", "Panchang", "app:panchang", "Utilities", "Today's tithi, nakshatra and Rahu Kalam, worked out on the Brick."),
+    ("files", "Files", "app:files", "Utilities", "Everything on the SD card and in internal memory."),
+    ("fitapp", "Fitness", "app:fitapp", "Utilities", "Guided workouts, with a voice and a figure that shows each move."),
+    ("homeapp", "Smart Home", "app:homeapp", "Connect", "Lights, switches and rooms from your own Home Assistant."),
+    ("tv", "TV Remote", "app:tv", "Connect", "The Brick as the remote for your Android TV."),
+    ("claude", "Claude", "app:claude", "Developer", "See what Claude Code is doing on your computer, and answer it."),
+    ("speed", "Speed", "app:speed", "Utilities", "Measures your internet, and your home network."),
+    ("lan", "Devices", "app:lan", "Connect", "What is on your home network."),
+    ("batteryapp", "Battery", "app:batteryapp", "Utilities", "Charge, health, and what used it."),
+    ("settings", "Settings", "app:settings", "Utilities", "Wi-Fi, sound, looks, updates and the rest."),
+    ("storeapp", "Store", "app:storeapp", "Utilities", "This Store: apps made for Saran, and updates."),
+];
+
+/// Their pages in the Store ("os:" can't be the id of a Store app: see `parse`).
+fn parts() -> Vec<Entry> {
+    let version = saran_ota::installed();
+    PARTS.iter().map(|p| Entry { id: format!("os:{}", p.0), name: p.1.into(), version: version.clone(), category: p.3.into(), developer: "Saran".into(), summary: p.4.into(), part: Some(p.2), ..Default::default() }).collect()
 }
 
 enum Msg {
@@ -49,7 +84,17 @@ enum Msg {
     Icon(String, Vec<u8>),
     Progress(String, f32),
     Done(String, Result<(), String>),
+    System(Result<Option<saran_ota::Release>, String>),
 }
+
+/// The screens of the Store, in L1/R1 order.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab {
+    Today,   // big feature cards
+    Apps,    // everything in a list
+    Updates, // Saran OS, then the apps with a newer version
+}
+const TABS: [(Tab, &str); 3] = [(Tab::Today, "Today"), (Tab::Apps, "Apps"), (Tab::Updates, "Updates")];
 
 pub struct Store {
     apps: Vec<Entry>,
@@ -64,7 +109,10 @@ pub struct Store {
     pub launch: Option<String>, // OPEN pressed: Home starts this launch.sh
     accent: u32,
     page: bool,                // an app's own page is open
-    today: bool,               // the Today tab (big feature cards); false = the Apps list
+    tab: Tab,
+    usel: usize,               // the row Updates shows: 0 is Saran OS
+    system: Option<Result<Option<saran_ota::Release>, String>>, // the newest Saran OS, once asked
+    all: Vec<String>,          // Update All: apps still to do
     tsel: usize,               // the card Today shows
     wall: Option<Pixmap>,      // the person's wallpaper, behind everything
     tx: Sender<Msg>,
@@ -74,7 +122,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Store {
         let (tx, rx) = channel();
-        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: color::RED, page: false, today: true, tsel: 0, wall: None, tx, rx }
+        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: color::RED, page: false, tab: Tab::Today, usel: 0, system: None, all: vec![], tsel: 0, wall: None, tx, rx }
     }
 }
 
@@ -110,6 +158,7 @@ fn parse(v: &Value, official: bool) -> Vec<Entry> {
                     icon: s(e, "icon"),
                     permissions: e["permissions"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default(),
                     official,
+                    part: None,
                 })
                 .collect()
         })
@@ -239,6 +288,8 @@ fn human(n: u64) -> String {
     if f >= 1e6 { format!("{:.1} MB", f / 1e6) } else { format!("{:.0} KB", (f / 1e3).max(1.0)) }
 }
 
+/// The height of an app's row in a list.
+const ROW: f32 = 108.0;
 const BG: u32 = 0xff0b0b0f;
 const CARD: u32 = 0xff17171c;
 const SEL: u32 = 0xff26262e;
@@ -292,17 +343,29 @@ impl Store {
         self.msg = None;
         self.confirm = None;
         self.page = false;
-        self.today = true;
-        self.tsel = 0;
+        self.tab = Tab::Today;
+        (self.tsel, self.usel) = (0, 0);
         self.wall = saranpod_ui::widgets::app_wallpaper();
         for (id, _) in CUSCON {
             if let Some(p) = cuscon_file(id).and_then(|f| std::fs::read(f).ok()).and_then(|b| saranpod_ui::gfx::decode(&b, 160)) {
                 self.icons.insert(id.to_string(), p);
             }
         }
-        if self.apps.is_empty() && !self.loading {
+        for (key, _, icon) in crate::stock::STOCK {
+            if let Some(p) = std::fs::read(format!("res/cuscon/{icon}.png")).ok().and_then(|b| gfx::decode(&b, 160)) {
+                self.icons.insert(format!("os:{key}"), p);
+            }
+        }
+        if !self.loading && (self.apps.is_empty() || self.error.is_some() || !matches!(self.system, Some(Ok(_)))) {
             self.fetch();
         }
+    }
+
+    /// Straight to the Updates tab (Settings › General › Software Update).
+    pub fn show_updates(&mut self) {
+        self.tab = Tab::Updates;
+        self.usel = 0;
+        self.page = false;
     }
 
     fn fetch(&mut self) {
@@ -311,6 +374,11 @@ impl Store {
         let tx = self.tx.clone();
         let url = crate::stock::app_cfg("store_url").unwrap_or_else(|| CATALOG.into());
         let official = url == CATALOG;
+        let tx2 = tx.clone();
+        std::thread::spawn(move || {
+            let url = crate::stock::app_cfg("os_url").unwrap_or_else(|| saran_ota::URL.into());
+            let _ = tx2.send(Msg::System(saran_ota::newest(&url).map(|r| r.map(|r| r.0))));
+        });
         std::thread::spawn(move || {
             let a = agent();
             let r = a.get(&url).call().map_err(|e| match e {
@@ -348,10 +416,16 @@ impl Store {
                     let tsv: String = v.iter().map(|e| format!("{}\t{}\t{}\n", e.id, e.name.replace('\t', " "), e.summary.replace(['\t', '\n'], " "))).collect();
                     let _ = std::fs::write(crate::spotlight::STORE_NAMES, tsv);
                     self.apps = v;
+                    self.apps.extend(parts());
                     self.loading = false;
                     self.sel = self.sel.min(self.apps.len().saturating_sub(1));
                 }
+                Msg::System(r) => self.system = Some(r),
                 Msg::Catalog(Err(e)) => {
+                    // (what came with Saran can be shown without the network)
+                    if self.apps.is_empty() {
+                        self.apps = parts();
+                    }
                     self.error = Some(e);
                     self.loading = false;
                 }
@@ -376,9 +450,12 @@ impl Store {
                         },
                         Instant::now(),
                     ));
+                    self.next_of_all();
                 }
             }
         }
+        // the updater is another program: what it says is read while this is on the screen
+        redraw |= self.tab == Tab::Updates && !matches!(saran_ota::now(), saran_ota::Now::Idle | saran_ota::Now::Ready(_));
         // the message fades on its own
         redraw |= self.msg.as_ref().is_some_and(|m| m.1.elapsed() > Duration::from_secs(4) && m.1.elapsed() < Duration::from_millis(4300));
         redraw | self.busy.is_some()
@@ -391,8 +468,11 @@ impl Store {
         v
     }
 
-    /// 0 = an update is ready, 1 = installed, 2 = not installed.
+    /// 0 = an update is ready, 1 = installed, 2 = not installed, 3 = part of Saran OS.
     fn section(&self, e: &Entry) -> u8 {
+        if e.part.is_some() {
+            return 3;
+        }
         match installed(&e.id) {
             Some(v) if v != e.version => 0,
             Some(_) => 1,
@@ -401,15 +481,63 @@ impl Store {
     }
 
     fn cur(&self) -> Option<Entry> {
-        if self.today {
-            return self.today_order().get(self.tsel).map(|&i| self.apps[i].clone());
+        match self.tab {
+            Tab::Today => self.today_order().get(self.tsel).map(|&i| self.apps[i].clone()),
+            Tab::Apps => self.order().get(self.sel).map(|&i| self.apps[i].clone()),
+            Tab::Updates => self.usel.checked_sub(1).and_then(|n| self.updates().get(n).map(|&i| self.apps[i].clone())),
         }
-        self.order().get(self.sel).map(|&i| self.apps[i].clone())
+    }
+
+    /// The Store apps with a newer version.
+    fn updates(&self) -> Vec<usize> {
+        (0..self.apps.len()).filter(|&i| self.section(&self.apps[i]) == 0).collect()
+    }
+
+    /// The Saran OS release that is newer than this one.
+    fn newer(&self) -> Option<saran_ota::Release> {
+        saran_ota::ready().or_else(|| self.system.as_ref()?.as_ref().ok()?.clone().filter(|r| saran_ota::later(&r.version, &saran_ota::installed())))
+    }
+
+    fn begin(&mut self, e: Entry) {
+        if e.part.is_some() || e.url.is_empty() {
+            return; // part of Saran OS: nothing to install by itself
+        }
+        self.busy = Some((e.id.clone(), 0.0));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = install(&e, &tx);
+            let _ = tx.send(Msg::Done(e.id.clone(), r));
+        });
+    }
+
+    /// Update All: the next app, one at a time.
+    fn next_of_all(&mut self) {
+        while !self.all.is_empty() {
+            let id = self.all.remove(0);
+            if let Some(e) = self.apps.iter().find(|e| e.id == id && self.section(e) == 0).cloned() {
+                return self.begin(e);
+            }
+        }
+    }
+
+    /// A on the Saran OS row: get the update, then install it.
+    fn update_system(&mut self) {
+        use saran_ota::Now;
+        if matches!(saran_ota::now(), Now::Getting(_) | Now::Installing(_)) {
+            return;
+        }
+        if saran_ota::ready().is_some() {
+            saran_ota::start("install");
+        } else if self.newer().is_some() {
+            saran_ota::start("get");
+        } else {
+            self.fetch();
+        }
     }
 
     /// Today's cards: updates first, then apps not on the Brick yet, then the rest.
     fn today_order(&self) -> Vec<usize> {
-        let mut v: Vec<usize> = (0..self.apps.len()).collect();
+        let mut v: Vec<usize> = (0..self.apps.len()).filter(|&i| self.apps[i].part.is_none()).collect();
         v.sort_by_key(|&i| match self.section(&self.apps[i]) {
             0 => 0,
             2 => 1,
@@ -422,8 +550,12 @@ impl Store {
         if self.page {
             return;
         }
-        if self.today {
-            let n = self.apps.len();
+        if self.tab == Tab::Updates {
+            self.usel = (self.usel as i32 + dy).clamp(0, self.updates().len() as i32) as usize;
+            return;
+        }
+        if self.tab == Tab::Today {
+            let n = self.today_order().len();
             if n > 0 && dx != 0 {
                 self.tsel = (self.tsel as i32 + dx).clamp(0, n as i32 - 1) as usize;
                 self.confirm = None;
@@ -442,7 +574,9 @@ impl Store {
         use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
         match b {
             B_L1 | B_R1 if !self.page => {
-                self.today = !self.today;
+                let i = TABS.iter().position(|t| t.0 == self.tab).unwrap_or(0) + if b == B_R1 { 1 } else { TABS.len() - 1 };
+                self.tab = TABS[i % TABS.len()].0;
+                self.usel = self.usel.min(self.updates().len());
                 self.confirm = None;
             }
             B_B if self.page => {
@@ -450,20 +584,30 @@ impl Store {
                 self.confirm = None;
             }
             B_B | B_MENU => return true,
+            B_A if self.tab == Tab::Updates && self.usel == 0 && !self.page => self.update_system(),
             B_X if !self.page => self.page = self.cur().is_some(),
+            B_Y if self.tab == Tab::Updates && !self.page && !self.updates().is_empty() => {
+                if self.busy.is_none() {
+                    self.all = self.updates().iter().map(|&i| self.apps[i].id.clone()).collect();
+                    self.next_of_all();
+                }
+            }
             B_Y if self.busy.is_none() && !self.page => self.fetch(),
             B_A if self.busy.is_none() => {
                 let Some(e) = self.cur() else { return false };
+                if let Some(cmd) = e.part {
+                    if e.id == "os:storeapp" {
+                        self.page = false; // (already here)
+                        return false;
+                    }
+                    self.launch = Some(cmd.into());
+                    return true;
+                }
                 if installed(&e.id).as_deref() == Some(e.version.as_str()) {
                     self.launch = Some(format!("{STORE_APPS}/{}/launch.sh", e.id));
                     return true;
                 }
-                self.busy = Some((e.id.clone(), 0.0));
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let r = install(&e, &tx);
-                    let _ = tx.send(Msg::Done(e.id.clone(), r));
-                });
+                self.begin(e);
             }
             B_X if self.busy.is_none() => {
                 let Some(e) = self.cur() else { return false };
@@ -491,6 +635,9 @@ impl Store {
 
     /// What A does to this app.
     fn action(e: &Entry) -> &'static str {
+        if e.part.is_some() {
+            return "Open";
+        }
         match installed(&e.id) {
             Some(v) if v == e.version => "Open",
             Some(_) => "Update",
@@ -516,7 +663,7 @@ impl Store {
             }
         }
         g.text(F::Bold, 68.0, "Store", x0, 140.0, color::WHITE, Align::Left);
-        let ups = self.apps.iter().filter(|e| self.section(e) == 0).count();
+        let ups = self.updates().len() + self.newer().is_some() as usize;
         let sub = match &self.msg {
             Some((m, t)) if t.elapsed() < Duration::from_secs(4) => m.clone(),
             _ if ups > 0 => format!("{ups} update{} ready · {} apps", if ups == 1 { "" } else { "s" }, self.apps.len()),
@@ -525,21 +672,20 @@ impl Store {
         let bad = sub.starts_with("Couldn't") || sub.starts_with("Can't") || sub.starts_with("The ") || sub.contains("not installed");
         let tw = g.fonts.width(F::Bold, 68.0, "Store");
         // the two tabs, right of the title (L1/R1 switch them)
-        let tabs = ["Today", "Apps"];
-        let tabw: Vec<f32> = tabs.iter().map(|t| g.fonts.width(F::Semi, size::CAPTION, t) + 40.0).collect();
+        let tabw: Vec<f32> = TABS.iter().map(|t| g.fonts.width(F::Semi, size::CAPTION, t.1) + 40.0).collect();
         let mut tx = right - tabw.iter().sum::<f32>() - 8.0;
         let tabs_x = tx;
         g.pill(tx - 4.0, 100.0, tabw.iter().sum::<f32>() + 8.0, 52.0, 26.0, color::FILL2);
-        for (k, t) in tabs.iter().enumerate() {
-            let on = (k == 0) == self.today;
+        for (k, (tab, t)) in TABS.iter().enumerate() {
+            let on = *tab == self.tab;
             if on {
                 g.pill(tx, 104.0, tabw[k], 44.0, 22.0, color::WHITE);
             }
-            g.text(F::Semi, size::CAPTION, t, tx + tabw[k] / 2.0, 134.0, if on { 0xff111114 } else { 0xccffffff }, Align::Center);
+            g.text(F::Semi, size::CAPTION, t, tx + tabw[k] / 2.0, 134.0, if on { color::ON_SELECTED } else { color::GLYPH_DIM }, Align::Center);
             tx += tabw[k];
         }
         let sub = g.fit(F::Med, size::CAPTION, &sub, tabs_x - x0 - tw - 50.0);
-        g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, if bad { RED } else { 0xa6ffffff }, Align::Left);
+        g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, if bad { RED } else { color::TEXT_DIM }, Align::Left);
 
         let act = cur.as_ref().map(Self::action).unwrap_or("Get");
         let rail = [
@@ -548,23 +694,32 @@ impl Store {
             RailItem { glyph: "info", key: "X", name: "About", tint: false },
             RailItem { glyph: "restart", key: "Y", name: "Refresh", tint: false },
         ];
+        if self.tab == Tab::Updates {
+            return self.draw_updates(g, x0, right);
+        }
         if self.apps.is_empty() {
             let m = if self.loading { "Loading the Store…" } else { self.error.as_deref().unwrap_or("No apps yet") };
-            g.text(F::Semi, size::HEADLINE, m, (x0 + right) / 2.0, h / 2.0, 0xa6ffffff, Align::Center);
+            g.text(F::Semi, size::HEADLINE, m, (x0 + right) / 2.0, h / 2.0, color::TEXT_DIM, Align::Center);
             if self.error.is_some() {
                 saranpod_ui::widgets::no_wifi(g, "No connection");
             }
             side_rail(g, &rail[..1], None);
             return;
         }
-        if self.today {
+        if self.tab == Tab::Today && self.today_order().is_empty() {
+            g.text(F::Semi, size::HEADLINE, self.error.as_deref().unwrap_or("No apps yet"), (x0 + right) / 2.0, h / 2.0, color::TEXT_DIM, Align::Center);
+            saranpod_ui::widgets::no_wifi(g, "No connection");
+            side_rail(g, &rail[..1], None);
+            return;
+        }
+        if self.tab == Tab::Today {
             self.draw_today(g, x0, right);
             side_rail(g, &rail, None);
             return;
         }
         // lay the list out: a heading before each section, then its rows
         let order = self.order();
-        let rh = 108.0;
+        let rh = ROW;
         let mut items: Vec<(f32, Option<usize>, &str)> = vec![]; // (y, row index in order, heading)
         let mut y = 0.0;
         let mut last = 9u8;
@@ -574,7 +729,7 @@ impl Store {
                 if last != 9 {
                     y += 14.0;
                 }
-                items.push((y, None, ["UPDATES", "INSTALLED", "AVAILABLE"][sec as usize]));
+                items.push((y, None, ["UPDATES", "INSTALLED", "AVAILABLE", "PART OF SARAN OS"][sec as usize]));
                 y += 44.0;
                 last = sec;
             }
@@ -584,32 +739,117 @@ impl Store {
         let top = 176.0;
         let sel_y = items.iter().find(|it| it.1 == Some(self.sel)).map(|it| it.0).unwrap_or(0.0);
         // keep the chosen row in view, with the next one peeking at the bottom
-        let off = (sel_y + rh + 60.0 - (h - top)).max(0.0);
+        let mut off = (sel_y + rh + 60.0 - (h - top)).max(0.0);
+        // whole rows only: the first one shown starts at the top
+        if let Some(f) = items.iter().map(|it| it.0).find(|y| *y >= off) {
+            off = f;
+        }
         for (iy, row, head) in items {
             let y = top + iy - off;
-            if y > h || y + rh < top - 60.0 {
+            // (nothing slides under the title)
+            if y > h || y < top - 6.0 {
                 continue;
             }
             let Some(k) = row else {
                 if y > top - 50.0 {
-                    g.text(F::Semi, size::CAPTION, head, x0, y + 30.0, 0x73ffffff, Align::Left);
+                    g.text(F::Semi, size::CAPTION, head, x0, y + 30.0, color::CHEVRON, Align::Left);
                 }
                 continue;
             };
             let e = &self.apps[order[k]];
-            let on = k == self.sel;
-            if on {
-                g.glass(x0 - 22.0, y - 2.0, right - x0 + 34.0, rh + 4.0, (rh + 4.0) / 2.0);
+            self.draw_row(g, e, x0, right, y, k == self.sel);
+        }
+        side_rail(g, &rail, None);
+    }
+
+    /// An app in a list: its icon, name, what it is, and the button.
+    fn draw_row(&self, g: &mut Gfx, e: &Entry, x0: f32, right: f32, y: f32, on: bool) {
+        if on {
+            g.glass(x0 - 22.0, y - 2.0, right - x0 + 34.0, ROW + 4.0, (ROW + 4.0) / 2.0);
+        }
+        let isz = if on { 82.0 } else { 76.0 };
+        self.icon(g, &e.id, x0 + (82.0 - isz) / 2.0, y + (ROW - isz) / 2.0, isz);
+        let tx = x0 + 104.0;
+        let n = g.fit(F::Semi, size::TITLE3, &e.name, right - tx - 190.0);
+        g.text(F::Semi, size::TITLE3, &n, tx, y + 48.0, color::WHITE, Align::Left);
+        let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
+        let about = g.fit(F::Med, size::BODY, &about, right - tx - 190.0);
+        g.text(F::Med, size::BODY, &about, tx, y + 84.0, color::TEXT_DIM, Align::Left);
+        self.row_button(g, e, right - 12.0, y + ROW / 2.0, on);
+    }
+
+    /// Updates: Saran OS in a card with what's new, then the apps with a newer version.
+    fn draw_updates(&self, g: &mut Gfx, x0: f32, right: f32) {
+        use saran_ota::Now;
+        use saranpod_ui::widgets::{side_rail, RailItem};
+        let (now, new, here) = (saran_ota::now(), self.newer(), saran_ota::installed());
+        let on = self.usel == 0;
+        let (y, w) = (176.0, right - x0);
+        let failed = if let Now::Failed(e) = &now { Some(e.clone()) } else { None };
+        let (state, bad) = match (&now, &new, &self.system) {
+            (Now::Getting(p), ..) => (format!("Downloading · {p}%"), false),
+            (Now::Installing(s), ..) => (format!("{s}…"), false),
+            (Now::Failed(e), ..) => (e.clone(), true),
+            (Now::Ready(v), ..) => (format!("{v} is ready. Installing restarts the Brick"), false),
+            (_, Some(r), _) => (format!("{} is out · {}", r.version, human(r.size)), false),
+            (_, _, Some(Err(e))) => (e.clone(), true),
+            (_, _, Some(Ok(_))) => (format!("{here} · Up to date"), false),
+            _ => ("Checking…".into(), false),
+        };
+        let working = matches!(now, Now::Getting(_) | Now::Installing(_));
+        let act = if working { "" } else if saran_ota::ready().is_some() { "Install" } else if new.is_some() { if failed.is_some() { "Try again" } else { "Update" } } else { "Check" };
+        // what's new: as many lines as there is room for
+        let ups = self.updates();
+        let notes: Vec<String> = new.as_ref().map(|r| r.notes.clone()).unwrap_or_default();
+        let shown = notes.len().min(if ups.is_empty() { 7 } else { 3 });
+        let ch = if shown > 0 { 150.0 + shown as f32 * 42.0 } else { 128.0 };
+        saranpod_ui::design::glass(g, x0, y, w, ch, if on { 1.0 } else { 0.0 }, saranpod_ui::design::NONE);
+        let ty = y + 24.0;
+        saranpod_ui::design::settings_icon(g, x0 + 24.0, ty, 80.0, 0.0);
+        g.text(F::Semi, size::TITLE3, "Saran OS", x0 + 128.0, ty + 36.0, color::WHITE, Align::Left);
+        let bw = if act.is_empty() { 0.0 } else { g.fonts.width(F::Bold, size::CAPTION, act) + 48.0 };
+        let st = g.fit(F::Med, size::CAPTION, &state, w - 128.0 - bw - 48.0);
+        g.text(F::Med, size::CAPTION, &st, x0 + 128.0, ty + 72.0, if bad { RED } else { color::TEXT_DIM }, Align::Left);
+        if bw > 0.0 {
+            g.pill(right - 24.0 - bw, ty + 14.0, bw, 52.0, 26.0, if on && act != "Check" { saranpod_ui::theme::accent() } else { color::TEXT4 });
+            g.text(F::Bold, size::CAPTION, act, right - 24.0 - bw / 2.0, ty + 49.0, color::WHITE, Align::Center);
+        }
+        if let Now::Getting(p) = now {
+            g.pill(x0 + 128.0, ty + 88.0, w - 176.0, 5.0, 2.5, color::TEXT4);
+            g.pill(x0 + 128.0, ty + 88.0, ((w - 176.0) * p as f32 / 100.0).max(5.0), 5.0, 2.5, saranpod_ui::theme::accent());
+        }
+        for (k, n) in notes.iter().take(shown).enumerate() {
+            let ny = y + 158.0 + k as f32 * 42.0;
+            g.circle(x0 + 40.0, ny - 9.0, 4.0, color::CHEVRON);
+            let n = g.fit(F::Med, size::BODY, n, w - 96.0);
+            g.text(F::Med, size::BODY, &n, x0 + 60.0, ny, color::TEXT_SOFT, Align::Left);
+        }
+        let top = y + ch + 16.0;
+        if ups.is_empty() {
+            let line = if self.loading { "Checking the apps…" } else if self.error.is_some() { "The apps couldn't be checked" } else { "All your Store apps are up to date" };
+            g.text(F::Med, size::BODY, line, x0, top + 42.0, color::TEXT_DIM, Align::Left);
+            g.text(F::Med, size::CAPTION, "Built-in apps come with Saran OS", x0, top + 80.0, color::CHEVRON, Align::Left);
+        } else {
+            g.text(F::Semi, size::CAPTION, "APPS", x0, top + 30.0, color::CHEVRON, Align::Left);
+            if self.busy.is_none() {
+                let tw = g.fonts.width(F::Semi, size::CAPTION, "Update All");
+                g.text(F::Semi, size::CAPTION, "Update All", right - 12.0, top + 30.0, color::TEXT_SOFT, Align::Right);
+                g.circle(right - 12.0 - tw - 26.0, top + 21.0, 16.0, color::WHITE);
+                g.text(F::Bold, size::CAPTION, "Y", right - 12.0 - tw - 26.0, top + 30.0, color::ON_SELECTED, Align::Center);
             }
-            let isz = if on { 82.0 } else { 76.0 };
-            self.icon(g, &e.id, x0 + (82.0 - isz) / 2.0, y + (rh - isz) / 2.0, isz);
-            let tx = x0 + 104.0;
-            let n = g.fit(F::Semi, size::TITLE3, &e.name, right - tx - 190.0);
-            g.text(F::Semi, size::TITLE3, &n, tx, y + 48.0, color::WHITE, Align::Left);
-            let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
-            let about = g.fit(F::Med, size::BODY, &about, right - tx - 190.0);
-            g.text(F::Med, size::BODY, &about, tx, y + 84.0, 0xa6ffffff, Align::Left);
-            self.row_button(g, e, right - 12.0, y + rh / 2.0, on);
+            let room = ((H as f32 - top - 44.0) / (ROW + 4.0)).floor().max(1.0) as usize;
+            let first = self.usel.saturating_sub(room);
+            for (k, &i) in ups.iter().enumerate().skip(first).take(room + 1) {
+                self.draw_row(g, &self.apps[i], x0, right, top + 44.0 + (k - first) as f32 * (ROW + 4.0), k + 1 == self.usel);
+            }
+        }
+        let a = if on { if act.is_empty() { "Wait" } else { act } } else { "Update" };
+        let mut rail = vec![RailItem { glyph: "back", key: "B", name: "Close", tint: false }, RailItem { glyph: if a == "Check" { "restart" } else { "down" }, key: "A", name: a, tint: true }];
+        if !on {
+            rail.push(RailItem { glyph: "info", key: "X", name: "About", tint: false });
+        }
+        if !ups.is_empty() {
+            rail.push(RailItem { glyph: "down", key: "Y", name: "Update All", tint: false });
         }
         side_rail(g, &rail, None);
     }
@@ -644,7 +884,7 @@ impl Store {
                 g.shadow(cx, cy, cw, ch, 36.0, 2.0);
             }
             g.pill_gradient(cx, cy, cw, ch, 36.0, top, bottom);
-            g.ring_rrect(cx, cy, cw, ch, 36.0, 1.5, if on { 0x59ffffff } else { color::FILL2 });
+            g.ring_rrect(cx, cy, cw, ch, 36.0, 1.5, if on { color::HALO } else { color::FILL2 });
             if !on {
                 g.pill(cx, cy, cw, ch, 36.0, 0x66000000);
             }
@@ -653,7 +893,7 @@ impl Store {
                 2 => "NEW FOR YOU",
                 _ => "YOURS",
             };
-            g.text(F::Bold, size::CAPTION, label, cx + 32.0, cy + 48.0, 0xccffffff, Align::Left);
+            g.text(F::Bold, size::CAPTION, label, cx + 32.0, cy + 48.0, color::GLYPH_DIM, Align::Left);
             let tw = cw - 64.0 - 190.0;
             let mut ts = 60.0;
             while ts > 36.0 && g.fonts.width(F::Bold, ts, &e.name) > tw {
@@ -663,7 +903,7 @@ impl Store {
             g.text(F::Bold, ts, &n, cx + 32.0, cy + 112.0, color::WHITE, Align::Left);
             let about = if e.summary.is_empty() { e.category.clone() } else { e.summary.clone() };
             for (j, line) in saranpod_ui::widgets::wrap(g, F::Semi, size::BODY, &about, tw, 3).iter().enumerate() {
-                g.text(F::Semi, size::BODY, line, cx + 32.0, cy + 164.0 + j as f32 * 38.0, 0xe6ffffff, Align::Left);
+                g.text(F::Semi, size::BODY, line, cx + 32.0, cy + 164.0 + j as f32 * 38.0, color::TEXT_SOFT, Align::Left);
             }
             // the big icon, top right, lifted
             let bs = 168.0;
@@ -677,7 +917,7 @@ impl Store {
             g.text(F::Semi, size::BODY, &nn, cx + 116.0, sy + 44.0, color::WHITE, Align::Left);
             let cat = if e.developer.is_empty() { e.category.clone() } else { format!("{} · {}", e.category, e.developer) };
             let cat = g.fit(F::Med, size::CAPTION, &cat, cw - 330.0);
-            g.text(F::Med, size::CAPTION, &cat, cx + 116.0, sy + 76.0, 0xb3ffffff, Align::Left);
+            g.text(F::Med, size::CAPTION, &cat, cx + 116.0, sy + 76.0, color::ON_ART2, Align::Left);
             self.row_button(g, e, cx + cw - 36.0, sy + 50.0, on);
         }
         // where you are among the cards
@@ -687,7 +927,7 @@ impl Store {
             let total = n as f32 * dot + (n as f32 - 1.0) * 8.0;
             let mut dx = (x0 + right) / 2.0 - total / 2.0;
             for k in 0..n {
-                g.circle(dx + dot / 2.0, cy + ch + 24.0, dot / 2.0, if k == self.tsel { color::WHITE } else { 0x59ffffff });
+                g.circle(dx + dot / 2.0, cy + ch + 24.0, dot / 2.0, if k == self.tsel { color::WHITE } else { color::HALO });
                 dx += dot + 8.0;
             }
         }
@@ -704,36 +944,37 @@ impl Store {
         g.text(F::Bold, size::TITLE1, &n, tx, 160.0, color::WHITE, Align::Left);
         let dev = if e.developer.is_empty() { "Saran".to_string() } else { e.developer.clone() };
         let line = g.fit(F::Med, size::BODY, &format!("{} · {}", dev, e.category), right - tx);
-        g.text(F::Med, size::BODY, &line, tx, 204.0, 0xa6ffffff, Align::Left);
+        g.text(F::Med, size::BODY, &line, tx, 204.0, color::TEXT_DIM, Align::Left);
         let inst = installed(&e.id);
         let state = match &inst {
+            _ if e.part.is_some() => "Part of Saran OS · Updates with it".to_string(),
             Some(v) if *v != e.version => format!("Version {v} · Update {} ready", e.version),
             Some(v) => format!("Version {v} · Installed"),
             None => format!("Version {} · Not installed", e.version),
         };
         let state = g.fit(F::Med, size::CAPTION, &state, right - tx);
-        g.text(F::Med, size::CAPTION, &state, tx, 246.0, 0x73ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, &state, tx, 246.0, color::CHEVRON, Align::Left);
         // the facts in a row, split by thin lines
-        let facts = [("CATEGORY", e.category.clone()), ("SIZE", human(e.size)), ("VERSION", e.version.clone())];
+        let facts = [("CATEGORY", e.category.clone()), ("SIZE", if e.part.is_some() { "Built in".into() } else { human(e.size) }), ("VERSION", e.version.clone())];
         let fw = (right - x0) / 3.0;
         for (i, (k, v)) in facts.iter().enumerate() {
             let fx = x0 + i as f32 * fw + if i > 0 { 20.0 } else { 0.0 };
             if i > 0 {
                 g.rect(fx - 21.0, 306.0, 1.5, 70.0, color::TEXT4);
             }
-            g.text(F::Semi, size::CAPTION, k, fx, 326.0, 0x73ffffff, Align::Left);
+            g.text(F::Semi, size::CAPTION, k, fx, 326.0, color::CHEVRON, Align::Left);
             let v = g.fit(F::Semi, size::HEADLINE, v, fw - 30.0);
             g.text(F::Semi, size::HEADLINE, &v, fx, 366.0, color::WHITE, Align::Left);
         }
         g.text(F::Bold, size::TITLE3, "About", x0, 446.0, color::WHITE, Align::Left);
         let lines = saranpod_ui::widgets::wrap(g, F::Med, size::BODY, &e.summary, right - x0, 6);
         for (k, l) in lines.iter().enumerate() {
-            g.text(F::Med, size::BODY, l, x0, 496.0 + k as f32 * 44.0, 0xd9ffffff, Align::Left);
+            g.text(F::Med, size::BODY, l, x0, 496.0 + k as f32 * 44.0, color::TEXT_SOFT, Align::Left);
         }
         if let Some((m, t)) = &self.msg {
             if t.elapsed() < Duration::from_secs(4) {
                 let m = g.fit(F::Semi, size::CAPTION, m, right - x0);
-                g.text(F::Semi, size::CAPTION, &m, x0, 740.0, 0xa6ffffff, Align::Left);
+                g.text(F::Semi, size::CAPTION, &m, x0, 740.0, color::TEXT_DIM, Align::Left);
             }
         }
         let act = Self::action(e);
@@ -759,21 +1000,25 @@ impl Store {
             if *id == e.id {
                 let rx = right - 32.0;
                 g.ring(rx, cy, 22.0, 5.0, color::FILL);
-                g.arc(rx, cy, 22.0, -1.5708, -1.5708 + 6.2832 * p.max(0.02), 5.0, color::BLUE);
+                g.arc(rx, cy, 22.0, -1.5708, -1.5708 + 6.2832 * p.max(0.02), 5.0, saranpod_ui::theme::accent());
                 g.rect(rx - 6.0, cy - 6.0, 12.0, 12.0, color::WHITE);
-                g.text(F::Semi, size::CAPTION, &format!("{}%", (p * 100.0) as u32), rx - 40.0, cy + 9.0, 0xa6ffffff, Align::Right);
+                g.text(F::Semi, size::CAPTION, &format!("{}%", (p * 100.0) as u32), rx - 40.0, cy + 9.0, color::TEXT_DIM, Align::Right);
                 return;
             }
         }
         let act = Self::action(e);
         let bw = g.fonts.width(F::Bold, size::CAPTION, act) + 48.0;
-        let col = if on && act != "Open" { color::BLUE } else { color::TEXT4 };
+        let col = if on && act != "Open" { saranpod_ui::theme::accent() } else { color::TEXT4 };
         g.pill(right - bw, cy - 26.0, bw, 52.0, 26.0, col);
         g.text(F::Bold, size::CAPTION, act, right - bw / 2.0, cy + 9.0, color::WHITE, Align::Center);
     }
 
     fn icon(&self, g: &mut Gfx, id: &str, x: f32, y: f32, s: f32) {
         let r = s * 0.23;
+        // Saran's own apps, as Home draws them
+        if let Some(key) = id.strip_prefix("os:") {
+            return crate::part_icon(g, key, self.icons.get(id), x, y, s);
+        }
         match self.icons.get(id) {
             Some(p) => g.image(p, x, y, s, s, r, 1.0),
             None => {
@@ -781,5 +1026,52 @@ impl Store {
                 g.glyph("apps", x + s / 2.0, y + s / 2.0, s * 0.45, DIM);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_in_apps_are_never_installed_or_removed() {
+        let mut st = Store { apps: parts(), ..Default::default() };
+        st.tab = Tab::Apps;
+        assert_eq!(st.apps.len(), PARTS.len());
+        for (i, e) in st.apps.clone().into_iter().enumerate() {
+            assert_eq!((st.section(&e), Store::action(&e)), (3, "Open"));
+            st.begin(e.clone());
+            assert!(st.busy.is_none(), "{}", e.id);
+            // X twice (Remove) on its page
+            st.sel = st.order().iter().position(|&o| o == i).unwrap();
+            st.page = true;
+            st.button(crate::B_X);
+            st.button(crate::B_X);
+            assert!(st.confirm.is_none() && !st.changed, "{}", e.id);
+            // it opens (the Store itself is open already)
+            st.button(crate::B_A);
+            assert_eq!(st.launch.take().is_some(), e.id != "os:storeapp");
+        }
+        // they are not on Today, nor among the updates
+        assert!(st.today_order().is_empty() && st.updates().is_empty());
+    }
+
+    #[test]
+    fn a_catalog_cannot_pretend_to_be_part_of_saran() {
+        let v = serde_json::json!({ "apps": [{ "id": "os:music", "name": "x" }, { "id": "ok-app", "name": "y" }] });
+        assert_eq!(parse(&v, true).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["ok-app"]);
+    }
+
+    #[test]
+    fn the_tabs_go_round() {
+        let mut st = Store::default();
+        let mut seen = vec![];
+        for _ in 0..3 {
+            seen.push(st.tab);
+            st.button(crate::B_R1);
+        }
+        assert_eq!((seen, st.tab), (vec![Tab::Today, Tab::Apps, Tab::Updates], Tab::Today));
+        st.button(crate::B_L1);
+        assert_eq!(st.tab, Tab::Updates);
     }
 }
