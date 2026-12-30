@@ -178,12 +178,13 @@ Saran's current map stays; apps never redefine the system keys.
 - Pictures, covers and icons are never changed. Anything else that must keep its greys holds
   `let _keep = mode::as_is();`: a switch's knob, the status bar, Now Playing, Weather's sky.
 - Names on the wallpaper stay white with their shadow in both modes, as on iPhone.
-- A widget is the same card on Home and on the Widgets page (`design::widget_card`).
+- A widget is the same card on Home and on the Widgets page (`design::widget_card`); Rounds has no card (§18).
 
 ### Home's pages and the wallpaper
 
-- Page 1 has the widgets, 11 apps and Settings; an extra page holds 24 apps. Hold A for edit
-  mode; an app carried past the edge goes to the next page or starts one; an empty page goes.
+- Page 1 has the widgets, 11 apps and Settings; an extra page holds 24 apps. An app stands where
+  it was put, with empty places between; nothing else moves for it unless its place is taken.
+  Hold A for edit mode; an app carried past the edge goes to the next page or starts one; an empty page goes.
 - The wallpaper is shown bright: dull colours lifted, skin and reds left nearly as they are.
   A name on the wallpaper has a soft shadow; nothing else is darkened for it.
 

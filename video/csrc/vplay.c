@@ -15,6 +15,9 @@
 #define ARATE 44100
 #define ABUF (ARATE * 2 * 3) /* 3 s of stereo samples */
 
+/* from libavutil/opt.h, which isn't among the headers here */
+int av_opt_set_int(void *obj, const char *name, int64_t val, int search_flags);
+
 typedef struct VP VP;
 typedef struct {
     VP *v;
@@ -34,6 +37,7 @@ struct VP {
     SwrContext *swr;
     int w, h; /* frame size handed out */
     double dur, start;
+    double next; /* no frame before this moment is shown (at most about 30 a second) */
     /* frames */
     uint8_t *fr[NFRAMES];
     double fpts[NFRAMES];
@@ -53,16 +57,29 @@ static AVStream *astream(VP *v) { return (v->afmt ? v->afmt : v->fmt)->streams[v
 
 static double ts(AVStream *s, int64_t t) { return t == AV_NOPTS_VALUE ? 0 : t * av_q2d(s->time_base); }
 
+/* the slots are ours: FFmpeg only borrows them */
+static void keep(void *o, uint8_t *data) { (void)o; (void)data; }
+
 static void put_frame(VP *v, AVFrame *f) {
     double pts = ts(v->fmt->streams[v->vi], f->best_effort_timestamp);
+    /* a 60 or 120 a second video: every second or fourth frame, or the Brick falls behind */
+    if (pts < v->next && pts > v->next - 1) return;
+    v->next = pts + 1 / 31.0;
     pthread_mutex_lock(&v->mu);
     while (v->fcount == NFRAMES && !v->stop) pthread_cond_wait(&v->cv, &v->mu);
     if (v->stop) { pthread_mutex_unlock(&v->mu); return; }
     int slot = (v->fhead + v->fcount) % NFRAMES;
     pthread_mutex_unlock(&v->mu);
-    uint8_t *dst[1] = { v->fr[slot] };
-    int stride[1] = { v->w * 4 };
-    sws_scale(v->sws, (const uint8_t * const *)f->data, f->linesize, 0, f->height, dst, stride);
+    /* onto the slot, in strips on every core (sws_scale alone uses one) */
+    AVFrame *d = av_frame_alloc();
+    d->width = v->w;
+    d->height = v->h;
+    d->format = AV_PIX_FMT_RGBA;
+    d->data[0] = v->fr[slot];
+    d->linesize[0] = v->w * 4;
+    d->buf[0] = av_buffer_create(v->fr[slot], v->w * v->h * 4, keep, NULL, 0);
+    sws_scale_frame(v->sws, d, f);
+    av_frame_free(&d);
     pthread_mutex_lock(&v->mu);
     v->fpts[slot] = pts;
     v->fcount++;
@@ -150,13 +167,26 @@ VP *vp_open(const char *url, const char *aurl, int box_w, int box_h, double star
     if (v->vi < 0) { strcpy(err, "no video in it"); vp_close(v); return NULL; }
     v->vdec = open_dec(v->fmt->streams[v->vi], 4);
     if (v->ai >= 0) v->adec = open_dec(astream(v), 1);
+    if (v->vdec && av_q2d(v->fmt->streams[v->vi]->avg_frame_rate) > 35) {
+        v->vdec->skip_loop_filter = AVDISCARD_ALL;
+        v->vdec->skip_frame = AVDISCARD_NONREF; /* the frames no other frame needs */
+    }
     if (!v->vdec) { strcpy(err, "can't decode this video"); vp_close(v); return NULL; }
     v->dur = v->fmt->duration > 0 ? v->fmt->duration / (double)AV_TIME_BASE : 0;
     int sw = v->vdec->width, sh = v->vdec->height;
     double k = (double)box_w / sw < (double)box_h / sh ? (double)box_w / sw : (double)box_h / sh;
     v->w = ((int)(sw * k)) & ~1;
     v->h = ((int)(sh * k)) & ~1;
-    v->sws = sws_getContext(sw, sh, v->vdec->pix_fmt, v->w, v->h, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+    v->sws = sws_alloc_context();
+    av_opt_set_int(v->sws, "srcw", sw, 0);
+    av_opt_set_int(v->sws, "srch", sh, 0);
+    av_opt_set_int(v->sws, "src_format", v->vdec->pix_fmt, 0);
+    av_opt_set_int(v->sws, "dstw", v->w, 0);
+    av_opt_set_int(v->sws, "dsth", v->h, 0);
+    av_opt_set_int(v->sws, "dst_format", AV_PIX_FMT_RGBA, 0);
+    av_opt_set_int(v->sws, "sws_flags", SWS_BILINEAR, 0);
+    av_opt_set_int(v->sws, "threads", 4, 0);
+    if (sws_init_context(v->sws, NULL, NULL) < 0) { strcpy(err, "can't show this video"); vp_close(v); return NULL; }
     for (int i = 0; i < NFRAMES; i++) v->fr[i] = malloc(v->w * v->h * 4);
     v->ab = malloc(ABUF * 2);
     if (v->adec) {

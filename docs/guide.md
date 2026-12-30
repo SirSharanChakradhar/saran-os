@@ -24,6 +24,7 @@ What everything does and how to set it up. New here? Start with [installing it](
 - **Your Immich photos** are a tab in Gallery (L1/R1). Add your server and an API key in Settings ›
   Accounts; a key that may only read and view (`asset.read`, `asset.view`) is enough to look.
   With `asset.delete` as well, X pressed twice on an open photo moves it to Immich's trash.
+  A on a video plays it, sound and all.
 - **Four looks** for every card and panel (Settings › Appearance): **Glass**, **Noir** (black
   cards with a thin bright rim), **Liquid Clear** (clear glass that bends the wallpaper at its edges) and **Liquid Tinted** (the same, darker).
 
@@ -31,12 +32,16 @@ What everything does and how to set it up. New here? Start with [installing it](
 
 Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 
-- **Move**: A picks up a widget or an app, the D-pad moves it, A puts it down. A widget can go
-  anywhere, up or down; the apps make room. Past the left or right edge is the next page, and
+- **Move**: A picks up a widget or an app, the D-pad moves it, A puts it down. An app goes to
+  any place, with empty ones between if you like (outlines show where it can go), and the others
+  stay where they are. A widget can go anywhere, up or down; the apps make room. Past the left or right edge is the next page, and
   past the last page a new one.
 - **On a widget**: X makes it small or big, Y changes it to another, START takes it off Home
   (Music stays). Add widgets from the Widgets page (D-pad left): Y on one puts it on Home.
-- **On an app**: X takes it off Home (it stays in the App Library), Y adds one.
+- **On an app**: X takes it off Home (it stays in the App Library), Y adds one. Settings can move too, but not off
+  the first page.
+- **Rounds** is a widget of small circles: battery, weather, the date and the moon; big, also UV,
+  humidity, the SD card and your next alarm.
 
 ## Leaving an app open
 
@@ -147,7 +152,7 @@ the catalog's SHA-256 and swapped in only once it is complete; X twice removes a
 | Wi-Fi Scanner | Networks around you: signal, channel, band, security, and crowded channels |
 | Radio | Internet radio from the free [Radio Browser](https://www.radio-browser.info) directory: top stations in your country, All India Radio (Akashvani, when the country is India), your languages and genres, recent ones. Plays in Saran Music's background player (Home and Control Centre show it, marked LIVE) |
 | Podcasts | Top shows in your country, search and topics from the free iTunes podcast directory. Subscribe to shows; episodes play in Saran Music's background player, straight from each show's own feed |
-| Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. Needs `server=` in `Saran/Data/videos.cfg` |
+| Videos | YouTube through your own [Invidious](https://invidious.io) server (with invidious-companion): search, trending and your topics, full screen at 480p. The server finds the video; the Brick streams it straight from YouTube where YouTube allows that. Needs `server=` in `Saran/Data/videos.cfg` |
 | Bluetooth Scanner | Bluetooth devices around you, closest first, with their kind and maker. It only listens |
 
 The lists in these apps leave out anything with a word, phrase or web site you put in

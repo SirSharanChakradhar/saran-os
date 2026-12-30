@@ -1,4 +1,5 @@
-//! Your own Invidious server: it fetches videos from YouTube, the Brick only talks to it.
+//! Your own Invidious server finds a video's address; the Brick then streams it straight from
+//! YouTube, like a phone. Only when YouTube refuses that does it come through the server.
 use saran_apps::{agent, get_json};
 use serde_json::Value;
 use std::time::Duration;
@@ -57,11 +58,15 @@ impl Invidious {
         format!("{}/latest_version?id={id}&itag={itag}&local=true", self.base)
     }
 
-    /// The video's and its sound's addresses, through the server (H.264 + AAC, which the
-    /// Brick decodes): the two separate streams, or one file where YouTube has only that.
+    /// The video's and its sound's addresses (H.264 + AAC, which the Brick decodes): the two
+    /// separate streams, or one file where YouTube has only that. Straight from YouTube; a
+    /// piece YouTube refuses comes through the server.
     pub fn clip(&self, id: &str) -> Result<Clip, String> {
         let v = self.api(&format!("videos/{id}?local=true"))?;
-        self.pick(id, &v).ok_or_else(|| "No version of this video the Brick can play".into())
+        let c = self.pick(id, &v).ok_or("No version of this video the Brick can play")?;
+        let sound = c.sound.clone().map(|s| std::thread::spawn(move || straight(&s)));
+        let url = straight(&c.url);
+        Ok(Clip { url, sound: sound.map(|t| t.join().unwrap_or_else(|_| c.sound.clone().unwrap_or_default())), ..c })
     }
 
     fn pick(&self, id: &str, v: &Value) -> Option<Clip> {
@@ -90,6 +95,43 @@ impl Invidious {
         }
         saranpod_ui::cast::share_url(&fin, clen, "video/mp4").ok_or_else(|| "Couldn't share the video on the Wi-Fi".to_string())
     }
+}
+
+/// The address on the Brick for a stream of the server's (`url`, with local=true): its bytes
+/// come straight from YouTube, or through the server when that fails.
+fn straight(url: &str) -> String {
+    let a = ureq::AgentBuilder::new().redirects(0).timeout_connect(Duration::from_secs(4)).timeout_read(Duration::from_secs(10)).build();
+    let google = find(&a, &url.replace("&local=true", ""));
+    if google.is_none() {
+        return url.to_string();
+    }
+    let (home, google) = (url.to_string(), std::sync::Mutex::new(google));
+    let ask = move |from: u64, to: u64| {
+        let range = format!("bytes={from}-{to}");
+        let now = google.lock().unwrap().clone();
+        if let Some(u) = now {
+            match a.get(&u).set("Range", &range).call() {
+                Ok(r) if r.status() == 206 => return Ok(r),
+                _ => *google.lock().unwrap() = None, // refused, or its time is up
+            }
+        }
+        agent().get(&home).set("Range", &range).call().map_err(|e| e.to_string())
+    };
+    crate::relay::address(std::sync::Arc::new(ask)).unwrap_or_else(|_| url.to_string())
+}
+
+/// YouTube's own address of a stream, once it has answered. Never anybody else's.
+fn find(a: &ureq::Agent, start: &str) -> Option<String> {
+    let mut u = url::Url::parse(start).ok()?;
+    for _ in 0..6 {
+        let r = a.get(u.as_str()).set("Range", "bytes=0-1").call().ok()?;
+        match r.status() {
+            206 => return (u.scheme() == "https" && u.host_str()?.ends_with(".googlevideo.com")).then(|| u.to_string()),
+            300..=399 => u = u.join(r.header("location")?).ok()?,
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// Where an address really leads: the server answers with redirects, which TVs don't follow.

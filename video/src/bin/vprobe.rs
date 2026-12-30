@@ -1,7 +1,19 @@
 //! Test: decode the first frames of a video and report the speed (no screen, no sound).
+//! vprobe <address> [<sound's address>] | immich <id> | youtube <server> <id>
 fn main() {
     let url = std::env::args().nth(1).expect("url");
-    let audio = std::env::args().nth(2);
+    let arg = |i| std::env::args().nth(i);
+    let t = std::time::Instant::now();
+    let found = match url.as_str() {
+        "immich" => saran_video::immich::open(&arg(2).expect("id")).map(|u| (u, None)),
+        "youtube" => saran_video::invidious::Invidious::new(&arg(2).expect("server"), 480).clip(&arg(3).expect("id")).map(|c| (c.url, c.sound)),
+        _ => Ok((url, arg(2))),
+    };
+    let (url, audio) = match found {
+        Ok(f) => f,
+        Err(e) => return println!("not found: {e}"),
+    };
+    println!("found in {:.1}s, through the relay: {}", t.elapsed().as_secs_f32(), url.starts_with("http://127.0.0.1"));
     let t = std::time::Instant::now();
     let v = match saran_video::Video::open(&url, audio.as_deref(), 1024, 768, 0.0) {
         Ok(v) => v,

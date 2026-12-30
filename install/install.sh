@@ -13,6 +13,8 @@ echo "Saran OS install, $(date)"
 fail() { echo "FAILED: $1"; sync; exit 1; }
 [ "$(uname -m)" = "aarch64" ] || fail "this isn't an aarch64 device"
 [ -f /usr/trimui/bin/runtrimui.sh ] || fail "no /usr/trimui/bin/runtrimui.sh: this isn't TrimUI firmware"
+# (a Smart Pro has the same chip but another screen and buttons)
+grep -q "Trimui Brick" /usr/trimui/bin/MainUI || fail "this isn't a TrimUI Brick: Saran OS is only for the Brick"
 [ -x "$SRC/SaranPod.pak/saranpod-shell" ] || [ -f "$SRC/SaranPod.pak/saranpod-shell" ] || fail "the package is incomplete"
 grep -q " /mnt/UDISK " /proc/mounts || fail "internal storage (/mnt/UDISK) isn't mounted"
 
