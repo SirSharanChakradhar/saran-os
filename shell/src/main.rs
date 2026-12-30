@@ -3829,7 +3829,13 @@ fn main() {
     let joy = sdl.joystick().expect("joystick");
     let _sticks: Vec<_> = (0..joy.num_joysticks().unwrap_or(0)).filter_map(|i| joy.open(i).ok()).collect();
     let win = video.window("SaranPod", W, H).fullscreen_desktop().build().expect("window");
+    if let Some(p) = &left {
+        saranpod_hw::fb::put(p); // (the window cleared it: no black blink)
+    }
     let mut canvas = win.into_canvas().accelerated().present_vsync().build().expect("canvas");
+    if let Some(p) = &left {
+        saranpod_hw::fb::put(p);
+    }
     log(&format!("renderer: {}", canvas.info().name));
     let tc = canvas.texture_creator();
     let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");

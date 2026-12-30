@@ -21,10 +21,25 @@ pub fn screen() -> Option<Vec<u8>> {
 /// Brick may have been locked meanwhile.
 pub const WALL: &str = "/tmp/saran-wall.raw";
 
+/// Red first to blue first.
+fn turned(rgba: &[u8]) -> Vec<u8> {
+    rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()
+}
+
+/// Put a picture (red first) on the screen without a window: opening one clears the screen.
+pub fn put(rgba: &[u8]) {
+    let Some((stride, at)) = page().filter(|p| p.0 == SCREEN.0 * 4 && rgba.len() == p.0 * SCREEN.1) else { return };
+    let Ok(f) = std::fs::OpenOptions::new().write(true).open("/dev/fb0") else { return };
+    // both pages: which one shows next is up to the driver
+    let b = turned(rgba);
+    for at in [at, if at == 0 { (stride * SCREEN.1) as u64 } else { 0 }] {
+        let _ = std::os::unix::fs::FileExt::write_all_at(&f, &b, at);
+    }
+}
+
 /// Keep a picture (red first) the way the screen's memory has it.
 pub fn keep_wall(rgba: &[u8]) {
-    let b: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-    let _ = std::fs::write(format!("{WALL}.new"), b).and_then(|_| std::fs::rename(format!("{WALL}.new"), WALL));
+    let _ = std::fs::write(format!("{WALL}.new"), turned(rgba)).and_then(|_| std::fs::rename(format!("{WALL}.new"), WALL));
 }
 
 /// The same as a plain picture, red first and opaque; None when it is all black.
