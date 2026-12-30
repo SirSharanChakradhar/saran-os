@@ -19,6 +19,8 @@ pub mod color {
     pub const TEXT3: u32 = 0x4dffffff;
     pub const TEXT4: u32 = 0x2effffff;
     pub const BLACK: u32 = 0xff000000;
+    /// StandBy's large figures
+    pub const CREAM: u32 = 0xfffffdf0;
     /// The colour bits without alpha (a mask).
     pub const RGB: u32 = 0x00ffffff;
     /// See-through white fills: a highlight (FILL) and a softer one (FILL2).
@@ -115,6 +117,8 @@ pub mod size {
     /// A button's letter inside its badge (a symbol, not reading text).
     /// The lock screen's clocks.
     pub const CLOCK_XL: f32 = 230.0;
+    /// StandBy's four figures
+    pub const NUMERAL: f32 = 430.0;
     pub const CLOCK_L: f32 = 190.0;
     pub const CLOCK_M: f32 = 120.0;
     pub const CLOCK_S: f32 = 96.0;

@@ -3098,7 +3098,8 @@ fn draw_standby(g: &mut Gfx, app: &mut App) {
         let _ = saranpod_ui::nowplaying::draw(g, &app.sys, 13, &np);
         return;
     }
-    saranpod_ui::standby::draw(g);
+    let wp = wallpaper(app, None);
+    saranpod_ui::standby::draw(g, wp.as_deref(), app.theme.accent);
 }
 
 fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {

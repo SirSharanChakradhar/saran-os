@@ -86,8 +86,9 @@ are used once, in place of these defaults.
 |---|---|---|
 | `look` | `glass` | `glass`, `noir` or `liquid` |
 | `accent` | `red` | Accent colour |
+| `standby-face` | `Calendar` | StandBy's clock: `Calendar`, `Oversized`, `Bubbles` |
 | `lock-theme` | `Glass` | The lock screen's clock: `Glass`, `White`, `Accent`, `Two-Tone`, `Light` |
-| `lock-layout` | `Centre` | Where things are on it: `Centre`, `Large`, `Stacked`, `Corner`, `Cover` |
+| `lock-layout` | `Centre` | Where things are on it: `Centre`, `Large`, `Stacked`, `Corner`, `Cover`, `Duo` |
 | `lock-after` | `60` | Seconds the screen may be off before the passcode is needed: `0`, `60`, `300`, `900`, `3600`, `14400` |
 | `reduce-motion` | *(absent)* | While this file is there, screens fade instead of growing and sliding (Settings › Display) |
 | `love` | `heart` | How a loved song is marked: `heart` or `star` |

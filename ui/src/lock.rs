@@ -118,7 +118,7 @@ pub fn set_after(i: usize) {
 /// The lock screen (Settings › System): how its clock looks, and where things are. Every
 /// theme works with every layout.
 pub const THEMES: [&str; 5] = ["Glass", "White", "Accent", "Two-Tone", "Light"];
-pub const LAYOUTS: [&str; 5] = ["Centre", "Large", "Stacked", "Corner", "Cover"];
+pub const LAYOUTS: [&str; 6] = ["Centre", "Large", "Stacked", "Corner", "Cover", "Duo"];
 
 fn chosen(file: &str, all: &[&str]) -> usize {
     std::fs::read_to_string(conf::settings(file)).ok().and_then(|t| all.iter().position(|s| *s == t.trim())).unwrap_or(0)
@@ -358,6 +358,25 @@ impl Pad {
                 g.text(F::Semi, size::TITLE3, &day, left, 336.0, color::WHITE, Align::Left);
                 digits(g, theme, size::CLOCK_M, h, m, left, 446.0, Align::Left);
                 card(g, left - 8.0, 680.0);
+            }
+            "Duo" => {
+                // the clock high on the left, two round widgets down the right edge
+                padlock(g, left + 14.0, 58.0, 34.0);
+                digits(g, theme, size::CLOCK_XL, h, m, left, 290.0, Align::Left);
+                let (r, x) = (70.0, W as f32 - left - 70.0);
+                let (pct, charging) = saranpod_hw::battery();
+                let c = if charging || pct > 20 { color::GREEN } else { color::RED };
+                let top = -std::f32::consts::FRAC_PI_2;
+                g.glass(x - r, 106.0, 2.0 * r, 2.0 * r, r);
+                g.ring(x, 106.0 + r, r - 15.0, 9.0, color::FILL);
+                g.arc(x, 106.0 + r, r - 15.0, top, top + std::f32::consts::TAU * pct.clamp(1, 100) as f32 / 100.0, 9.0, c);
+                g.text(F::Bold, size::TITLE3, &pct.to_string(), x, 106.0 + r + 13.0, color::WHITE, Align::Center);
+                // ("Wednesday, 30 December")
+                let (week, date) = day.split_once(", ").unwrap_or((&day, ""));
+                g.glass(x - r, 270.0, 2.0 * r, 2.0 * r, r);
+                g.text(F::Bold, size::CAPTION, &week.chars().take(3).collect::<String>().to_uppercase(), x, 270.0 + r - 18.0, crate::theme::accent_on_dark(), Align::Center);
+                g.text(F::Bold, size::TITLE1, date.split(' ').next().unwrap_or(""), x, 270.0 + r + 34.0, color::WHITE, Align::Center);
+                card(g, 172.0, 680.0);
             }
             "Cover" if song.is_some() => {
                 digits(g, theme, size::CLOCK_S, h, m, cx, 112.0, Align::Center);

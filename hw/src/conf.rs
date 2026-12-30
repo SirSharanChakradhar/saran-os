@@ -36,6 +36,8 @@ pub const LOOK: &str = "look";
 pub const ACCENT: &str = "accent";
 /// how a loved song is marked: heart or star
 pub const LOVE: &str = "love";
+/// StandBy's clock (ui/src/standby.rs, FACES)
+pub const STANDBY_FACE: &str = "standby-face";
 pub const LOCK_AFTER: &str = "lock-after";
 pub const LOCK_THEME: &str = "lock-theme";
 pub const LOCK_LAYOUT: &str = "lock-layout";

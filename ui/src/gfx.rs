@@ -224,6 +224,8 @@ pub struct Fonts {
     pub semi: Font,
     pub med: Font,
     cache: HashMap<(u8, char, u32), (fontdue::Metrics, Vec<u8>)>,
+    file: Vec<u8>,                     // the medium weight's file, for
+    fine: std::cell::OnceCell<Font>, // the same with finer curves: figures that fill the screen
     dir: String,
     /// script fallbacks (Noto), loaded the first time a title needs them
     fallback: Vec<(u32, u32, &'static str, std::cell::OnceCell<Option<(Font, Font)>>)>,
@@ -417,17 +419,20 @@ impl Fonts {
         } else {
             ["default", "figtree", "inter"].iter().map(|f| format!("{dir}/{f}")).find(|d| has(d)).unwrap_or_else(|| dir.to_string())
         };
-        let ld = |n: &str| {
+        let read = |n: &str| {
             let stem = n.trim_end_matches(".otf");
-            let b = std::fs::read(format!("{main}/{stem}.otf"))
+            std::fs::read(format!("{main}/{stem}.otf"))
                 .or_else(|_| std::fs::read(format!("{main}/{stem}.ttf")))
                 .or_else(|_| std::fs::read(format!("{dir}/{stem}.otf")))
                 .or_else(|_| std::fs::read(format!("{dir}/default/{stem}.otf")))
-                .unwrap_or_else(|_| panic!("font {n}"));
-            Font::from_bytes(b, FontSettings::default()).expect("font")
+                .unwrap_or_else(|_| panic!("font {n}"))
         };
+        let ld = |n: &str| Font::from_bytes(read(n), FontSettings::default()).expect("font");
         let fallback = FALLBACK.iter().map(|&(a, b, n)| (a, b, n, std::cell::OnceCell::new())).collect();
-        Fonts { bold: ld("bold.otf"), semi: ld("semibold.otf"), med: ld("medium.otf"), cache: HashMap::new(), dir: dir.to_string(), fallback }
+        Fonts { bold: ld("bold.otf"), semi: ld("semibold.otf"), med: ld("medium.otf"), cache: HashMap::new(), file: read("medium.otf"), fine: Default::default(), dir: dir.to_string(), fallback }
+    }
+    fn fine(&self) -> &Font {
+        self.fine.get_or_init(|| Font::from_bytes(self.file.as_slice(), FontSettings { scale: crate::design::size::NUMERAL, ..Default::default() }).expect("font"))
     }
     fn primary(&self, f: F) -> &Font {
         match f {
@@ -1246,7 +1251,8 @@ impl Gfx {
         for c in s.chars() {
             let key = (key_f, c, sz);
             if !self.fonts.cache.contains_key(&key) {
-                let g = self.fonts.font_for(f, c).rasterize(c, rsize);
+                let font = if rsize > 300.0 && c.is_ascii_digit() { self.fonts.fine() } else { self.fonts.font_for(f, c) };
+                let g = font.rasterize(c, rsize);
                 self.fonts.cache.insert(key, g);
             }
             let (m, cov) = &self.fonts.cache[&key];

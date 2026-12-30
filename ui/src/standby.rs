@@ -2,7 +2,9 @@
 //! analog clock and this month's calendar on black, like a phone on its stand at night.
 use crate::design::size;
 use crate::design::color;
-use crate::gfx::{self, Align, Gfx, F};
+use crate::gfx::{self, Align, Gfx, F, H, W};
+use saranpod_hw::conf;
+use tiny_skia::Pixmap;
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -15,9 +17,115 @@ fn now() -> (i32, i32, i32, libc::tm) {
     }
 }
 
+/// Settings › Display › StandBy clock.
+pub const FACES: [&str; 3] = ["Calendar", "Oversized", "Bubbles"];
+
+pub fn face() -> usize {
+    std::fs::read_to_string(conf::settings(conf::STANDBY_FACE)).ok().and_then(|t| FACES.iter().position(|f| *f == t.trim())).unwrap_or(0)
+}
+
+pub fn set_face(i: usize) {
+    let _ = std::fs::write(conf::settings(conf::STANDBY_FACE), FACES[i.min(FACES.len() - 1)]);
+}
+
+/// "WED 30", low in the corner of the plain faces.
+fn day(g: &mut Gfx, tm: &libc::tm) {
+    const DAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    g.text(F::Semi, size::BODY, &format!("{} {}", DAYS[tm.tm_wday as usize % 7], tm.tm_mday), 48.0, H as f32 - 44.0, color::WHITE, Align::Left);
+    g.text(F::Semi, size::BODY, crate::ampm(), W as f32 - 48.0, H as f32 - 44.0, color::WHITE, Align::Right);
+}
+
+/// 12, 3, 6 and 9 as large as the screen takes, the hands over them in the accent colour.
+fn oversized(g: &mut Gfx, accent: u32) {
+    g.fill(color::RAISED);
+    let (h, m, sec, tm) = now();
+    let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
+    for (n, dx, base) in [("12", 0.0, 352.0), ("9", -262.0, 528.0), ("3", 262.0, 528.0), ("6", 0.0, 712.0)] {
+        g.text(F::Med, size::NUMERAL, n, cx + dx, base, color::CREAM, Align::Center);
+    }
+    let tau = std::f32::consts::TAU;
+    let mut hand = |turn: f32, from: f32, to: f32, w: f32, c: u32| {
+        let (sx, sy) = ((turn * tau).sin(), -(turn * tau).cos());
+        g.line(&[(cx + sx * from, cy + sy * from), (cx + sx * to, cy + sy * to)], w, c);
+    };
+    for (turn, len) in [(((h % 12) as f32 + m as f32 / 60.0) / 12.0, 190.0), ((m as f32 + sec as f32 / 60.0) / 60.0, 320.0)] {
+        hand(turn, 0.0, 70.0, 8.0, accent);
+        hand(turn, 70.0, len, 24.0, accent);
+    }
+    hand(sec as f32 / 60.0, -26.0, 350.0, 4.0, color::RED);
+    g.circle(cx, cy, 11.0, accent);
+    g.circle(cx, cy, 5.0, color::RED);
+    day(g, &tm);
+}
+
+/// A shape's outline from its round corners: (centre, radius, where the arc starts and ends
+/// in quarter turns, clockwise from the right).
+fn outline(corners: &[(f32, f32, f32, f32, f32)]) -> Vec<(f32, f32)> {
+    let q = std::f32::consts::FRAC_PI_2;
+    corners.iter().flat_map(|&(x, y, r, a, b)| (0..=16).map(move |i| {
+        let t = (a + (b - a) * i as f32 / 16.0) * q;
+        (x + t.cos() * r, y + t.sin() * r)
+    })).collect()
+}
+
+/// A box with its own radius at the left and at the right corners.
+fn boxy(x0: f32, y0: f32, x1: f32, y1: f32, left: f32, right: f32) -> Vec<(f32, f32)> {
+    outline(&[(x1 - right, y1 - right, right, 0.0, 1.0), (x0 + left, y1 - left, left, 1.0, 2.0), (x0 + left, y0 + left, left, 2.0, 3.0), (x1 - right, y0 + right, right, 3.0, 4.0)])
+}
+
+/// A capsule from one point to another.
+fn capsule(a: (f32, f32), b: (f32, f32), r: f32) -> Vec<(f32, f32)> {
+    let t = (b.1 - a.1).atan2(b.0 - a.0) / std::f32::consts::FRAC_PI_2;
+    outline(&[(b.0, b.1, r, t - 1.0, t + 1.0), (a.0, a.1, r, t + 1.0, t + 3.0)])
+}
+
+/// A figure built of a few simple shapes, in a cell 152 wide and 200 high.
+fn figure(n: i32) -> Vec<Vec<(f32, f32)>> {
+    let dot = |x: f32, y: f32| capsule((x, y), (x + 0.01, y), 32.0);
+    match n {
+        0 => vec![boxy(0.0, 0.0, 152.0, 200.0, 72.0, 72.0)],
+        1 => vec![dot(32.0, 52.0), boxy(76.0, 0.0, 148.0, 200.0, 36.0, 36.0)],
+        2 => vec![dot(32.0, 35.0), boxy(71.0, 0.0, 152.0, 129.0, 14.0, 62.0), boxy(0.0, 137.0, 152.0, 200.0, 31.0, 31.0)],
+        3 => vec![dot(32.0, 35.0), boxy(71.0, 0.0, 144.0, 96.0, 14.0, 48.0), dot(32.0, 165.0), boxy(71.0, 104.0, 152.0, 200.0, 14.0, 48.0)],
+        4 => vec![capsule((85.0, 30.0), (30.0, 158.0), 30.0), boxy(92.0, 85.0, 152.0, 200.0, 30.0, 30.0)],
+        5 => vec![boxy(0.0, 0.0, 146.0, 60.0, 14.0, 30.0), boxy(0.0, 68.0, 62.0, 124.0, 14.0, 28.0), boxy(70.0, 68.0, 152.0, 200.0, 14.0, 62.0), dot(32.0, 165.0)],
+        6 => vec![capsule((112.0, 28.0), (46.0, 42.0), 28.0), boxy(0.0, 78.0, 152.0, 200.0, 61.0, 61.0)],
+        7 => vec![boxy(0.0, 0.0, 152.0, 62.0, 31.0, 31.0), capsule((112.0, 101.0), (66.0, 170.0), 30.0)],
+        8 => vec![boxy(12.0, 0.0, 140.0, 90.0, 45.0, 45.0), boxy(0.0, 98.0, 152.0, 200.0, 51.0, 51.0)],
+        _ => vec![boxy(0.0, 0.0, 152.0, 122.0, 61.0, 61.0), capsule((106.0, 158.0), (40.0, 172.0), 28.0)],
+    }
+}
+
+/// Hours over minutes in clear glass shapes, on the wallpaper out of focus.
+fn bubbles(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
+    crate::widgets::backdrop(g, wall, accent, 0);
+    g.frost_behind();
+    let (h, m, _, tm) = now();
+    let h = if crate::ampm().is_empty() { h } else { (h + 11) % 12 + 1 };
+    let k = 1.6;
+    let (cw, ch, gap) = (152.0 * k, 200.0 * k, 36.0);
+    let (x0, y0) = ((W as f32 - 2.0 * cw - gap) / 2.0, (H as f32 - 2.0 * ch - gap) / 2.0);
+    for (i, n) in [h / 10, h % 10, m / 10, m % 10].into_iter().enumerate() {
+        let (x, y) = (x0 + (i % 2) as f32 * (cw + gap), y0 + (i / 2) as f32 * (ch + gap));
+        for shape in figure(n) {
+            let mut at: Vec<(f32, f32)> = shape.iter().map(|p| (x + p.0 * k, y + p.1 * k)).collect();
+            g.polygon(&at, color::FILL);
+            at.push(at[0]);
+            at.push(at[1]);
+            g.line(&at, 3.5, color::TEXT_SOFT);
+        }
+    }
+    day(g, &tm);
+}
+
 /// Draws the whole screen. Cheap enough to redraw once a second (for the second hand).
-pub fn draw(g: &mut Gfx) {
+pub fn draw(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
     let _keep = crate::mode::as_is();
+    match FACES[face()] {
+        "Oversized" => return oversized(g, accent),
+        "Bubbles" => return bubbles(g, wall, accent),
+        _ => {}
+    }
     g.fill(color::BLACK);
     let (h, m, sec, tm) = now();
     // ---- the clock

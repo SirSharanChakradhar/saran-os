@@ -721,6 +721,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("datefmt", "Date format", Ctl::Popup(app.cfg.datefmt, DATE_FORMATS.to_vec(), vec![])),
                     row("clocks", "Clock widgets", Ctl::Toggle(app.cfg.clocks)),
                     row("standby", "StandBy while charging", Ctl::Toggle(app.cfg.standby)),
+                    row("standby-face", "StandBy clock", Ctl::Popup(saranpod_ui::standby::face(), saranpod_ui::standby::FACES.to_vec(), vec![])),
                     row("standby_off", "StandBy screen off", Ctl::Popup(app.cfg.standby_off, crate::STANDBY_OFF.iter().map(|a| a.0).collect(), vec![])),
                     row("world", "World Clock city", Ctl::Popup(zones().iter().position(|z| z.0 == app.cfg.world).unwrap_or(0), zones().iter().map(|z| z.1).collect(), vec![])),
                 ],
@@ -1437,6 +1438,7 @@ fn choose(app: &mut App, key: &str, i: usize) {
             app.cfg.save();
         }
         "filter" => filter::set(filter::Filter { kind: i, ..filter::get() }),
+        "standby-face" => saranpod_ui::standby::set_face(i),
         "lock-theme" => saranpod_ui::lock::set_theme(i),
         "lock-layout" => saranpod_ui::lock::set_layout(i),
         "pass-after" => saranpod_ui::lock::set_after(i),

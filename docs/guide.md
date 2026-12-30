@@ -58,7 +58,7 @@ buttons (↑ ↓ ← → A B X Y L1 R1), so there is nothing to type.
 - Home and Music ask for it when the Brick starts, and after the screen was off for longer than
   **Require passcode** allows: at once, or after 1, 5 or 15 minutes, 1 hour or 4 hours.
 - **Lock screen**, just below, has a theme for the clock (Glass, White, Accent, Two-Tone, Light) and a
-  layout (Centre, Large, Stacked, Corner, Cover). Any theme goes with any layout.
+  layout (Centre, Large, Stacked, Corner, Cover, Duo). Any theme goes with any layout.
 - The lock screen shows the time and what is playing; START plays and pauses it. Your first press of
   the code brings up its page.
 - Home asks for it before it opens an app that is new here: one copied onto the card since you chose
