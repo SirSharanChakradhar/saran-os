@@ -80,6 +80,7 @@ enum Row {
     Menu(&'static str, &'static str, &'static str), // title, action, glyph
     Play,
     Shuffle,
+    Download,
     E(Entry),
 }
 
@@ -246,8 +247,17 @@ enum Msg {
     Hero(u64, Option<Entry>),
     /// an album's songs to play (true: shuffled)
     PlayAlbum(Result<Vec<Entry>, String>, bool),
-    /// a download's progress for the toast; true when it is all done
-    Dl(String, bool),
+    /// a download got to song .0 of .1
+    DlAt(usize, usize),
+    /// a download is over, and how it went
+    Dl(String),
+}
+
+/// The download going on: the page it is for, and how far it is.
+struct DlNow {
+    title: String,
+    at: usize,
+    of: usize,
 }
 
 struct App {
@@ -280,8 +290,8 @@ struct App {
     flow_keys: HashSet<String>, // the covers Album Flow shows now
     dl: HashSet<String>,        // downloaded songs (api::local::download_name, lower case)
     y_down: Option<Instant>,    // Y held: a tap loves, a hold downloads
-    dl_busy: bool,
-    dl_stop: std::sync::Arc<std::sync::atomic::AtomicBool>, // B sets it: the download stops
+    dl_busy: Option<DlNow>,
+    dl_stop: std::sync::Arc<std::sync::atomic::AtomicBool>, // the button (or Y held) again: the download stops
     leave: bool, // Home was asked for: hide behind it, or end
     top: bool, // focus is on the playing song's cover in the top bar (Up from the first row)
     tab: usize, // the library's tab (look::TABS), L1/R1 at the top level
@@ -566,6 +576,7 @@ impl App {
                     self.play(songs, 0);
                 }
             }
+            Row::Download => self.download(),
             Row::E(e) => match e.kind {
                 Kind::Playlist => self.open(e.title, e.cover, Load::Playlist(e.id), true),
                 Kind::Artist => self.open(e.title, e.cover, Load::Artist(e.id), false),
@@ -678,11 +689,19 @@ impl App {
     }
 
     /// Y held: save the chosen song, album or playlist (or this page's songs) to the SD card.
+    /// Asked again while one goes on, that one stops.
     fn download(&mut self) {
-        if self.dl_busy {
-            return self.toast("Already downloading");
-        }
         let p = self.stack.last().unwrap();
+        if let Some(d) = &self.dl_busy {
+            // the button of another page doesn't stop this one's
+            if matches!(p.rows.get(p.st.sel), Some(Row::Download)) && d.title != p.title {
+                let t = format!("{} is still downloading", d.title);
+                return self.toast(&t);
+            }
+            self.dl_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            return self.toast("Stopping download…");
+        }
+        let mut title = p.title.clone();
         enum What {
             Songs(Vec<Song>),
             Album(String),
@@ -690,14 +709,21 @@ impl App {
         }
         let what = match p.rows.get(p.st.sel) {
             Some(Row::E(Entry { kind: Kind::Song(sg), .. })) => What::Songs(vec![sg.clone()]),
-            Some(Row::E(Entry { kind: Kind::Album, id, .. })) => What::Album(id.clone()),
-            Some(Row::E(Entry { kind: Kind::Playlist, id, .. })) => What::Playlist(id.clone()),
-            Some(Row::Play) | Some(Row::Shuffle) => What::Songs(p.songs()),
+            Some(Row::E(Entry { kind: Kind::Album, id, title: t, .. })) => {
+                title = t.clone();
+                What::Album(id.clone())
+            }
+            Some(Row::E(Entry { kind: Kind::Playlist, id, title: t, .. })) => {
+                title = t.clone();
+                What::Playlist(id.clone())
+            }
+            Some(Row::Play | Row::Shuffle | Row::Download) => What::Songs(p.songs()),
             _ => return self.toast("Hold Y on a song, album or playlist to download it"),
         };
-        self.dl_busy = true;
+        let one = matches!(&what, What::Songs(v) if v.len() == 1);
+        self.dl_busy = Some(DlNow { title: if one { String::new() } else { title }, at: 0, of: 0 });
         self.dl_stop.store(false, std::sync::atomic::Ordering::Relaxed);
-        self.toast("Downloading… B stops");
+        self.toast("Downloading…");
         let (srv, tx, stop) = (self.srv.clone(), self.tx.clone(), self.dl_stop.clone());
         std::thread::spawn(move || {
             let songs = match what {
@@ -706,23 +732,28 @@ impl App {
                 What::Playlist(id) => srv.playlist(&id).unwrap_or_default().into_iter().filter_map(|e| if let Kind::Song(s) = e.kind { Some(s) } else { None }).collect(),
             };
             let n = songs.len();
-            let (mut got, mut failed) = (0, 0);
+            let (mut got, mut failed, mut full) = (0, 0, false);
             for (i, sg) in songs.iter().enumerate() {
                 if stop.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                let _ = tx.send(Msg::Dl(format!("Downloading {} of {n} · B stops", i + 1), false));
+                let _ = tx.send(Msg::DlAt(i, n));
                 match srv.download(sg, &stop) {
                     Ok(true) => got += 1,
                     Ok(false) => {}
+                    Err(e) if e == api::FULL => {
+                        full = true;
+                        break;
+                    }
                     Err(_) => failed += 1,
                 }
             }
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = tx.send(Msg::Dl(format!("Download stopped · {got} saved"), true));
+                let _ = tx.send(Msg::Dl(format!("Download stopped · {got} saved")));
                 return;
             }
             let msg = match (got, failed) {
+                _ if full => format!("{} · {got} of {n} saved", api::FULL),
                 (0, 0) => "Already on this Brick".to_string(),
                 (g, 0) => format!("Downloaded {g} song{}", if g == 1 { "" } else { "s" }),
                 (g, f) => format!("Downloaded {g}, {f} failed"),
@@ -730,7 +761,7 @@ impl App {
             if got > 0 {
                 saranpod_ui::notify::post("Music", "down", &msg, "Saved to the Downloaded list");
             }
-            let _ = tx.send(Msg::Dl(msg, true));
+            let _ = tx.send(Msg::Dl(msg));
         });
     }
 
@@ -764,7 +795,7 @@ fn rows_for(app: &mut App) -> Vec<wd::Row> {
     for r in rows {
         out.push(match r {
             Row::Menu(t, a, g) => wd::Row::new(Icon::Glyph(g), t).chevron(!matches!(a, "shuffle")),
-            Row::Play | Row::Shuffle => wd::Row::new(Icon::None, ""),
+            Row::Play | Row::Shuffle | Row::Download => wd::Row::new(Icon::None, ""),
             Row::E(e) => {
                 let artist = matches!(e.kind, Kind::Artist);
                 let rad = if artist { 29.0 } else { 10.0 };
@@ -790,6 +821,7 @@ fn music_rail(g: &mut Gfx, app: &mut App) {
     let open = match app.stack.last().and_then(|p| p.rows.get(p.st.sel)) {
         Some(Row::E(Entry { kind: Kind::Song(_), .. })) | Some(Row::Play) => ("play", "Play"),
         Some(Row::Shuffle) => ("shuffle", "Shuffle"),
+        Some(Row::Download) => ("down", "Download"),
         _ => ("apps", "Open"),
     };
     let depth = app.stack.len();
@@ -892,6 +924,7 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
             Row::Menu(t, a, _) => (t.to_string(), String::new(), *a != "shuffle", false, (false, false)),
             Row::Play => ("Play".to_string(), String::new(), false, false, (false, false)),
             Row::Shuffle => ("Shuffle".to_string(), String::new(), false, false, (false, false)),
+            Row::Download => ("Download".to_string(), String::new(), false, false, (false, false)),
             Row::E(e) => {
                 let song = matches!(e.kind, Kind::Song(_));
                 let playing = matches!(&e.kind, Kind::Song(s) if s.id == current);
@@ -929,6 +962,40 @@ fn draw_list(g: &mut Gfx, app: &mut App) {
     if !app.sys.wifi() && !api::no_server() {
         wd::no_wifi(g, "No Wi-Fi · only songs on this Brick play");
     }
+}
+
+/// Download under Play: it fills as the songs come in (A stops it), and says so once they are here.
+fn download_button(g: &mut Gfx, app: &App, (x, y, w, h): (f32, f32, f32, f32), on: bool) {
+    let p = app.stack.last().unwrap();
+    let songs = p.songs();
+    let here = songs.iter().filter(|s| app.is_dl(s)).count();
+    let busy = app.dl_busy.as_ref().filter(|d| d.title == p.title);
+    let r = h / 2.0;
+    if on {
+        saranpod_ui::design::focus(g, x, y, w, h, r);
+    }
+    g.pill(x, y, w, h, r, color::FILL);
+    let (glyph, label) = match busy {
+        Some(d) => {
+            let f = if d.of > 0 { d.at as f32 / d.of as f32 } else { 0.0 };
+            let (lx, lw) = (x + 36.0, w - 72.0);
+            g.pill(lx, y + h - 14.0, lw, 5.0, 2.5, color::TEXT3);
+            if f > 0.0 {
+                g.pill(lx, y + h - 14.0, (lw * f).max(5.0), 5.0, 2.5, saranpod_ui::theme::accent());
+            }
+            ("", if d.of > 0 { format!("{} of {}", d.at + 1, d.of) } else { "Starting…".to_string() })
+        }
+        None if here == songs.len() => ("check", "Downloaded".to_string()),
+        None => ("down", if here > 0 { "Get the rest" } else { "Download" }.to_string()),
+    };
+    let tw = g.fonts.width(F::Semi, size::BODY, &label);
+    let (gx, cy) = (x + (w - tw - 36.0) / 2.0 + 10.0, y + r - if busy.is_some() { 6.0 } else { 0.0 });
+    match glyph {
+        "" => g.pill(gx - 9.0, cy - 9.0, 18.0, 18.0, 4.0, color::WHITE), // stop
+        "down" => g.arrow(gx, cy, 24.0, color::WHITE, "down"),
+        gl => g.glyph(gl, gx, cy, 24.0, color::WHITE),
+    }
+    g.text(F::Semi, size::BODY, &label, gx + 26.0, cy + 10.0, color::WHITE, Align::Left);
 }
 
 /// An album or playlist, as in Music on iOS 27: the big cover and its name on the left, the
@@ -1008,7 +1075,10 @@ fn draw_album(g: &mut Gfx, app: &mut App) {
         }
         saranpod_ui::design::key_chip(g, scx + 14.0, scy + 18.0, 26.0, "X");
     }
-    let first_song = if has_pair { 2 } else { 0 };
+    let first_song = app.stack.last().unwrap().rows.iter().take_while(|r| !matches!(r, Row::E(_))).count();
+    if first_song == 3 {
+        download_button(g, app, (44.0, 584.0, s, 68.0), sel == 2 && !app.top);
+    }
     let rh = 84.0;
     let fit = ((H as f32 - y - 10.0) / rh) as usize;
     let s_sel = sel.saturating_sub(first_song);
@@ -1307,7 +1377,7 @@ fn main() {
         flow_keys: HashSet::new(),
         dl: api::local::downloaded(),
         y_down: None,
-        dl_busy: false,
+        dl_busy: None,
         dl_stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         leave: false,
         top: false,
@@ -1445,10 +1515,6 @@ fn main() {
                             app.activate();
                         }
                     }
-                    B_B if app.dl_busy && !app.now => {
-                        app.dl_stop.store(true, std::sync::atomic::Ordering::Relaxed);
-                        app.toast("Stopping download…");
-                    }
                     B_B => {
                         app.top = false;
                         if app.now {
@@ -1546,7 +1612,9 @@ fn main() {
                         }
                         if dx != 0 {
                             let p = app.stack.last_mut().unwrap();
-                            if !p.st.side(dx) {
+                            if dx > 0 && matches!(p.rows.get(p.st.sel), Some(Row::Download)) {
+                                moves.push(1); // the songs are to its right
+                            } else if !p.st.side(dx) {
                                 moves.push(dx * ROWS as i32);
                             }
                         }
@@ -1605,6 +1673,10 @@ fn main() {
                                 if p.collection && es.iter().any(|e| matches!(e.kind, Kind::Song(_))) {
                                     p.rows.push(Row::Play);
                                     p.rows.push(Row::Shuffle);
+                                    p.st.pair = true; // side by side, Down goes past both
+                                    if es.iter().any(|e| matches!(&e.kind, Kind::Song(s) if !s.id.contains(':'))) {
+                                        p.rows.push(Row::Download); // (not for songs that are on the Brick already, or radio)
+                                    }
                                 }
                                 let mut es = es;
                                 if p.tidy {
@@ -1647,12 +1719,16 @@ fn main() {
                         app.asked.retain(|k| k.ends_with("@600") || keep.contains(k));
                     }
                 }
-                Msg::Dl(t, done) => {
-                    app.toast(&t);
-                    if done {
-                        app.dl_busy = false;
-                        app.dl = api::local::downloaded();
+                Msg::DlAt(at, of) => {
+                    if let Some(d) = app.dl_busy.as_mut() {
+                        (d.at, d.of) = (at, of);
                     }
+                    app.dl = api::local::downloaded(); // each song gets its mark as it lands
+                }
+                Msg::Dl(t) => {
+                    app.toast(&t);
+                    app.dl_busy = None;
+                    app.dl = api::local::downloaded();
                 }
                 Msg::Hero(serial, h) => {
                     if let Some(p) = app.stack.iter_mut().find(|p| p.serial == serial) {

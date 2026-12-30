@@ -262,7 +262,7 @@ impl symphonia::core::io::MediaSource for BufReader {
 }
 
 fn download(srv: &Server, sg: &Song, sh: &Arc<Shared>) -> Result<Arc<Buf>, String> {
-    let (mut rd, len, _ct) = srv.open(&srv.stream_url(sg))?;
+    let (mut rd, len, _ct) = srv.open(&srv.source_url(sg))?;
     let b = Arc::new(Buf { data: Mutex::new((Vec::with_capacity(len.unwrap_or(1 << 20).min(64 << 20) as usize), false, false, 0)), cv: Condvar::new(), len });
     let b2 = b.clone();
     let sh = sh.clone();
@@ -432,7 +432,7 @@ fn play_one(srv: &Server, sh: &Arc<Shared>, rx: &Receiver<Cmd>, idx: usize) -> F
     };
     let mss = MediaSourceStream::new(Box::new(BufReader { b: buf.clone(), pos: 0 }), Default::default());
     let mut hint = Hint::new();
-    hint.with_extension(if srv.stream_url(&sg).contains("format=mp3") { "mp3" } else { &sg.suffix });
+    hint.with_extension(if srv.source_url(&sg).contains("&format=mp3") { "mp3" } else { &sg.suffix });
     let probed = match symphonia::default::get_probe().format(&hint, mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default()) {
         Ok(p) => p,
         Err(e) => {

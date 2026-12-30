@@ -85,6 +85,10 @@ server for a list again after Navidrome has scanned its folders, when you love a
 every ten minutes, and updates the page quietly. Menu leaves Music open behind Home; open it
 again and you are where you left off.
 
+**Download** (under Play on a playlist or album; Down from Play) saves its songs to the SD card.
+They then play from the card, with or without Wi-Fi. Press it again to stop; it also stops by
+itself when 500 MB are left. Holding Y on a row does the same for one song, album or playlist.
+
 The mark on loved songs is a heart or a star, in your accent colour (Music › Settings).
 
 While a song is loaded its cover sits at the top of every page: press Up from the first row,

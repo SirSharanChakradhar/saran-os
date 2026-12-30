@@ -456,7 +456,7 @@ pub fn draw_rows(g: &mut Gfx, app: &mut App) {
                 g.glyph(gl, cx, cy, 30.0, color::WHITE);
                 (t.to_string(), String::new(), *a != "shuffle", false)
             }
-            Row::Play | Row::Shuffle => {
+            Row::Play | Row::Shuffle | Row::Download => {
                 let play = matches!(item, Row::Play);
                 g.circle(cx, cy, 32.0, color::FILL);
                 g.glyph(if play { "play" } else { "shuffle" }, cx, cy, 28.0, color::WHITE);

@@ -489,6 +489,9 @@ impl Server {
             return Ok(false);
         }
         let _ = std::fs::create_dir_all(local::DL_DIR);
+        if local::free() < KEEP_FREE {
+            return Err(FULL.into());
+        }
         let url = self.url("download", &format!("&id={}", enc(&sg.id)));
         let (mut rd, _, _) = self.open(&url)?;
         let tmp = format!("{path}.part");
@@ -545,7 +548,7 @@ impl Server {
         if sg.id.starts_with("file:") {
             return sg.id.clone(); // a song on the SD card
         }
-        let native = matches!(sg.suffix.as_str(), "mp3" | "flac" | "m4a" | "aac" | "alac" | "ogg" | "oga" | "wav" | "mp4");
+        let native = PLAYS.contains(&sg.suffix.as_str());
         let quality = self.quality();
         let q = match (quality.as_str(), native) {
             ("mp3_320", _) | (_, false) => "&format=mp3&maxBitRate=320".to_string(),
@@ -553,6 +556,17 @@ impl Server {
             _ => "&format=raw".to_string(),
         };
         self.url("stream", &format!("&id={}{q}", enc(&sg.id)))
+    }
+
+    /// Where this Brick plays a song from: the SD card when it was downloaded, else the server.
+    pub fn source_url(&self, sg: &Song) -> String {
+        if !sg.id.starts_with("radio:") && !sg.id.starts_with("file:") && PLAYS.contains(&sg.suffix.as_str()) {
+            let path = local::download_path(sg);
+            if std::path::Path::new(&path).is_file() {
+                return format!("file:{path}");
+            }
+        }
+        self.stream_url(sg)
     }
 
     pub fn open(&self, url: &str) -> Result<(Box<dyn Read + Send>, Option<u64>, String), String> {
@@ -621,6 +635,13 @@ fn short_err(e: &str) -> String {
     e.chars().take(120).collect()
 }
 
+/// Room left on the SD card for games, photos and the rest: downloads stop before it.
+const KEEP_FREE: u64 = 500 << 20;
+pub const FULL: &str = "The SD card is nearly full";
+
+/// The files the player opens as they are; the server turns the rest into MP3.
+const PLAYS: [&str; 9] = ["mp3", "flac", "m4a", "aac", "alac", "ogg", "oga", "wav", "mp4"];
+
 /// Set when the server could not be reached; calls skip it for a while, so offline
 /// screens do not each wait for a timeout.
 static OFFLINE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
@@ -658,6 +679,16 @@ pub mod local {
 
     const DIR: &str = "/mnt/SDCARD/Music";
     pub const DL_DIR: &str = "/mnt/SDCARD/Music/Downloaded";
+
+    /// Free space on the SD card, in bytes.
+    pub fn free() -> u64 {
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: a path ending in 0 and a struct of the right kind
+        if unsafe { libc::statvfs(c"/mnt/SDCARD".as_ptr(), &mut st) } != 0 {
+            return u64::MAX;
+        }
+        st.f_bavail as u64 * st.f_frsize as u64
+    }
 
     /// Where a server song is saved: "Artist - Title.ext", which the scan reads back.
     pub fn download_path(sg: &Song) -> String {
