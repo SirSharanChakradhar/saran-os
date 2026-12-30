@@ -49,12 +49,15 @@ fn signing_key() -> ed25519_dalek::SigningKey {
 }
 
 /// A program may hold the folders it was built in, which name the person who built it.
+/// (Not just "/home/": the sandbox's own list of folders has "/home" next to "/dev".)
 fn no_private_paths(dir: &Path) {
+    let home = std::env::var("HOME").unwrap();
+    assert!(home.len() > 5, "HOME is {home:?}");
     for e in fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
             no_private_paths(&p);
-        } else if fs::read(&p).unwrap().windows(6).any(|w| w == b"/home/") {
+        } else if fs::read(&p).unwrap().windows(home.len()).any(|w| w == home.as_bytes()) {
             panic!("{} holds a path of this computer: build with tools/release.sh", p.display());
         }
     }
