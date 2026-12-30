@@ -13,6 +13,8 @@ pub const CARD_PIC: (u32, u32) = (600, 450);
 /// A hidden app's exit code for "start me again": the look, colours or wallpaper changed
 /// while it was hidden (ui/src/park.rs, saran-keeper).
 pub const AGAIN: i32 = 89;
+/// There while Home waits behind one of Saran's own apps: it runs, but the app has the screen.
+pub const HOME_BEHIND: &str = "/tmp/saran-home-behind";
 
 /// Listen on `link` (/tmp/saranpod-music.sock): the socket itself lives in /tmp/saran-run.
 /// Anyone may connect; what an app may ask for is the service's to check (`from_app`).

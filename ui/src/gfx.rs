@@ -514,6 +514,10 @@ pub struct Gfx {
     frost: Option<(u64, Pixmap)>, // the last frosted screen and what it was made from
     /// The screen behind was not drawn this frame: frost_behind reuses the last frosted copy.
     pub frost_keep: bool,
+    /// The box in focus as last drawn, and the wallpaper layer last put down: moving between
+    /// screens starts from these.
+    pub focus_at: Option<(f32, f32, f32, f32)>,
+    layer: Option<(u64, u32, u32, u32)>,
 }
 
 /// Memory the scaled-picture cache may use (bytes).
@@ -570,7 +574,7 @@ impl Gfx {
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new(), lens: Vec::new(), frost: None, frost_keep: false }
+        Gfx { px: Pixmap::new(W, H).unwrap(), fonts, scaled: std::collections::HashMap::new(), tick: 0, seen: std::collections::HashSet::new(), lens: Vec::new(), frost: None, frost_keep: false, focus_at: None, layer: None }
     }
 
     pub fn fill(&mut self, argb: u32) {
@@ -1074,6 +1078,7 @@ impl Gfx {
         let t = self.tick;
         let e = self.scaled.get_mut(&key).unwrap();
         e.1 = t;
+        self.layer = Some(key);
         self.px.data_mut().copy_from_slice(e.0.data());
     }
 
@@ -1120,7 +1125,13 @@ impl Gfx {
         let t = self.tick;
         let e = self.scaled.get_mut(&key).unwrap();
         e.1 = t;
+        self.layer = Some(key);
         self.px.data_mut().copy_from_slice(e.0.data());
+    }
+
+    /// The wallpaper as it lies under this screen, if it has one and is still kept.
+    pub fn layer(&self) -> Option<&[u8]> {
+        Some(self.scaled.get(&self.layer?)?.0.data())
     }
 
     /// An image that changes every frame (a moving cover): drawn straight, not kept in the
@@ -1311,6 +1322,7 @@ impl Gfx {
     /// The selection: a soft white glow just outside the shape, no hard outline.
     /// Subtle, but brightest at the edge so the selected thing is still plain to see.
     pub fn focus(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        self.focus_at = Some((x, y, w, h));
         // a white glow can't show round something on a pale page: the accent there. Judged by the
         // page's edge, not the place, so everything on one page glows alike
         if crate::mode::light() && self.seen(0.0, 0.0, 20.0, H as f32).is_some_and(|s| s.0 > 170) {

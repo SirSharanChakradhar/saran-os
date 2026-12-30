@@ -315,6 +315,26 @@ pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
     g.text(F::Semi, NAME, &t, x + w / 2.0, y + w + 34.0, ink, Align::Center);
 }
 
+/// An app's place in a grid: the glass tile, or with the boxes off (Settings › Home Screen)
+/// just its room; the glow shows where you are either way.
+pub fn slot(g: &mut Gfx, x: f32, y: f32, w: f32, tint: u32, k: f32, boxed: bool) -> (f32, f32, f32) {
+    if boxed {
+        let (x, y, w, _) = tile(g, x, y, w, w, tint, k);
+        return (x, y, w);
+    }
+    let (x, y, w, h) = lifted(x, y, w, w, k);
+    if k > 0.5 {
+        focus(g, x, y, w, h, 0.0);
+    }
+    (x, y, w)
+}
+
+/// An app's picture without a box: bigger, as nothing frames it.
+pub fn art_bare(x: f32, y: f32, w: f32) -> (f32, f32, f32) {
+    let s = w * 0.86;
+    (x + (w - s) / 2.0, y + (w - s) / 2.0, s)
+}
+
 /// Where an app's picture goes on a tile drawn at (x, y, w): (x, y, size).
 pub fn art(x: f32, y: f32, w: f32) -> (f32, f32, f32) {
     let s = w * ICON_ART;

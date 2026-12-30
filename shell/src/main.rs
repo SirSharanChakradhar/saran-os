@@ -16,6 +16,8 @@ mod store;
 mod homeapp;
 mod immich;
 mod alive;
+mod anim;
+mod behind;
 mod gallery;
 mod switcher;
 mod tasks;
@@ -91,6 +93,8 @@ struct Cfg {
     title_card: bool,   // List style: the title card at the top of the menu column
     small: [String; 2], // List style: the two small widgets under the menu ("none" = empty)
     music_card: usize,  // 0 big, 1 compact (pinned apps under it), 2 hidden (pinned apps fill)
+    home_boxes: bool,   // a glass box behind each app's icon on Home
+    lib_boxes: bool,    // and in the App Library's folders
     widget_colour: bool, // widgets in full colour (iOS) instead of glass
     layout: usize,      // HOME_LAYOUTS index: 0 Classic, 1 Album Alive
 }
@@ -130,12 +134,12 @@ impl Cfg {
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
             let v: Vec<String> = raw("small").map(|v| v.split(',').map(|k| k.trim().to_string()).filter(|k| SMALL_KINDS.iter().any(|s| s.0 == k)).collect()).unwrap_or_default();
             [v.first().cloned().unwrap_or_else(|| "calendar".into()), v.get(1).cloned().unwrap_or_else(|| "battery".into())]
-        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false), layout: raw("layout").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < HOME_LAYOUTS.len()).unwrap_or(0) }
+        }, music_card: raw("music_card").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < MUSIC_CARD.len()).unwrap_or(0), widget_colour: get("widget_colour", false), home_boxes: get("home_boxes", true), lib_boxes: get("lib_boxes", true), layout: raw("layout").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < HOME_LAYOUTS.len()).unwrap_or(0) }
     }
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\nhome_row={}\nhome_more={}\nhome_rows={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(","), alive::write_spots(&self.home_row), self.home_more.iter().map(|p| p.join(";")).collect::<Vec<_>>().join("|"), self.home_rows.iter().map(|r| alive::write_spots(r)).collect::<Vec<_>>().join("|")),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\nhome_boxes={}\nlib_boxes={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\nhome_row={}\nhome_more={}\nhome_rows={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.home_boxes as u8, self.lib_boxes as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(","), alive::write_spots(&self.home_row), self.home_more.iter().map(|p| p.join(";")).collect::<Vec<_>>().join("|"), self.home_rows.iter().map(|r| alive::write_spots(r)).collect::<Vec<_>>().join("|")),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -1604,9 +1608,9 @@ pub(crate) fn draw_launch_icon(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y:
     }
 }
 
-/// An app's picture on a glass tile drawn at (x, y, w) by saranpod_ui::design::tile.
-pub(crate) fn draw_tile_art(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, w: f32) {
-    let (ax, ay, s) = saranpod_ui::design::art(x, y, w);
+/// An app's picture in its place at (x, y, w), drawn by saranpod_ui::design::slot.
+pub(crate) fn draw_tile_art(g: &mut Gfx, app: &mut App, cmd: &str, x: f32, y: f32, w: f32, boxed: bool) {
+    let (ax, ay, s) = if boxed { saranpod_ui::design::art(x, y, w) } else { saranpod_ui::design::art_bare(x, y, w) };
     draw_launch_icon(g, app, cmd, ax, ay, s);
 }
 
@@ -1829,6 +1833,7 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
             let on = app.zone == Zone::Menu && app.menu_sel == i;
             if on {
                 g.pill(rx, ry + 3.0, rw, rh - 6.0, (rh - 6.0) / 2.0, color::FILL);
+                g.focus_at = Some((rx, ry, rw, rh)); // (an app opened from here grows from its row)
             }
             menu_icon(g, app, icon, glyph, rx + 14.0, ry + rh / 2.0 - 21.0, 42.0, accent);
             g.text(F::Semi, size::BODY, t, rx + 72.0, ry + rh / 2.0 + 9.0, color::WHITE, Align::Left);
@@ -2627,8 +2632,9 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 }
                 let (x0, y0) = design::cell(i - first_row * GRID_COLS, TOP);
                 let on = i == ai;
-                let (x, y, w, _) = design::tile(g, x0, y0, ICON, ICON, design::NONE, on as u8 as f32);
-                draw_tile_art(g, app, cmd, x, y, w);
+                let boxed = app.cfg.lib_boxes;
+                let (x, y, w) = design::slot(g, x0, y0, ICON, design::NONE, on as u8 as f32, boxed);
+                draw_tile_art(g, app, cmd, x, y, w, boxed);
                 design::name(g, an, x0, y0, ICON, design::NAME_ROOM, on);
             }
             // Y pins the highlighted app to the dock; X opens its menu (consoles have neither)
@@ -3715,6 +3721,37 @@ fn test_input() -> Vec<Event> {
         .collect()
 }
 
+/// Where you are, so coming back from an app puts the highlight on it again.
+fn write_resume(app: &mut App) {
+    let z = match app.zone {
+        Zone::Menu => "menu",
+        Zone::Music => "music",
+        Zone::Dock => "dock",
+        Zone::Pin => "pin",
+        Zone::Grid => "grid",
+    };
+    let lib = match &app.lib {
+        Some(l) => match l.open {
+            Some((c, a)) => format!("lib={c},{a}\n"),
+            None => format!("lib={},\n", l.sel),
+        },
+        None => String::new(),
+    };
+    app.apps.stock.clock_keep();
+    let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
+}
+
+/// What a light button pressed in an app asks Home to open.
+fn go_led(app: &mut App, v: &str) {
+    match v.parse::<usize>().unwrap_or(9) {
+        0 => app.switcher = Some(switcher::Switcher::open(app)),
+        1 => app.zone = Zone::Music,
+        2 => app.cc = Some(0),
+        4 => app.zone = Zone::Menu,
+        _ => {}
+    }
+}
+
 fn main() {
     saranpod_ui::init_log("SaranPod");
     saranpod_ui::sys::boost_reset_stale();
@@ -3740,6 +3777,7 @@ fn main() {
         log("passcode forgotten: it and the accounts are gone");
     }
     settings::nd_upgrade();
+    behind::start();
 
     let sdl = sdl2::init().expect("sdl");
     let video = sdl.video().expect("video");
@@ -3750,6 +3788,8 @@ fn main() {
     log(&format!("renderer: {}", canvas.info().name));
     let tc = canvas.texture_creator();
     let mut tex = tc.create_texture_streaming(PixelFormatEnum::ABGR8888, W, H).expect("texture");
+    let mut mover = anim::Anim::new(&tc);
+    let sdl_events = sdl.event().expect("events");
     let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "res/fonts".into());
     let mut g = Gfx::new(gfx::Fonts::load(&font_dir));
 
@@ -3832,13 +3872,7 @@ fn main() {
             // open Settings on a section (testing and screen tours: "settings=Sound")
             Some(("settings", v)) => app.set = Some(settings::SetUi::at(v)),
             // a light button pressed in an app (sysd closed it): open what it asks for
-            Some(("led", v)) => match v.parse::<usize>().unwrap_or(9) {
-                0 => app.switcher = Some(switcher::Switcher::open(&app)),
-                1 => app.zone = Zone::Music,
-                2 => app.cc = Some(0),
-                4 => app.zone = Zone::Menu,
-                _ => {}
-            },
+            Some(("led", v)) => go_led(&mut app, v),
             Some(("lib", v)) => {
                 // came back from an app opened in the App Library: return there
                 let mut it = v.split(',').map(|x| x.parse::<usize>().ok());
@@ -4739,10 +4773,53 @@ fn main() {
             // for the internet, a big game loading) never looks like a frozen screen.
             // This frame stays up until the app draws its own.
             if let Some((kind, name, label)) = app.opening.take() {
-                draw_opening(&mut g, &mut app, kind, &name, &label);
+                let cmd = std::fs::read_to_string("/tmp/next").unwrap_or_default();
+                let before = mover.as_mut().and_then(|m| m.before(&mut g, anim::Place::App("opening")));
+                // an app that is open already grows out of its icon as you left it
+                match switcher::last_look(&cmd) {
+                    Some(p) => g.image_live(&p, 0.0, 0.0, W as f32, H as f32, 0.0),
+                    None => draw_opening(&mut g, &mut app, kind, &name, &label),
+                }
+                if let (Some(b), Some(m)) = (before, mover.as_mut()) {
+                    m.play(&g, b, &mut canvas, &mut tex, &sdl_events);
+                }
                 saranpod_ui::filter::through(g.px.data(), |px| tex.update(None, px, (W * 4) as usize).ok());
                 canvas.copy(&tex, None, None).ok();
                 canvas.present();
+            }
+            // one of Saran's own: Home waits behind it
+            if let Some(cmd) = behind::next() {
+                write_resume(&mut app);
+                saranpod_ui::sys::boost_end();
+                behind::run(&cmd);
+                if behind::replaced() {
+                    break; // a new Home was installed meanwhile: that one takes over
+                }
+                pass_start = Instant::now();
+                for _ in events.poll_iter() {} // presses made in the meantime were for the app
+                (held, key_held) = (None, None);
+                (app.quit, app.a_down, app.led_pending) = (false, None, None);
+                (app.switcher, app.spot, app.cc, app.now) = (None, None, None, false);
+                app.last_input = Instant::now();
+                last_poll = Instant::now() - Duration::from_secs(10);
+                last_stats = Instant::now();
+                app.stats = Stats::read();
+                (app.np_style, app.widget_style) = saranpod_ui::nowplaying::load();
+                island.quiet();
+                app.sys.backlight(true);
+                // what the app left on the screen shrinks into its icon
+                let seen = saranpod_hw::fb::picture().is_some_and(|p| tex.update(None, &p, (W * 4) as usize).is_ok());
+                if let Some(m) = mover.as_mut() {
+                    m.from_app(seen);
+                }
+                // a light button in the app asked for a screen of Home's
+                let r = std::fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
+                if let Some(v) = r.lines().rev().find_map(|l| l.strip_prefix("led=")) {
+                    go_led(&mut app, v);
+                    write_resume(&mut app);
+                }
+                dirty = true;
+                continue;
             }
             break;
         }
@@ -5032,6 +5109,22 @@ fn main() {
         } else {
             screen
         };
+        // another place than last time: the way there is played once it's drawn
+        let place = if rings.is_some() || app.pad.is_some() || matches!(screen, "standby" | "refresh") {
+            anim::Place::Still
+        } else {
+            match (screen, app.apps.open) {
+                (_, Some(k)) if stock::is_stock(k) && app.spot.is_none() && app.cc.is_none() => anim::Place::App(k),
+                (_, Some(k)) => anim::Place::Over(k),
+                ("home" | "home-partial", _) => anim::Place::Page(app.cfg.page as i32),
+                ("widgets", _) => anim::WIDGETS,
+                ("library", _) if app.lib.as_ref().is_some_and(|l| l.open.is_some()) => anim::Place::Over("folder"),
+                ("library", _) => anim::LIBRARY,
+                ("nowplaying" | "settings" | "screen", _) => anim::Place::App(screen),
+                _ => anim::Place::Over(screen),
+            }
+        };
+        let before = if app.home_partial { None } else { mover.as_mut().and_then(|m| m.before(&mut g, place)) };
         // what is under a sheet or an app need not be drawn every frame: full-screen apps
         // paint their own background, Search keeps its frosted copy, and Control Centre and
         // the small apps reuse theirs (the screen behind is redrawn once a second, for the clock)
@@ -5112,6 +5205,9 @@ fn main() {
         saranpod_ui::motion::end_frame();
         g.maybe_shot();
         let t_paint = t_draw.elapsed();
+        if let (Some(b), Some(m)) = (before, mover.as_mut()) {
+            m.play(&g, b, &mut canvas, &mut tex, &sdl_events);
+        }
         saranpod_ui::filter::through(g.px.data(), |px| tex.update(None, px, (W * 4) as usize).ok());
         canvas.copy(&tex, None, None).ok();
         canvas.present();
@@ -5142,23 +5238,7 @@ fn main() {
             }
         }
     }
-    let z = match app.zone {
-        Zone::Menu => "menu",
-        Zone::Music => "music",
-        Zone::Dock => "dock",
-        Zone::Pin => "pin",
-        Zone::Grid => "grid",
-    };
-    let lib = match &app.lib {
-        Some(l) => match l.open {
-            Some((c, a)) => format!("lib={c},{a}\n"),
-            None => format!("lib={},\n", l.sel),
-        },
-        None => String::new(),
-    };
-    app.apps.stock.clock_keep();
-    // where you were, so coming back from an app puts the highlight on it again
-    let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
+    write_resume(&mut app);
     app.sys.backlight(true);
     saranpod_ui::sys::boost_end();
     log("SaranPod theme exit");

@@ -611,6 +611,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             },
             Group { title: "Screen care · fades a still image left behind", rows: vec![row("refresh", "Clear ghosting", Ctl::Button("Start · 10 min".into()))] },
             Group { title: "Text", rows: vec![row("textsize", "Text size", Ctl::Popup(gfx::text_size(), gfx::TEXT_SIZES.iter().map(|t| t.0).collect(), vec![]))] },
+            Group { title: "Movement · screens fade instead of sliding", rows: vec![row("reduce-motion", "Reduce Motion", Ctl::Toggle(crate::anim::reduced()))] },
             Group {
                 title: "Colour",
                 rows: vec![
@@ -701,6 +702,8 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     row("small0", "Small widget, left", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[0]).unwrap_or(0), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
                     row("small1", "Small widget, right", Ctl::Popup(crate::SMALL_KINDS.iter().position(|k| k.0 == app.cfg.small[1]).unwrap_or(1), crate::SMALL_KINDS.iter().map(|k| k.1).collect(), vec![])),
                     row("musiccard", "Music card", Ctl::Popup(app.cfg.music_card, crate::MUSIC_CARD.to_vec(), vec![])),
+                    row("homeboxes", "Box behind icons, Home", Ctl::Toggle(app.cfg.home_boxes)),
+                    row("libboxes", "Box behind icons, App Library", Ctl::Toggle(app.cfg.lib_boxes)),
                     row("wcolour", "Widgets", Ctl::Popup(app.cfg.widget_colour as usize, vec!["Glass", "Colour"], vec![])),
                 ],
             },
@@ -1010,6 +1013,13 @@ fn toggle(app: &mut App, key: &str) {
             let f = "/tmp/saranpod-prof";
             let _ = if std::path::Path::new(f).exists() { std::fs::remove_file(f) } else { std::fs::write(f, "") };
         }
+        "reduce-motion" => {
+            if crate::anim::reduced() {
+                let _ = std::fs::remove_file(conf::settings(crate::anim::REDUCE));
+            } else {
+                let _ = conf::write(crate::anim::REDUCE, "");
+            }
+        }
         "motion" => {
             // moving album covers: on unless this file is there
             let f = conf::settings(saranpod_ui::motion::OFF);
@@ -1037,6 +1047,14 @@ fn toggle(app: &mut App, key: &str) {
             let on = crate::stock::app_cfg("torch_leds").as_deref() == Some("0");
             cfg_set(APPS_CFG, "torch_leds", if on { "1" } else { "0" });
             app.apps.stock.torch.leds = on;
+        }
+        "homeboxes" => {
+            app.cfg.home_boxes = !app.cfg.home_boxes;
+            app.cfg.save();
+        }
+        "libboxes" => {
+            app.cfg.lib_boxes = !app.cfg.lib_boxes;
+            app.cfg.save();
         }
         "titlecard" => {
             app.cfg.title_card = !app.cfg.title_card;

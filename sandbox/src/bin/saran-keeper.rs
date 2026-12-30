@@ -11,7 +11,9 @@
 //!
 //! Only apps recorded as Saran's own may hide: a hidden app could still read the buttons.
 //! A paused one can't, and what was pressed meanwhile is thrown away before it goes on.
+use saran_sandbox::{folder_of, is_music, may_hide};
 use saranpod_hw::bus::{AGAIN, CARD_PIC};
+use saranpod_hw::fb::{page, screen, SCREEN};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -118,28 +120,9 @@ fn orphans() {
     pids.iter().for_each(|p| unsafe { libc::kill(-p, libc::SIGKILL); });
 }
 
-/// The app folder in Home's command for a Store app: …/saran-sandbox '<folder>' sh '<launch.sh>'
-fn folder_of(cmd: &str) -> Option<String> {
-    let (_, rest) = cmd.split_once("saran-sandbox '")?;
-    rest.split_once('\'').map(|(d, _)| d.to_string())
-}
-
-/// Saran Music: part of Saran itself, always there again at once.
-const MUSIC: &str = "'/usr/saranpod/SaranPod Music.pak/launch.sh'";
-fn is_music(cmd: &str) -> bool {
-    cmd == MUSIC || cmd == format!("{MUSIC} --now")
-}
-
 /// The same app: Music, on whichever page.
 fn same(a: &str, b: &str) -> bool {
     a == b || is_music(a) && is_music(b)
-}
-
-fn may_hide(cmd: &str) -> bool {
-    if is_music(cmd) {
-        return true;
-    }
-    folder_of(cmd).and_then(|d| saran_sandbox::check(Path::new(&d))).is_some_and(|t| t.by == "saran")
 }
 
 /// A pak, or an app from the Store that is not Saran's own.
@@ -191,23 +174,6 @@ fn forget_presses() {
             (0..300).all(|_| f.write_all(&pair).is_ok());
         }
     }
-}
-
-const SCREEN: (usize, usize) = (1024, 768);
-
-/// Bytes in a line of the screen's memory, and where the page being shown begins.
-fn page() -> Option<(usize, u64)> {
-    let num = |f: &str| -> Option<Vec<u64>> { std::fs::read_to_string(format!("/sys/class/graphics/fb0/{f}")).ok()?.trim().split(',').map(|v| v.parse().ok()).collect() };
-    let stride = num("stride")?[0];
-    Some((stride as usize, num("pan")?.get(1)? * stride))
-}
-
-/// What the screen shows, as it is in its memory.
-fn screen() -> Option<Vec<u8>> {
-    let (stride, at) = page()?;
-    let mut b = vec![0u8; stride * SCREEN.1];
-    std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::open("/dev/fb0").ok()?, &mut b, at).ok()?;
-    Some(b)
 }
 
 /// A paused app may draw nothing until something changes: its last picture comes back first.

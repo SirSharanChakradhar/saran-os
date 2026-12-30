@@ -80,6 +80,26 @@ pub fn check(dir: &Path) -> Option<Trust> {
     Some(Trust { by: r["by"].as_str()?.to_string(), permissions })
 }
 
+/// The app folder in Home's command for a Store app: …/saran-sandbox '<folder>' sh '<launch.sh>'
+pub fn folder_of(cmd: &str) -> Option<String> {
+    let (_, rest) = cmd.split_once("saran-sandbox '")?;
+    rest.split_once('\'').map(|(d, _)| d.to_string())
+}
+
+/// Saran Music: part of Saran itself, always there again at once.
+const MUSIC: &str = "'/usr/saranpod/SaranPod Music.pak/launch.sh'";
+pub fn is_music(cmd: &str) -> bool {
+    cmd == MUSIC || cmd == format!("{MUSIC} --now")
+}
+
+/// One of Saran's own apps: it may stay open behind Home.
+pub fn may_hide(cmd: &str) -> bool {
+    if is_music(cmd) {
+        return true;
+    }
+    folder_of(cmd).and_then(|d| check(Path::new(&d))).is_some_and(|t| t.by == "saran")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

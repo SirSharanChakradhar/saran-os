@@ -7,7 +7,7 @@ use saranpod_ui::gfx::{self, Align, Gfx, F, W};
 use saranpod_ui::widgets as wd;
 use tiny_skia::{IntSize, Pixmap};
 
-const KEEPER: &str = "/usr/saranpod/bin/saran-keeper";
+pub const KEEPER: &str = "/usr/saranpod/bin/saran-keeper";
 const PICS: &str = "/tmp/saran-keeper";
 
 // the middle card, and how much smaller its neighbours are
@@ -102,6 +102,13 @@ fn name_in(cmd: &str) -> String {
 
 fn is_music(cmd: &str) -> bool {
     cmd.contains("/SaranPod Music.pak/launch.sh'")
+}
+
+/// The last picture of the app this command opens, if it is open already.
+pub fn last_look(cmd: &str) -> Option<Pixmap> {
+    let out = std::process::Command::new(KEEPER).arg("list").output().ok()?;
+    let n = String::from_utf8_lossy(&out.stdout).lines().filter_map(line).find(|l| l.2 == cmd)?.0;
+    picture(format!("{PICS}/{n}"))
 }
 
 /// Is an app open behind Home? (the keeper keeps a picture of each)

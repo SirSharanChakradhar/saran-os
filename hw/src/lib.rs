@@ -7,6 +7,7 @@
 pub mod alarm;
 pub mod bus;
 pub mod conf;
+pub mod fb;
 pub mod journal;
 
 use std::fs;

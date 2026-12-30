@@ -1,6 +1,6 @@
 //! Ringing: an alarm or the timer came due (saranpod_hw::alarm). Home shows it; the sound, the
 //! buzz and bringing Home back from a game are done here, because this is what always runs.
-use crate::{buzz, hw, log, pids};
+use crate::{buzz, hw, log, home_shown};
 use hw::alarm::{self, What};
 use std::fs;
 use std::process::{Command, Stdio};
@@ -44,7 +44,7 @@ pub fn menu() {
     if alarm::ringing().is_some() {
         std::thread::spawn(|| {
             sleep(Duration::from_secs(4));
-            if pids("saranpod-shell").is_empty() && alarm::ringing().is_some() {
+            if !home_shown() && alarm::ringing().is_some() {
                 log("stopped with Menu");
                 alarm::stop();
             }
@@ -66,7 +66,7 @@ fn missed(what: &What) {
 
 fn sound(what: &What) {
     // Home comes to the front: an app of Saran's hides by itself, a game or pak is paused
-    if pids("saranpod-shell").is_empty() {
+    if !home_shown() {
         let ok = Command::new("/usr/saranpod/bin/saran-keeper").arg("pause").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
         log(&format!("an app has the screen: {}", if ok { "paused" } else { "not paused from here" }));
     }

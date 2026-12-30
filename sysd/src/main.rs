@@ -122,6 +122,11 @@ fn spawn(cmd: &str, args: &[&str]) {
 }
 
 /// PIDs whose process name is `name`.
+/// Home has the screen (it may also be waiting behind one of Saran's own apps).
+fn home_shown() -> bool {
+    !pids("saranpod-shell").is_empty() && !std::path::Path::new(hw::bus::HOME_BEHIND).exists()
+}
+
 fn pids(name: &str) -> Vec<i32> {
     let mut v = vec![];
     if let Ok(d) = fs::read_dir("/proc") {
@@ -474,7 +479,7 @@ fn proc_tree() -> Vec<(i32, i32, String)> {
 /// matching screen (it reads the "led" line of /tmp/saranpod_resume when it starts).
 fn led_in_app(which: usize) {
     let tree = proc_tree();
-    if !pids("saranpod-shell").is_empty() {
+    if home_shown() {
         return; // Home has the screen: it handles the button itself
     }
     // the app: a pak run through saranpod-paks (games run an emulator and are left alone)

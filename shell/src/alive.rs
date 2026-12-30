@@ -645,7 +645,7 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
         return false;
     }
     let mut boxes: Vec<(f32, f32, f32, f32)> = widget_layout(&app.cfg).into_iter().map(|l| (l.3, l.4, l.5, WS)).collect();
-    boxes.extend(app_places(&app.cfg).into_iter().map(|(x, y)| (x, y, IS, IS)));
+    boxes.extend(app_places(&app.cfg).into_iter().filter(|_| app.cfg.home_boxes).map(|(x, y)| (x, y, IS, IS)));
     let word = picture(g);
     let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
     let mut p = PLATES.lock().unwrap();
@@ -674,6 +674,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     if widgets_of(&app.cfg).iter().any(|s| s.k == "claude") {
         key += &format!("{:?}", app.apps.claude_now());
     }
+    key += if app.cfg.home_boxes { "" } else { "bare" };
     if app.home_edit {
         key += &format!("{:?}", lifts.0); // the hints are for the item in focus
     }
@@ -766,9 +767,10 @@ fn icon(g: &mut Gfx, app: &mut App, k: usize, launch: &str) {
     let (cx0, cy0) = app_place(&app.cfg, k);
     let up = lift((2, k));
     let tint = tile_tint(app);
-    let (x, y, w, _) = design::tile(g, cx0, cy0, IS, IS, tint, up);
+    let boxed = app.cfg.home_boxes;
+    let (x, y, w) = design::slot(g, cx0, cy0, IS, tint, up, boxed);
     if !LIVE.contains(&launch) {
-        crate::draw_tile_art(g, app, launch, x, y, w);
+        crate::draw_tile_art(g, app, launch, x, y, w, boxed);
     }
     design::name(g, &crate::dock_name(launch), cx0, cy0, IS, design::NAME_ROOM, up > 0.5);
     // edit mode: a "−" on each app that can go (Settings stays), as on iPhone; the one
@@ -902,7 +904,7 @@ fn live_icons(g: &mut Gfx, app: &mut App) {
         }
         let (cx0, cy0) = app_place(&app.cfg, k);
         let (x, y, w, _) = design::lifted(cx0, cy0, IS, IS, lift((2, k)));
-        let (ax, ay, s) = design::art(x, y, w);
+        let (ax, ay, s) = if app.cfg.home_boxes { design::art(x, y, w) } else { design::art_bare(x, y, w) };
         if launch == "app:clockapp" {
             let (h, m, _, _) = crate::time_at(None);
             design::clock_icon(g, ax, ay, s, h as u32, m as u32);
@@ -1098,7 +1100,7 @@ pub fn widget_app(k: &str) -> Option<&'static str> {
         "calc" => "calc",
         "claude" => "claude",
         "torch" => "torch",
-        "tv" => "homeapp",
+        "tv" => "tv",
         "water" => "water",
         _ => return None,
     })
@@ -1132,6 +1134,18 @@ pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_widget_opens_its_own_app() {
+        // (the TV Remote once opened Smart Home)
+        for (k, _) in crate::WIDGETS {
+            if let Some(a) = widget_app(k) {
+                assert!(crate::apps::APPS.contains(&a), "{k} opens {a}, which isn't an app");
+                assert!(!crate::apps::APPS.contains(&k) || a == k || k == "memos", "{k} opens {a}");
+            }
+        }
+        assert_eq!(widget_app("tv"), Some("tv"));
+    }
 
     fn home(row: &str, pages: &[usize]) -> crate::Cfg {
         let mut c = crate::Cfg::load();

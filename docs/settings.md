@@ -41,6 +41,7 @@ them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cf
 | `clocks` | `0` | Show the world clock on Home |
 | `world` | `Asia/Kolkata` | World Clock city |
 | `datefmt` | `0` | Date format (index) |
+| `home_boxes` / `lib_boxes` | `1` / `1` | A glass box behind each app's icon on Home / in the App Library's folders |
 | `tiles` | `0` | Home menu as tiles instead of a list |
 | `home` | `battery,calendar` | The two widgets on Home |
 | `pins` | *(empty)* | Apps pinned to the dock |
@@ -87,6 +88,7 @@ are used once, in place of these defaults.
 | `lock-theme` | `Glass` | The lock screen's clock: `Glass`, `White`, `Accent`, `Two-Tone`, `Light` |
 | `lock-layout` | `Centre` | Where things are on it: `Centre`, `Large`, `Stacked`, `Corner`, `Cover` |
 | `lock-after` | `60` | Seconds the screen may be off before the passcode is needed: `0`, `60`, `300`, `900`, `3600`, `14400` |
+| `reduce-motion` | *(absent)* | While this file is there, screens fade instead of growing and sliding (Settings › Display) |
 | `love` | `heart` | How a loved song is marked: `heart` or `star` |
 | `mode` | `dark` | `dark`, `light`, `none` (Natural: clear glass) or `auto` (light from 6 am to 6 pm) |
 | `vivid` | `8` | How vivid the wallpaper is, 0 to 15 (0 = the photo as it is) |
