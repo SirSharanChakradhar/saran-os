@@ -816,6 +816,7 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     if widgets_of(&app.cfg).iter().any(|s| s.k == "claude") {
         key += &format!("{:?}", app.apps.claude_now());
     }
+    key += &app.facts;
     key += if app.cfg.home_boxes { "" } else { "bare" };
     if app.home_edit {
         key += &format!("{:?}", lifts.0); // the hints are for the item in focus
@@ -874,6 +875,12 @@ fn place(app: &App, (z, i): (u8, usize)) -> Option<Part> {
         return (i < apps(&app.cfg).len()).then(|| part(x - side, y - 12.0, design::PITCH, design::ROWH));
     }
     widget_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)).map(|l| part(l.3 - design::WGAP / 2.0, l.4 - 16.0, l.5 + design::WGAP, WS + 32.0))
+}
+
+/// What the page shown shows facts of: its widgets' keys and its single rounds'.
+pub fn facts_of(cfg: &crate::Cfg) -> Vec<String> {
+    let rounds = apps(cfg).into_iter().filter_map(|a| crate::stock::round_of(&a).map(|r| r.0.to_string()));
+    widgets_of(cfg).iter().map(|s| s.k.clone()).chain(rounds).collect()
 }
 
 /// Every widget and app of the page shown, by name, and its place.

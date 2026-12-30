@@ -172,18 +172,13 @@ pub fn lock_now() {
     }
 }
 
-/// Seconds since the Brick started, asleep or not (setting the clock doesn't change it).
-fn uptime() -> u64 {
-    std::fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse().ok()).unwrap_or(0)
-}
-
 /// Call while the screen is off: from the first call on, the time counts.
 pub fn away() {
     if !is_set() {
     } else if AFTER[after()].1 == 0 {
         lock();
     } else if !std::path::Path::new(AWAY).exists() {
-        let _ = std::fs::write(AWAY, uptime().to_string());
+        let _ = std::fs::write(AWAY, saranpod_hw::since_start().to_string());
     }
 }
 
@@ -195,7 +190,7 @@ pub fn back() {
 }
 
 fn long_away() -> bool {
-    std::fs::read_to_string(AWAY).is_ok_and(|t| t.trim().parse::<u64>().map_or(true, |since| too_long(since, uptime(), AFTER[after()].1)))
+    std::fs::read_to_string(AWAY).is_ok_and(|t| t.trim().parse::<u64>().map_or(true, |since| too_long(since, saranpod_hw::since_start(), AFTER[after()].1)))
 }
 
 fn too_long(since: u64, now: u64, allowed: u64) -> bool {

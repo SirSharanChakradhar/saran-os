@@ -131,6 +131,7 @@ pub struct Apps {
     pub stock: crate::stock::Stock,
     /// START in a stock app: open its settings (Settings › Apps)
     pub want_settings: bool,
+    asked: [Option<u64>; 2], // when the Notes and Memos widgets last asked for what is new
     /// a stock app that is its own program: the shell hands over to it (Fitness)
     pub launch: Option<String>,
     /// Claude chat: the keyboard while writing, how far up you scrolled (px), usage page
@@ -153,7 +154,7 @@ impl Apps {
     }
     pub fn new() -> Apps {
         let (tx, rx) = channel();
-        let mut a = Apps { cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false, chat_quick: None };
+        let mut a = Apps { asked: [None; 2], cfg: load_cfg(), tx, rx, open: None, sel: 0, speed: Speed::default(), lan: Lan::default(), memos: Memos::default(), now_playing: None, confirm: None, tv: Tv::default(), tv_keys: None, flash: None, watcher: saranpod_ui::claude::Watcher::start(), stock: crate::stock::Stock::new(), want_settings: false, launch: None, chat_kb: None, chat_scroll: 0.0, chat_usage: false, chat_quick: None };
         a.fetch_memos(); // so the widget has something to show
         a
     }
@@ -197,6 +198,17 @@ impl Apps {
             w.answer(id, allow);
         }
         self.sel = self.sel.min(self.claude().pending.len().saturating_sub(1));
+    }
+
+    /// Notes and Memos on the page shown ask the server again every 5 minutes.
+    pub fn freshen(&mut self, shown: &[String]) {
+        let now = saranpod_hw::since_start();
+        for (i, k) in ["notes", "memos"].into_iter().enumerate() {
+            if shown.iter().any(|s| s == k) && self.asked[i].is_none_or(|t| now >= t + 300) {
+                self.asked[i] = Some(now);
+                if i == 0 { self.stock.fetch_notes() } else { self.fetch_memos() }
+            }
+        }
     }
 
     fn fetch_memos(&mut self) {

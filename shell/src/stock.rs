@@ -126,6 +126,7 @@ pub struct Stock {
     rx: Receiver<Weather>,
     tick: Instant,
     tried: Option<Instant>, // the last weather fetch, so the widget refreshes on its own
+    weather_at: u64,        // when the weather shown came, in seconds since the start (sleep counts)
 }
 
 const CLOCK_KEPT: &str = "clock.json"; // in data/state: a restart or an update keeps the timer going
@@ -151,7 +152,7 @@ impl Stock {
             nsel: 0,
             nclear: None,
             ntx,
-            nrx, clock: Self::clock_back(), calc: Calc::default(), weather: Weather::default(), tx, rx, tick: Instant::now(), tried: None }
+            nrx, clock: Self::clock_back(), calc: Calc::default(), weather: Weather::default(), weather_at: 0, tx, rx, tick: Instant::now(), tried: None }
     }
 
     /// Called every pass: weather results, the timer ending, and a redraw while a clock runs.
@@ -161,14 +162,18 @@ impl Stock {
         redraw |= self.home.poll(open == Some("homeapp"));
         redraw |= self.gallery.poll(open == Some("gallery"));
         while let Ok(w) = self.rx.try_recv() {
+            if w.error.is_none() {
+                self.weather_at = saranpod_hw::since_start();
+            }
             self.weather = w;
             redraw = true;
         }
-        // the widget keeps itself fresh: every 30 minutes (5 after a failure). Until the first
+        // the widget keeps itself fresh: every 30 minutes, time asleep included (a minute after
+        // a failure: Wi-Fi is seldom up at once after sleep). Until the first
         // success it tries every 20 s: right after boot Wi-Fi isn't up yet, and the widget would
         // say "No connection" for 5 minutes
-        let stale = self.weather.when.is_none_or(|t| t.elapsed() > Duration::from_secs(1800));
-        let wait = if self.weather.now.is_none() { 20 } else { 300 };
+        let stale = self.weather.now.is_none() || saranpod_hw::since_start() > self.weather_at + 1800;
+        let wait = if self.weather.now.is_none() { 20 } else { 60 };
         if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(wait)) {
             self.fetch_weather(&Default::default());
         }
@@ -1107,7 +1112,7 @@ impl Stock {
             "moon" => {
                 // tonight's moon, as Panchang draws it
                 design::glass(g, x, y, d, d, d / 2.0, design::WIDGET_TINT);
-                let p = self.pan.as_ref().map(|p| p.1.clone()).unwrap_or_else(|| crate::panchang::compute(unix_now(), local_off(), wt.coords));
+                let p = self.pan.as_ref().filter(|p| unix_now() / 60 - p.0 < 30).map(|p| p.1.clone()).unwrap_or_else(|| crate::panchang::compute(unix_now(), local_off(), wt.coords));
                 moon_phase(g, cx, cy, d * 0.27, p.lit, p.waxing ^ wt.coords.is_some_and(|c| c.0 < 0.0));
             }
             "uv" => design::round(g, x, y, d, &Round::Gauge(wt.uv / 11.0, c(uv_colour(wt.uv)), "UV", &format!("{:.0}", wt.uv))),
@@ -1907,7 +1912,7 @@ const YELLOW: u32 = color::YELLOW;
 impl Stock {
     // ---------------------------------------------------------------- Notes
 
-    fn fetch_notes(&mut self) {
+    pub fn fetch_notes(&mut self) {
         let (Some(url), Some(tok)) = (app_cfg("memos_url"), app_cfg("memos_token")) else {
             self.notes.error = Some("Add your Memos server in Settings › Accounts".into());
             return;

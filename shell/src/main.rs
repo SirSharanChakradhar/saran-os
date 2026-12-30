@@ -1162,6 +1162,7 @@ struct App {
     home_edit: bool,          // Album Alive's edit mode (hold A): move, remove, add apps
     carry: Option<usize>,     // the app being moved (its place in alive::apps)
     carry_base: Vec<String>,  // the page as it was without it
+    facts: String,            // what the widgets on the page shown say (see facts_now)
     wcarry: bool,             // edit mode: the focused widget is being moved (← →)
     a_down: Option<Instant>,  // A held on Home: a long hold starts edit mode
     wmove: bool,              // Widgets page: the selected widget is picked up (hold A)
@@ -3566,6 +3567,27 @@ const TEST_LONG: u32 = 0x7e58;
 const A_REPLAY: u32 = 0x7e59;
 static TEST_OPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// What the widgets `shown` say now, as they say it (rounded): Home is drawn again when it is
+/// different, and stays as it is when nothing is.
+fn facts_now(app: &App, shown: &[String]) -> String {
+    use std::fmt::Write;
+    let (st, stock, mut f) = (&app.stats, &app.apps.stock, String::new());
+    for k in shown {
+        let _ = match k.as_str() {
+            "system" | "status" => write!(f, "{:.0} {:.0} {} {} {}", st.mem_pct, st.temp, st.ip, st.ssid, st.bt_on),
+            "storage" | "sd" => write!(f, "{:.1} {:.1}", st.sd_free, st.int_free),
+            "alarm" | "clockapp" => write!(f, "{:?}", saranpod_hw::alarm::next()),
+            "rounds" => write!(f, "{:.1} {:?}", st.sd_free, saranpod_hw::alarm::next()),
+            "notes" => write!(f, "{:?}", stock.notes.list.first().map(|m| (m.created, &m.content))),
+            "memos" => write!(f, "{:?}", app.apps.memos.list.first().map(|m| (m.created, &m.content))),
+            _ => Ok(()),
+        };
+        f.push('|');
+    }
+    let w = &stock.weather;
+    f + &format!("{:?}{}{:?}{:?}", app.sys.battery(), w.uv, w.now, w.days.first())
+}
+
 /// Search, with the library and the notes Notes has loaded.
 fn new_spot(app: &App) -> spotlight::Spot {
     let notes = app.apps.stock.notes.list.iter().map(|m| m.content.clone()).collect();
@@ -3961,6 +3983,7 @@ fn main() {
         home_edit: false,
         carry: None,
         carry_base: vec![],
+        facts: String::new(),
         wcarry: false,
         a_down: None,
         wmove: false,
@@ -4039,6 +4062,7 @@ fn main() {
     let mut fast = true; // something was animating last time round
     let mut prof_by: std::collections::HashMap<&'static str, (u32, f32, f32, f32)> = Default::default();
     let mut home_minute = 0u64; // the minute of the last full Home draw
+    let (mut facts_at, mut facts_page) = (Instant::now() - Duration::from_secs(10), usize::MAX); // the widgets' facts last looked at
     let mut pass_start = std::time::Instant::now(); // when the last pass began handling
     'run: loop {
         let busy = pass_start.elapsed(); // that pass's handling and drawing, no waiting
@@ -5163,6 +5187,24 @@ fn main() {
             app.toast = None;
         }
         let clock_visible = app.cc.is_none() && app.lib.is_none() && app.stack.is_empty() && (app.widgets.is_some() || (app.cfg.layout == 0 && app.cfg.home.iter().any(|w| matches!(w.as_str(), "clock" | "world" | "analog" | "glass"))));
+        // Home shows the time and every fact as they are now: drawn again when one changed
+        let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
+        let plain_home = !app.standby && app.refresh.is_none() && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
+        if plain_home && app.cfg.layout == 1 {
+            dirty |= minute != home_minute;
+            if facts_at.elapsed() > Duration::from_secs(10) || facts_page != app.cfg.page {
+                (facts_at, facts_page) = (Instant::now(), app.cfg.page);
+                let shown = alive::facts_of(&app.cfg);
+                if !app.stats.ip.is_empty() {
+                    app.apps.freshen(&shown);
+                }
+                let now = facts_now(&app, &shown);
+                if now != app.facts {
+                    app.facts = now;
+                    dirty = true;
+                }
+            }
+        }
         // (Album Alive asks for its own frames: alive::busy)
         let period = if app.refresh.is_some() { 100 } else if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
         if Gfx::shot_pending() || settings::busy(&app) {
@@ -5197,8 +5239,6 @@ fn main() {
             continue;
         }
         // only time passed (no button, nothing moving, same minute): just the music card
-        let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 60).unwrap_or(0);
-        let plain_home = !app.standby && app.refresh.is_none() && !app.now && app.set.is_none() && app.widgets.is_none() && app.lib.is_none() && app.stack.is_empty() && app.cc.is_none() && app.apps.open.is_none() && app.toast.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none();
         app.home_partial = !dirty && !animating && !marquee && !island_live && plain_home && minute == home_minute;
         if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && !app.home_partial && plain_home {
             log(&format!("full draw: dirty={dirty} anim={animating} marquee={marquee} island={island_live} minute={}", minute != home_minute));

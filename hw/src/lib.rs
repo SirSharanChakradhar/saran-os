@@ -403,6 +403,12 @@ fn apply_volume(s: &Settings) {
 
 // ---------------------------------------------------------------- battery
 
+/// Seconds since the Brick started, sleep included. (Instant stands still in deep sleep: what is
+/// "30 minutes old" by it can be from yesterday.)
+pub fn since_start() -> u64 {
+    fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split('.').next()?.parse().ok()).unwrap_or(0)
+}
+
 /// (percent, charging)
 pub fn battery() -> (u32, bool) {
     let rd = |p: &str| fs::read_to_string(p).ok().and_then(|t| t.trim().parse::<i32>().ok());
