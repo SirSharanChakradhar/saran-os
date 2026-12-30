@@ -2578,6 +2578,7 @@ dependencies = [
 name = "saranpod-shell"
 version = "0.2.0"
 dependencies = [
+ "image",
  "libc",
  "md5",
  "miniz_oxide 0.8.9",

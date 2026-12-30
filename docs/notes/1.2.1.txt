@@ -2,4 +2,4 @@ Hold Select anywhere for Control Centre; Menu twice for your open apps
 Your Immich videos play in Gallery
 Rounds: battery, weather, date, moon and more, one by one
 StandBy like the Duo lock screen; L1 and R1 change its clock
-Widgets follow the time, and fresh weather after sleep
+Weather sees real rain on the radar, every 10 minutes; a moon at night

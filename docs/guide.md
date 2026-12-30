@@ -128,7 +128,7 @@ Built in, with a widget each and their settings in **Settings › Apps** (or STA
 |---|---|
 | Clock | World clock, alarms, stopwatch with lap times, timer. An alarm can repeat on the days you pick; when it rings, A stops it and any other button snoozes it for 9 minutes. It rings over games and wakes the Brick from sleep, but not when the Brick is powered off. Volume: Settings › Apps › Clock |
 | Calculator | A calculator with a history tape |
-| Weather | Now, the next hours and seven days ([Open-Meteo](https://open-meteo.com), no key needed) |
+| Weather | Now, the next hours and seven days ([Open-Meteo](https://open-meteo.com)); rain falling now comes from the radar ([RainViewer](https://www.rainviewer.com)). Fresh every 10 minutes, no key needed |
 | Notes | Your [Memos](https://usememos.com) notes: read them, and write new ones |
 | Panchang | Tithi, nakshatra, yoga, karana, sunrise and sunset, Rahu Kalam and the other times of the day, worked out on the Brick itself |
 | Calendar | A month with each day's tithi; Ekadashi, Purnima and Amavasya marked. The icon shows today's date |

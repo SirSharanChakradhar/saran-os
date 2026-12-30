@@ -168,11 +168,12 @@ impl Stock {
             self.weather = w;
             redraw = true;
         }
-        // the widget keeps itself fresh: every 30 minutes, time asleep included (a minute after
+        // the widget keeps itself fresh: every 10 minutes (the rain radar has
+        // a new picture that often), time asleep included (a minute after
         // a failure: Wi-Fi is seldom up at once after sleep). Until the first
         // success it tries every 20 s: right after boot Wi-Fi isn't up yet, and the widget would
         // say "No connection" for 5 minutes
-        let stale = self.weather.now.is_none() || saranpod_hw::since_start() > self.weather_at + 1800;
+        let stale = self.weather.now.is_none() || saranpod_hw::since_start() > self.weather_at + 600;
         let wait = if self.weather.now.is_none() { 20 } else { 60 };
         if stale && !self.weather.loading && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(wait)) {
             self.fetch_weather(&Default::default());
@@ -515,6 +516,7 @@ impl Stock {
             }
             "notes" if self.notes.view.is_some() => (vec![], vec![("B", "Notes")]),
             "notes" => (vec![("X", "New Note"), ("Y", "Refresh")], vec![("B", "Close"), ("A", "Open")]),
+            "weather" => (vec![("Y", "Refresh")], vec![("B", "Close")]),
             "torch" => (vec![("A", if self.torch.leds { "Lights off" } else { "Lights on" })], vec![("B", "Close")]),
             "panchang" | "batteryapp" => (vec![], vec![("B", "Close")]),
             "calapp" => (vec![("L1/R1", "Month"), ("X", "Today")], vec![("B", "Close")]),
@@ -896,6 +898,45 @@ fn factor(t: &[char], p: &mut usize) -> Option<f64> {
 
 // ---------------------------------------------------------------- weather data
 
+/// What really falls on a place now, as a weather code, from the rain radar (RainViewer: a new
+/// picture every 10 minutes, no key). The forecast can say "clear" under a storm. None: dry, no
+/// radar there, or no answer. The place is sent to about a kilometre.
+fn radar(agent: &ureq::Agent, lat: f64, lon: f64) -> Option<i32> {
+    let j: serde_json::Value = agent.get("https://api.rainviewer.com/public/weather-maps.json").call().ok()?.into_json().ok()?;
+    let last = j["radar"]["past"].as_array()?.last()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    if last["time"].as_u64()? + 1800 < now {
+        return None;
+    }
+    // 256 pixels of about a kilometre with the place in the middle, in "Universal Blue"
+    let url = format!("{}{}/256/7/{lat:.2}/{lon:.2}/2/0_0.png", j["host"].as_str()?, last["path"].as_str()?);
+    let mut b = vec![];
+    std::io::Read::read_to_end(&mut std::io::Read::take(agent.get(&url).call().ok()?.into_reader(), 1 << 20), &mut b).ok()?;
+    let p = image::load_from_memory(&b).ok()?.to_rgba8();
+    rain_at_middle(&p)
+}
+
+/// The nine pixels in the middle: grey is a trace that doesn't reach the ground, blue is rain (the
+/// darker the more), yellow and red are heavy.
+fn rain_at_middle(p: &image::RgbaImage) -> Option<i32> {
+    let (cx, cy) = (p.width() / 2, p.height() / 2);
+    if cx == 0 || cy == 0 {
+        return None;
+    }
+    let mut v: Vec<i32> = (0..9).map(|i| {
+        let [r, g, b, a] = p.get_pixel(cx - 1 + i % 3, cy - 1 + i / 3).0.map(i32::from);
+        match () {
+            _ if a < 128 => 0,
+            _ if r > b + 80 => 65,
+            _ if b > r + 50 && g < 150 => 63,
+            _ if b > r + 50 => 61,
+            _ => 0,
+        }
+    }).collect();
+    v.sort();
+    Some(v[4]).filter(|c| *c > 0) // (most of them wet, not a speck beside it)
+}
+
 fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<Weather, String> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).build();
     let (lat, lon, place) = match fixed.as_deref().map(|f| f.split(',').map(str::trim).collect::<Vec<_>>()) {
@@ -938,7 +979,7 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
         .map_err(|_| "Unexpected answer".to_string())?;
     let c = &j["current"];
     let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
-    let now = Some((f(&c["temperature_2m"]), f(&c["apparent_temperature"]), c["weather_code"].as_i64().unwrap_or(0) as i32, c["relative_humidity_2m"].as_i64().unwrap_or(0) as i32, f(&c["wind_speed_10m"])));
+    let mut now = Some((f(&c["temperature_2m"]), f(&c["apparent_temperature"]), c["weather_code"].as_i64().unwrap_or(0) as i32, c["relative_humidity_2m"].as_i64().unwrap_or(0) as i32, f(&c["wind_speed_10m"])));
     let d = &j["daily"];
     let mut days = vec![];
     for i in 0..d["time"].as_array().map(|a| a.len()).unwrap_or(0) {
@@ -964,6 +1005,15 @@ fn weather_get(fixed: Option<String>, zone: &str, fahrenheit: bool) -> Result<We
     let sun = (clock_of(d["sunrise"][0].as_str().unwrap_or("")), clock_of(d["sunset"][0].as_str().unwrap_or("")));
     let uv = f(&d["uv_index_max"][0]);
     let coords = lat.parse().ok().zip(lon.parse().ok());
+    // rain on the radar is truer than a forecast (which may know it as snow or thunder)
+    if let (Some((_, _, code, ..)), Some((a, b))) = (now.as_mut(), coords) {
+        if let Some(rain) = radar(&agent, a, b).filter(|_| *code < 71 || matches!(*code, 80..=82)) {
+            *code = rain;
+            if let Some(h) = hours.first_mut() {
+                h.1 = rain;
+            }
+        }
+    }
     // Home mode works out Rahu Kalam for the same place
     if let Some((a, b)) = coords {
         let _ = std::fs::create_dir_all(saranpod_ui::conf::CACHE);
@@ -997,7 +1047,9 @@ fn describe(code: i32) -> &'static str {
         3 => "Cloudy",
         45 | 48 => "Fog",
         51..=57 => "Drizzle",
-        61..=67 => "Rain",
+        61 => "Light rain",
+        65 => "Heavy rain",
+        62..=67 => "Rain",
         71..=77 => "Snow",
         80..=82 => "Showers",
         85 | 86 => "Snow showers",
@@ -1691,6 +1743,13 @@ impl Stock {
         };
         // the big hero on the left
         let lx = 253.0; // the middle of the tiles under it
+        let fresh = match (wt.loading, &wt.error, wt.when.map(|t| t.elapsed().as_secs() / 60)) {
+            (true, ..) => "Updating…".to_string(),
+            (_, Some(e), _) => e.clone(),
+            (.., None | Some(0)) => "Updated just now".into(),
+            (.., Some(m)) => format!("Updated {m} min ago"),
+        };
+        g.text(F::Med, size::CAPTION, &fresh, lx, 112.0, 0xccffffff, Align::Center);
         g.text(F::Semi, 40.0, &wt.place, lx, 160.0, color::WHITE, Align::Center);
         g.text(F::Med, 130.0, &format!("{}°", t.round() as i32), lx + 18.0, 290.0, color::WHITE, Align::Center);
         g.text(F::Semi, 26.0, describe(code), lx, 336.0, 0xe6ffffff, Align::Center);
@@ -2863,4 +2922,21 @@ impl Stock {
 fn dur(secs: i64) -> String {
     let m = (secs.max(0) + 59) / 60;
     if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+}
+
+#[cfg(test)]
+mod radar_tests {
+    use super::rain_at_middle;
+
+    #[test]
+    fn the_radar_in_the_middle() {
+        let of = |c: [u8; 4]| rain_at_middle(&image::RgbaImage::from_pixel(256, 256, image::Rgba(c)));
+        assert_eq!([of([0, 0, 0, 0]), of([136, 128, 112, 255])], [None, None]);
+        assert_eq!([of([54, 186, 229, 255]), of([0, 98, 149, 255])], [Some(61), Some(63)]);
+        assert_eq!([of([255, 210, 0, 255]), of([200, 0, 0, 255])], [Some(65), Some(65)]);
+        // a speck beside the place is not rain on it
+        let mut p = image::RgbaImage::new(256, 256);
+        p.put_pixel(128, 128, image::Rgba([255, 210, 0, 255]));
+        assert_eq!(rain_at_middle(&p), None);
+    }
 }
