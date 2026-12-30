@@ -78,13 +78,56 @@ pub fn on_any_page(cfg: &crate::Cfg, launch: &str) -> bool {
     launch == "app:settings" || cfg.home_apps.iter().chain(cfg.home_more.iter().flatten()).any(|p| p == launch)
 }
 
+// An app stands where the person put it: a page's list has one entry for each free cell, in
+// reading order, and GAP for a cell left empty. (Nothing after the last app.)
+pub const GAP: &str = "-";
+const SETTINGS: &str = "app:settings";
+
+pub fn trim(v: &mut Vec<String>) {
+    while v.last().is_some_and(|x| x == GAP) {
+        v.pop();
+    }
+}
+
+/// The apps in a list, without the empty places and Settings.
+fn used(v: &[String]) -> usize {
+    v.iter().filter(|x| *x != GAP && *x != SETTINGS).count()
+}
+
+/// Down to `n` entries by giving up empty places, the last ones first.
+fn squeeze(v: &mut Vec<String>, n: usize) {
+    trim(v);
+    while v.len() > n {
+        let Some(i) = v.iter().rposition(|x| x == GAP) else { return };
+        v.remove(i);
+    }
+}
+
+/// `x` put in cell `t` of a page of `n` cells. An app already there moves over, towards the
+/// nearest empty place; everything else stays.
+fn put_in(v: &[String], x: String, t: usize, n: usize) -> Vec<String> {
+    let mut v = v.to_vec();
+    v.resize(v.len().max(n).max(t + 1), GAP.into());
+    let after = v[t..].iter().position(|a| a == GAP).map(|i| t + i);
+    let before = v[..t].iter().rposition(|a| a == GAP);
+    match (after, before) {
+        (Some(a), Some(b)) if t - b < a - t => v[b..=t].rotate_left(1),
+        (Some(a), _) => v[t..=a].rotate_right(1),
+        (None, Some(b)) => v[b..=t].rotate_left(1),
+        (None, None) => v.insert(t, GAP.into()),
+    }
+    v[t] = x;
+    trim(&mut v);
+    v
+}
+
 /// How many apps page `p` holds beside its widgets (page 1: and Settings).
 fn app_room(cfg: &crate::Cfg, p: usize) -> usize {
     cells(&page_widgets(cfg, p)).len() - (p == 0) as usize
 }
 
 fn has_room(cfg: &crate::Cfg, page: usize) -> bool {
-    let n = if page == 0 { cfg.home_apps.len() } else { cfg.home_more.get(page - 1).map_or(0, |v| v.len()) };
+    let n = if page == 0 { used(&cfg.home_apps) } else { cfg.home_more.get(page - 1).map_or(0, |v| used(v)) };
     n < app_room(cfg, page)
 }
 
@@ -92,13 +135,22 @@ fn has_room(cfg: &crate::Cfg, page: usize) -> bool {
 fn spill(cfg: &mut crate::Cfg, p: usize) {
     let room = app_room(cfg, p);
     let v = if p == 0 { &mut cfg.home_apps } else { &mut cfg.home_more[p - 1] };
-    if v.len() <= room {
+    // (Settings never leaves page 1)
+    let kept = v.iter().position(|x| x == SETTINGS).map(|i| (i, v.remove(i)));
+    squeeze(v, room);
+    let mut rest = if v.len() > room { v.split_off(room) } else { vec![] };
+    if let Some((i, x)) = kept {
+        v.insert(i.min(v.len()), x);
+    }
+    rest.retain(|x| x != GAP);
+    if rest.is_empty() {
         return;
     }
-    let rest = v.split_off(room);
-    match cfg.home_more.get(p).map(|n| n.len() + rest.len() <= app_room(cfg, p + 1)) {
+    match cfg.home_more.get(p).map(|n| used(n) + rest.len() <= app_room(cfg, p + 1)) {
         Some(true) => {
+            let n = app_room(cfg, p + 1);
             cfg.home_more[p].splice(0..0, rest);
+            squeeze(&mut cfg.home_more[p], n);
         }
         _ => {
             cfg.home_more.insert(p, rest);
@@ -128,10 +180,63 @@ pub fn add_app(app: &mut App, launch: String) {
         app.cfg.home_more.push(vec![]);
     }
     app.cfg.page = p;
+    let n = cells(&page_widgets(&app.cfg, p)).len();
     let v = page_apps(&mut app.cfg);
-    v.push(launch);
-    app.grid_sel = v.len() - 1;
+    // after the last app (Settings aside), else in the first empty place
+    let end = v.len() - v.last().is_some_and(|x| x == SETTINGS) as usize;
+    let at = if v.len() < n { end } else { v.iter().position(|x| x == GAP).unwrap_or(end) };
+    if v.len() < n {
+        v.insert(at, launch);
+    } else if let Some(x) = v.get_mut(at) {
+        *x = launch;
+    }
+    app.grid_sel = at;
     app.zone = Zone::Grid;
+}
+
+/// Pick up the app in focus: its place is empty while it is in your hand.
+pub fn pick_up(app: &mut App) {
+    let k = app.grid_sel;
+    app.carry_base = page_apps(&mut app.cfg).clone();
+    app.carry_base[k] = GAP.into();
+    app.carry = Some(k);
+}
+
+/// The app in your hand goes to cell `t` of this page. What it only passed over is back where
+/// it was.
+pub fn carry_to(app: &mut App, t: usize) {
+    let Some(c) = app.carry else { return };
+    let n = cells(&widgets_of(&app.cfg)).len();
+    let base = std::mem::take(&mut app.carry_base);
+    let v = page_apps(&mut app.cfg);
+    *v = put_in(&base, v[c].clone(), t.min(n - 1), n);
+    app.carry_base = base;
+    app.carry = Some(t.min(n - 1));
+    app.grid_sel = t.min(n - 1);
+}
+
+/// Focus is on an empty place (an app went, a page was turned): to the app nearest to it, or a
+/// widget when the page has no apps. True: focus moved.
+pub fn settle(app: &mut App) -> bool {
+    if app.cfg.layout != 1 || app.zone != Zone::Grid || app.carry.is_some() {
+        return false;
+    }
+    let v = apps(&app.cfg);
+    if v.get(app.grid_sel).is_some_and(|x| x != GAP) {
+        return false;
+    }
+    let at = cells(&widgets_of(&app.cfg));
+    let (c, r) = at.get(app.grid_sel).or(at.last()).copied().unwrap_or((0, 0));
+    if let Some(k) = (0..v.len().min(at.len())).filter(|k| v[*k] != GAP).min_by_key(|k| (at[*k].1.abs_diff(r) * 2 + at[*k].0.abs_diff(c), *k)) {
+        app.grid_sel = k;
+        return true;
+    }
+    if let Some(l) = widget_layout(&app.cfg).first() {
+        app.zone = l.1;
+        app.pin_sel = l.2;
+        return true;
+    }
+    false
 }
 
 /// Go to the page left (-1) or right (1) of this one. False if there is none that way.
@@ -144,11 +249,14 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
     let mut to = to as usize;
     let last = app.cfg.home_more.len();
     if let Some(c) = app.carry {
-        let alone = from > 0 && app.cfg.home_more[from - 1].len() == 1 && page_widgets(&app.cfg, from).is_empty();
-        if (to > last && alone) || !has_room(&app.cfg, to) {
+        let x = page_apps(&mut app.cfg)[c].clone();
+        let alone = from > 0 && used(&app.carry_base) == 0 && page_widgets(&app.cfg, from).is_empty();
+        if x == SETTINGS || (to > last && alone) || !has_room(&app.cfg, to) {
             return true; // nowhere to put it: it stays in your hand here
         }
-        let x = page_apps(&mut app.cfg).remove(c);
+        let row = cells(&page_widgets(&app.cfg, from)).get(c).map_or(0, |p| p.1);
+        *page_apps(&mut app.cfg) = std::mem::take(&mut app.carry_base);
+        trim(page_apps(&mut app.cfg));
         if to > last {
             app.cfg.home_more.push(vec![]);
         }
@@ -156,11 +264,16 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
             to -= (d > 0) as usize;
         }
         app.cfg.page = to;
+        // it comes in at the edge it crossed, in the same row where there is a place
+        let at = cells(&widgets_of(&app.cfg));
+        let edge = |i: &usize| if d > 0 { at[*i].0 } else { COLS - 1 - at[*i].0 };
+        let t = (0..at.len()).min_by_key(|i| (at[*i].1.abs_diff(row), edge(i))).unwrap_or(0);
         let v = page_apps(&mut app.cfg);
-        let at = if d > 0 { 0 } else { v.len() };
-        v.insert(at, x);
-        app.carry = Some(at);
-        app.grid_sel = at;
+        let base = v.clone();
+        *v = put_in(&base, x, t, at.len());
+        app.carry_base = base;
+        app.carry = Some(t);
+        app.grid_sel = t;
     } else {
         if to > last {
             return false;
@@ -175,12 +288,14 @@ pub fn turn_page(app: &mut App, d: i32) -> bool {
 /// Take the app at `k` off the page shown; a page left empty goes too.
 pub fn remove_app(app: &mut App, k: usize) -> String {
     let v = page_apps(&mut app.cfg);
-    let gone = v.remove(k);
+    let gone = std::mem::replace(&mut v[k], GAP.into()); // the others stay where they are
+    trim(v);
     let p = app.cfg.page;
     if drop_empty(&mut app.cfg, p) {
         app.cfg.page -= 1;
     }
-    app.grid_sel = k.min(apps(&app.cfg).len().saturating_sub(1));
+    app.grid_sel = k;
+    settle(app);
     gone
 }
 
@@ -193,8 +308,14 @@ pub fn apps(cfg: &crate::Cfg) -> Vec<String> {
     let room = app_room(cfg, 0);
     // edited on Home (edit mode): exactly that order, then Settings
     if !cfg.home_apps.is_empty() {
-        let mut v: Vec<String> = cfg.home_apps.iter().filter(|p| *p != "app:settings").take(room).cloned().collect();
-        v.push("app:settings".to_string());
+        let mut v = cfg.home_apps.clone();
+        let own = v.iter().any(|p| p == SETTINGS);
+        squeeze(&mut v, room + own as usize);
+        if !own || v.len() > room + 1 {
+            v.retain(|p| p != SETTINGS);
+            v.truncate(room);
+            v.push(SETTINGS.to_string());
+        }
         return v;
     }
     let mut v: Vec<String> = cfg.pins.iter().take(room + 1).cloned().collect();
@@ -498,8 +619,13 @@ pub fn remove_widget(app: &mut App) -> Option<String> {
 
 /// Where everything sits, for moving focus: the widget row, then the apps.
 pub fn targets(app: &App) -> Vec<(Zone, usize, Rect4)> {
+    // an app in your hand can go to any cell the widgets leave, and nowhere else
+    if app.carry.is_some() {
+        return cells(&widgets_of(&app.cfg)).into_iter().enumerate().map(|(k, (c, r))| { let (x, y) = design::cell(r * COLS + c, TOP); (Zone::Grid, k, (x, y, IS, IS)) }).collect();
+    }
+    let shown = apps(&app.cfg);
     let mut t: Vec<(Zone, usize, Rect4)> = widget_layout(&app.cfg).into_iter().map(|(_, z, i, x, y, w)| (z, i, (x, y, w, WS))).collect();
-    for (k, (x, y)) in app_places(&app.cfg).into_iter().enumerate() {
+    for (k, (x, y)) in app_places(&app.cfg).into_iter().enumerate().filter(|(k, _)| shown[*k] != GAP) {
         t.push((Zone::Grid, k, (x, y, IS, IS)));
     }
     t
@@ -644,16 +770,26 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
     if gfx::noir() {
         return false;
     }
-    let mut boxes: Vec<(f32, f32, f32, f32)> = widget_layout(&app.cfg).into_iter().map(|l| (l.3, l.4, l.5, WS)).collect();
-    boxes.extend(app_places(&app.cfg).into_iter().filter(|_| app.cfg.home_boxes).map(|(x, y)| (x, y, IS, IS)));
+    // (x, y, width, height, corner asked for)
+    let kinds = widgets_of(&app.cfg);
+    let mut boxes: Vec<(f32, f32, f32, f32, f32)> = vec![];
+    for l in widget_layout(&app.cfg) {
+        if kinds[l.0].k == "rounds" {
+            let d = design::ROUND;
+            boxes.extend(design::rounds(l.3, l.4, l.5, WS).into_iter().map(|(x, y)| (x, y, d, d, d / 2.0)));
+        } else {
+            boxes.push((l.3, l.4, l.5, WS, 0.0));
+        }
+    }
+    boxes.extend(app_places(&app.cfg).into_iter().zip(apps(&app.cfg)).filter(|(_, a)| app.cfg.home_boxes && a != GAP).map(|(p, _)| p).map(|(x, y)| (x, y, IS, IS, 0.0)));
     let word = picture(g);
     let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
     let mut p = PLATES.lock().unwrap();
     match p.as_ref() {
         Some((k, px)) if *k == key => g.px.data_mut().copy_from_slice(px.data()),
         _ => {
-            for (x, y, w, h) in boxes {
-                design::glass(g, x, y, w, h, 0.0, design::NONE);
+            for (x, y, w, h, r) in boxes {
+                design::glass(g, x, y, w, h, r, design::NONE);
             }
             *p = Some((key, g.px.clone()));
         }
@@ -734,14 +870,14 @@ fn place(app: &App, (z, i): (u8, usize)) -> Option<Part> {
 /// Every widget and app of the page shown, by name, and its place.
 pub fn places(app: &App) -> Vec<(String, Part)> {
     let widgets = widget_layout(&app.cfg).into_iter().filter_map(|l| Some((format!("widget {}", widgets_of(&app.cfg)[l.0].k), place(app, (zkey(l.1), l.2))?)));
-    let icons = apps(&app.cfg).into_iter().enumerate().filter_map(|(i, a)| Some((a.to_string(), place(app, (2, i))?)));
+    let icons = apps(&app.cfg).into_iter().enumerate().filter(|(_, a)| a != GAP).filter_map(|(i, a)| Some((a.to_string(), place(app, (2, i))?)));
     widgets.chain(icons).collect()
 }
 
 /// One widget or app, as lifted as it is now.
 fn item(g: &mut Gfx, app: &mut App, (z, i): (u8, usize)) {
     if z == 2 {
-        if let Some(launch) = apps(&app.cfg).get(i).cloned() {
+        if let Some(launch) = apps(&app.cfg).get(i).filter(|a| *a != GAP).cloned() {
             icon(g, app, i, &launch);
         }
     } else if let Some(l) = widget_layout(&app.cfg).into_iter().find(|l| (zkey(l.1), l.2) == (z, i)) {
@@ -759,7 +895,7 @@ fn widget(g: &mut Gfx, app: &mut App, (i, zone, zi, x0, y0, w0): Placed) {
             let (x, y, w, h) = design::lifted(x0, y0, w0, WS, lift(lk));
             crate::draw_widget(g, app, k, x, y, w, h);
             if lift(lk) > 0.5 {
-                design::focus(g, x, y, w, h, 0.0);
+                crate::focus_widget(g, k, x, y, w, h);
             }
         }
     }
@@ -802,13 +938,22 @@ fn foreground(g: &mut Gfx, app: &mut App) {
         } else if on_widget {
             &[("A", "Move"), ("X", "Size"), ("Y", "Swap"), ("START", "Remove"), ("B", "Done")]
         } else if app.carry.is_some() {
-            &[("A", "Put down")]
+            &[("D-pad", "Move anywhere"), ("A", "Put down")]
         } else {
             &[("A", "Move"), ("X", "Remove"), ("Y", "Add app"), ("B", "Done")]
         };
         wd::hints_center(g, 42.0, h);
     }
-    for (k, launch) in apps(&app.cfg).iter().enumerate() {
+    let shown = apps(&app.cfg);
+    if app.carry.is_some() {
+        // the empty places it can go to
+        for (k, (c, r)) in cells(&widgets_of(&app.cfg)).into_iter().enumerate().filter(|(k, _)| shown.get(*k).is_none_or(|a| a == GAP)) {
+            let _ = k;
+            let (x, y) = design::cell(r * COLS + c, TOP);
+            g.ring_rrect(x, y, IS, IS, design::radius(IS, IS, 0.0), 2.0, color::TEXT3);
+        }
+    }
+    for (k, launch) in shown.iter().enumerate().filter(|(_, a)| *a != GAP) {
         icon(g, app, k, launch);
     }
     // a dot for each page; the last is the App Library
@@ -1096,7 +1241,7 @@ fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> Str
 
 /// Widgets Home's row can show: every widget on the Widgets page (Y on Home goes through them
 /// in this order; the Widgets page's A puts one in the row).
-pub const WIDGET_CHOICES: [&str; 22] = ["panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch", "water"];
+pub const WIDGET_CHOICES: [&str; 23] = ["rounds", "panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch", "water"];
 
 pub fn widget_name(k: &str) -> String {
     crate::WIDGETS.iter().find(|w| w.0 == k).map(|w| w.1.to_string()).unwrap_or_else(|| k.to_string())
@@ -1108,7 +1253,7 @@ pub fn widget_app(k: &str) -> Option<&'static str> {
         "panchang" => "panchang",
         "calendar" => "calapp",
         "weather" => "weather",
-        "battery" | "storage" | "status" | "system" => "batteryapp",
+        "battery" | "storage" | "status" | "system" | "rounds" => "batteryapp",
         "world" | "analog" | "clock" | "glass" | "clockapp" => "clockapp",
         "notes" | "memos" => "notes",
         "calc" => "calc",
@@ -1132,7 +1277,7 @@ pub fn put_on_home(cfg: &mut crate::Cfg, k: &str) -> Option<usize> {
             cfg.home_more.push(vec![]);
         }
         let mut v = page_widgets(cfg, p);
-        let n = if p > 0 { cfg.home_more[p - 1].len() } else if cfg.home_apps.is_empty() { 2 * COLS - 1 } else { cfg.home_apps.len() };
+        let n = if p > 0 { used(&cfg.home_more[p - 1]) } else if cfg.home_apps.is_empty() { 2 * COLS - 1 } else { used(&cfg.home_apps) };
         if n + 4 > app_room(cfg, p) {
             continue;
         }
@@ -1243,5 +1388,40 @@ mod tests {
         // so a new one goes to a page of its own
         assert_eq!(put_on_home(&mut c, "water"), Some(1));
         assert_eq!(put_on_home(&mut c, "water"), None);
+    }
+
+    fn list(t: &str) -> Vec<String> {
+        t.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn an_app_goes_anywhere_and_the_rest_stay() {
+        // into an empty place, however far: nothing else moves
+        assert_eq!(put_in(&list("a - c"), "x".into(), 7, 24), list("a - c - - - - x"));
+        // onto another app: that one moves over, only as far as the nearest empty place
+        assert_eq!(put_in(&list("a b - d"), "x".into(), 0, 24), list("x a b d"));
+        assert_eq!(put_in(&list("- b c d"), "x".into(), 2, 4), list("b c x d"));
+        assert_eq!(put_in(&list("a b c -"), "x".into(), 3, 4), list("a b c x"));
+    }
+
+    #[test]
+    fn a_widget_uses_up_empty_places_before_apps_move_on() {
+        let mut c = home("music,weather,claude", &[1]);
+        c.home_apps = list("app:settings - - a - b - - c");
+        c.home_row = read_spots("music,weather,claude,notes@0.2,water:big@1.2"); // no: one place is always left
+        c.home_row = read_spots("music:big,weather,claude@0.2,water@1.2");
+        spill(&mut c, 0);
+        let v = apps(&c);
+        assert!(v.len() <= app_room(&c, 0) + 1 && ["a", "b", "c", SETTINGS].iter().all(|k| v.iter().any(|x| x == k)), "{v:?}");
+        assert_eq!(c.home_more.len(), 1);
+    }
+
+    #[test]
+    fn settings_can_stand_anywhere_on_the_first_page() {
+        let mut c = home("music,weather,claude", &[]);
+        c.home_apps = list("a app:settings - b");
+        assert_eq!(apps(&c), list("a app:settings - b"));
+        c.home_apps = list("a - b");
+        assert_eq!(apps(&c), list("a - b app:settings"));
     }
 }

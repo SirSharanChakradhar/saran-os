@@ -155,6 +155,17 @@ pub fn account(key: &str) -> Option<String> {
     std::fs::read_to_string(private(ACCOUNTS)).ok()?.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().to_string())).filter(|v| !v.is_empty())
 }
 
+/// An address as typed, made whole: "10.0.0.5:2283" is http, a name on the internet https.
+pub fn address(v: &str) -> String {
+    let v = v.trim().trim_end_matches('/').trim_end_matches("/api").trim_end_matches('/');
+    if v.is_empty() || v.contains("://") {
+        return v.into();
+    }
+    let host = v.split([':', '/']).next().unwrap_or("");
+    let home = host.parse::<std::net::Ipv4Addr>().is_ok() || !host.contains('.') || host.ends_with(".local");
+    format!("{}://{v}", if home { "http" } else { "https" })
+}
+
 /// Set one account value (private/accounts.cfg), keeping the other lines.
 pub fn set_account(key: &str, value: &str) -> std::io::Result<()> {
     let p = private(ACCOUNTS);

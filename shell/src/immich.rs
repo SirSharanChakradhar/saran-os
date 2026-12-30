@@ -74,16 +74,7 @@ pub fn set_up() -> bool {
     conf::account("immich_key").is_some() && (conf::account("immich_url").is_some() || conf::account("immich_public").is_some())
 }
 
-/// An address as typed, made whole: "10.0.0.5:2283" is http, a name on the internet https.
-pub fn address(v: &str) -> String {
-    let v = v.trim().trim_end_matches('/').trim_end_matches("/api").trim_end_matches('/');
-    if v.is_empty() || v.contains("://") {
-        return v.into();
-    }
-    let host = v.split([':', '/']).next().unwrap_or("");
-    let home = host.parse::<std::net::Ipv4Addr>().is_ok() || !host.contains('.') || host.ends_with(".local");
-    format!("{}://{v}", if home { "http" } else { "https" })
-}
+pub use conf::address;
 
 fn agent() -> ureq::Agent {
     // no redirects: the key must never follow one to another address

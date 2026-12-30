@@ -1062,6 +1062,46 @@ pub fn app_cfg(key: &str) -> Option<String> {
 
 impl Stock {
     /// The apps' widgets (Home and the Widgets page). A opens the app.
+    /// The Rounds widget: as many short facts as its box holds, each in a circle of its own.
+    pub fn rounds(&self, g: &mut Gfx, card: (f64, f64), x: f32, y: f32, w: f32, h: f32) {
+        use saranpod_ui::design::{self, Round, ROUND as d};
+        let noir = saranpod_ui::gfx::noir();
+        let c = |col: u32| if noir { color::WHITE } else { col };
+        let wt = &self.weather;
+        for (i, (x, y)) in design::rounds(x, y, w, h).into_iter().enumerate() {
+            let (cx, cy) = (x + d / 2.0, y + d / 2.0);
+            match i {
+                0 => design::battery_round(g, x, y, d),
+                1 => {
+                    let t = wt.now.map(|n| format!("{}°", n.0.round() as i32)).unwrap_or("–".into());
+                    design::round(g, x, y, d, &Round::Mark("none", color::NOTHING, &t));
+                    weather_icon(g, wt.now.map(|n| n.2).unwrap_or(3), cx, cy - 20.0, 52.0);
+                }
+                2 => design::date_round(g, x, y, d, color::RED),
+                3 => {
+                    // tonight's moon, as Panchang draws it
+                    design::glass(g, x, y, d, d, d / 2.0, design::WIDGET_TINT);
+                    let p = self.pan.as_ref().map(|p| p.1.clone()).unwrap_or_else(|| crate::panchang::compute(unix_now(), local_off(), wt.coords));
+                    moon_phase(g, cx, cy, d * 0.27, p.lit, p.waxing ^ wt.coords.is_some_and(|c| c.0 < 0.0));
+                }
+                4 => design::round(g, x, y, d, &Round::Gauge(wt.uv / 11.0, c(uv_colour(wt.uv)), "UV", &format!("{:.0}", wt.uv))),
+                5 => {
+                    let hum = wt.now.map(|n| format!("{}%", n.3)).unwrap_or("–".into());
+                    design::round(g, x, y, d, &Round::Mark("drop", c(color::BLUE), &hum));
+                }
+                6 => {
+                    let used = if card.1 > 0.0 { (1.0 - card.0 / card.1) as f32 } else { 0.0 };
+                    let t = if card.1 > 0.0 { format!("{:.0}%", used * 100.0) } else { "–".into() };
+                    design::round(g, x, y, d, &Round::Gauge(used, c(if used > 0.9 { color::ORANGE } else { color::BLUE }), "SD", &t));
+                }
+                _ => {
+                    let t = saranpod_hw::alarm::next().map(at).unwrap_or("Off".into());
+                    design::round(g, x, y, d, &Round::Mark("bell", c(color::ORANGE), t.split(' ').next().unwrap_or("")));
+                }
+            }
+        }
+    }
+
     pub fn tile(&self, g: &mut Gfx, key: &str, x: f32, y: f32, w: f32, h: f32) {
         use saranpod_ui::design::{size::CAPTION, widget_head, WPAD as pad};
         let wide = w > h * 1.5;
@@ -1622,36 +1662,14 @@ impl Stock {
         if let Some(d) = wt.days.first() {
             g.text(F::Semi, saranpod_ui::design::size::CAPTION, &format!("H:{}°  L:{}°", d.2.round() as i32, d.3.round() as i32), lx, 372.0, color::WHITE, Align::Center);
         }
-        // detail tiles under it (2 × 2)
-        let tiles = [
-            ("Feels Like", format!("{}°", feels.round() as i32)),
-            ("Humidity", format!("{hum}%")),
-            ("Wind", format!("{} km/h", wind.round() as i32)),
-            ("UV Index", format!("{:.0}", wt.uv)),
-        ];
-        let (tx0, ty0, tw, th) = (40.0, 410.0, 206.0, 118.0);
-        for (i, (k, v)) in tiles.iter().enumerate() {
-            let (x, y) = (tx0 + (i % 2) as f32 * (tw + 14.0), ty0 + (i / 2) as f32 * (th + 14.0));
-            g.pill(x, y, tw, th, 22.0, 0x2bffffff);
-            g.text(F::Semi, saranpod_ui::design::size::CAPTION, k, x + 18.0, y + 38.0, color::TEXT2, Align::Left);
-            if i == 3 {
-                // today's highest UV: the number, its word, and where it sits on the scale
-                let vw = g.text(F::Semi, 32.0, v, x + 18.0, y + 80.0, color::WHITE, Align::Left);
-                let word = g.fit(F::Semi, saranpod_ui::design::size::CAPTION, uv_word(wt.uv), tw - 46.0 - vw);
-                g.text(F::Semi, saranpod_ui::design::size::CAPTION, &word, x + 28.0 + vw, y + 80.0, color::WHITE, Align::Left);
-                let (bx, bw, by) = (x + 18.0, tw - 36.0, y + 96.0);
-                let stops = [color::GREEN, color::YELLOW, color::ORANGE, color::RED, color::PURPLE];
-                let seg = bw / (stops.len() - 1) as f32;
-                for k in 0..stops.len() - 1 {
-                    g.hgradient(bx + k as f32 * seg, by, seg + 1.0, 6.0, stops[k], stops[k + 1]);
-                }
-                let dx = bx + bw * (wt.uv / 11.0).clamp(0.0, 1.0);
-                g.circle(dx, by + 3.0, 7.0, color::BLACK);
-                g.circle(dx, by + 3.0, 5.0, color::WHITE);
-                continue;
-            }
-            let vf = g.fit(F::Semi, 32.0, v, tw - 36.0);
-            g.text(F::Semi, 32.0, &vf, x + 18.0, y + 88.0, color::WHITE, Align::Left);
+        // the details under it, as rounds (2 × 2)
+        use saranpod_ui::design::{self, Round, ROUND, WGAP};
+        let (feels, uv) = (format!("{}°", feels.round() as i32), format!("{:.0}", wt.uv));
+        let (hum, wind) = (format!("{hum}%"), format!("{}", wind.round() as i32));
+        let facts = [Round::Over("Feels", color::TEXT2, &feels), Round::Mark("drop", 0xff9fe0ff, &hum), Round::Over("km/h", color::TEXT2, &wind), Round::Gauge(wt.uv / 11.0, uv_colour(wt.uv), "UV", &uv)];
+        for ((x, y), f) in design::rounds(lx - ROUND - WGAP / 2.0, 396.0, design::WIDGET, design::WIDGET).into_iter().zip(&facts) {
+            g.circle(x + ROUND / 2.0, y + ROUND / 2.0, ROUND / 2.0, 0x2bffffff);
+            design::round_in(g, x, y, ROUND, f);
         }
         // right column: hourly card, then the week
         let (cx0, cw) = (506.0, w - 506.0 - 40.0);
@@ -2545,24 +2563,20 @@ impl Stock {
             g.circle(cx + 14.0, ey + 18.0 + i as f32 * 42.0, 6.0, if e.starts_with("Plugged") { color::GREEN } else { color::TEXT2 });
             g.text(F::Med, size::CAPTION, e, cx + 32.0, ey + 27.0 + i as f32 * 42.0, 0xccffffff, Align::Left);
         }
-        // health, one strip
-        let hy = h - 140.0;
-        g.pill(cx, hy, cw2, 108.0, 26.0, 0x0fffffff);
+        // its health, as rounds along the bottom
         let cycles = std::fs::read_to_string(saranpod_ui::conf::state(saranpod_ui::conf::BATTERY_CYCLES)).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("percent=")).and_then(|v| v.trim().parse::<f32>().ok())).map(|p| format!("{:.1}", p / 100.0)).unwrap_or_else(|| "—".into());
+        let none = || "–".to_string();
         let cells = [
-            ("Health", if health.is_empty() { "—".to_string() } else { health }),
+            ("Health", if health.is_empty() { none() } else { health }),
             ("Cycles", cycles),
-            ("Temp", temp.map(|t| format!("{t:.0}°C")).unwrap_or_else(|| "—".into())),
-            ("Voltage", volt.map(|v| format!("{v:.2} V")).unwrap_or_else(|| "—".into())),
+            ("Temp", temp.map(|t| format!("{t:.0}°")).unwrap_or_else(none)),
+            ("Volts", volt.map(|v| format!("{v:.2}")).unwrap_or_else(none)),
         ];
-        let cwid = cw2 / 4.0;
+        let d = 124.0;
         for (i, (k, v)) in cells.iter().enumerate() {
-            let x = cx + cwid * (i as f32 + 0.5);
-            g.text(F::Bold, size::HEADLINE, v, x, hy + 50.0, color::WHITE, Align::Center);
-            g.text(F::Med, size::CAPTION, k, x, hy + 86.0, 0x80ffffff, Align::Center);
-            if i > 0 {
-                g.rect(cx + cwid * i as f32, hy + 24.0, 1.0, 60.0, 0x22ffffff);
-            }
+            let (x, y) = (cx + (cw2 - d) / 3.0 * i as f32, h - 36.0 - d);
+            g.circle(x + d / 2.0, y + d / 2.0, d / 2.0, 0x0fffffff);
+            saranpod_ui::design::round_in(g, x, y, d, &saranpod_ui::design::Round::Over(k, color::TEXT2, v));
         }
     }
 }

@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BINS: [&str; 10] = ["saranpod-sysd", "saranpod-sshd", "saranpod-media", "saranpod-paks", "saranpod-homemode", "saran-fit", "saran-sandbox", "saran-keeper", "saran-airplay", "saran-update"];
+const BINS: [&str; 11] = ["saran-play", "saranpod-sysd", "saranpod-sshd", "saranpod-media", "saranpod-paks", "saranpod-homemode", "saran-fit", "saran-sandbox", "saran-keeper", "saran-airplay", "saran-update"];
 
 fn copy(from: &Path, to: &Path) {
     if let Some(p) = to.parent() {

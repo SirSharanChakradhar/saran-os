@@ -128,7 +128,7 @@ impl Cfg {
             Some(v) => v.split(',').filter(|w| WIDGETS.iter().any(|(k, _)| k == w)).map(String::from).take(2).collect(),
             None => vec!["battery".into(), "calendar".into()],
         };
-        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), page: 0, home_more: raw("home_more").map(|v| v.split('|').map(|p| p.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect::<Vec<_>>()).filter(|p| !p.is_empty()).collect()).unwrap_or_default(), home_widgets: { let v: Vec<String> = raw("home_widgets").unwrap_or_default().split(',').filter(|k| alive::WIDGET_CHOICES.contains(k)).map(String::from).collect(); [v.first().cloned().unwrap_or_else(|| "panchang".into()), v.get(1).cloned().unwrap_or_else(|| "calendar".into())] }, home_row: raw("home_row").map(|v| alive::read_spots(&v)).unwrap_or_default(), home_rows: raw("home_rows").map(|v| v.split('|').map(|v| alive::read_spots(v)).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
+        Cfg { follow_theme: get("follow_theme", false), wallpaper: get("wallpaper", true), wp: raw("wp").unwrap_or_default(), clock12: get("clock12", false), clocks: get("clocks", false), standby: get("standby", true), tiles: get("tiles", false), title: raw("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "SaranPod".into()), datefmt: raw("datefmt").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DATE_FORMATS.len()).unwrap_or(0), pins: raw("pins").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(MAX_PINS).collect()).unwrap_or_default(), home_apps: raw("home_apps").map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect()).unwrap_or_default(), page: 0, home_more: raw("home_more").map(|v| v.split('|').map(|p| p.split(';').filter(|p| !p.is_empty()).map(norm_launch).collect::<Vec<_>>()).filter(|p| !p.is_empty()).map(|mut p| { alive::trim(&mut p); p }).collect()).unwrap_or_default(), home_widgets: { let v: Vec<String> = raw("home_widgets").unwrap_or_default().split(',').filter(|k| alive::WIDGET_CHOICES.contains(k)).map(String::from).collect(); [v.first().cloned().unwrap_or_else(|| "panchang".into()), v.get(1).cloned().unwrap_or_else(|| "calendar".into())] }, home_row: raw("home_row").map(|v| alive::read_spots(&v)).unwrap_or_default(), home_rows: raw("home_rows").map(|v| v.split('|').map(|v| alive::read_spots(v)).collect()).unwrap_or_default(), recents: rec.map(|v| v.split(';').filter(|p| !p.is_empty()).map(norm_launch).take(8).collect()).unwrap_or_default(), led: {
             let v: Vec<usize> = raw("led").unwrap_or_else(|| "0,1".into()).split(',').filter_map(|x| x.parse().ok()).filter(|&i: &usize| i < LED_ACTIONS.len()).collect();
             [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(1)]
         }, home, autolock: raw("autolock").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < AUTOLOCK.len()).unwrap_or(2), world: raw("world").filter(|z| !z.is_empty() && !z.contains("..")).unwrap_or_else(|| "Asia/Kolkata".into()), standby_off: raw("standby_off").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < STANDBY_OFF.len()).unwrap_or(1), deep_sleep: raw("deep_sleep").and_then(|v| v.parse().ok()).filter(|&i: &usize| i < DEEP_SLEEP.len()).unwrap_or(1), title_card: get("title_card", true), small: {
@@ -139,7 +139,7 @@ impl Cfg {
     fn save(&self) {
         let _ = conf::write(
             conf::THEME,
-            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\nhome_boxes={}\nlib_boxes={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\nhome_row={}\nhome_more={}\nhome_rows={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.home_boxes as u8, self.lib_boxes as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(","), alive::write_spots(&self.home_row), self.home_more.iter().map(|p| p.join(";")).collect::<Vec<_>>().join("|"), self.home_rows.iter().map(|r| alive::write_spots(r)).collect::<Vec<_>>().join("|")),
+            &format!("follow_theme={}\nwallpaper={}\nclock12={}\nclocks={}\nstandby={}\ntiles={}\ntitle={}\ndatefmt={}\npins={}\nled={},{}\nhome={}\nwp={}\nautolock={}\nworld={}\nstandby_off={}\ntitle_card={}\nsmall={},{}\nmusic_card={}\nwidget_colour={}\nhome_boxes={}\nlib_boxes={}\ndeep_sleep={}\nlayout={}\nhome_apps={}\nhome_widgets={}\nhome_row={}\nhome_more={}\nhome_rows={}\n", self.follow_theme as u8, self.wallpaper as u8, self.clock12 as u8, self.clocks as u8, self.standby as u8, self.tiles as u8, self.title.replace('\n', " "), self.datefmt, self.pins.join(";"), self.led[0], self.led[1], self.home.join(","), self.wp, self.autolock, self.world, self.standby_off, self.title_card as u8, self.small[0], self.small[1], self.music_card, self.widget_colour as u8, self.home_boxes as u8, self.lib_boxes as u8, self.deep_sleep, self.layout, self.home_apps.join(";"), self.home_widgets.join(","), alive::write_spots(&self.home_row), self.home_more.iter().map(|p| if p.is_empty() { alive::GAP.into() } else { p.join(";") }).collect::<Vec<_>>().join("|"), self.home_rows.iter().map(|r| alive::write_spots(r)).collect::<Vec<_>>().join("|")),
         );
         let _ = std::fs::create_dir_all(conf::STATE);
         let _ = std::fs::write(conf::state(conf::RECENTS), format!("recents={}\n", self.recents.join(";")));
@@ -149,7 +149,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-pub const WIDGETS: [(&str, &str); 22] = [
+pub const WIDGETS: [(&str, &str); 23] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -172,11 +172,13 @@ pub const WIDGETS: [(&str, &str); 22] = [
     ("notes", "Notes"),
     ("torch", "Flashlight"),
     ("water", "Water"),
+    ("rounds", "Rounds"),
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 3; // the Widgets page: small widgets three across, as on Home
-const WLAYOUT: [(&str, usize); 22] = [
+const WLAYOUT: [(&str, usize); 23] = [
+    ("rounds", 1),
     ("water", 2),
     ("weather", 2),
     ("panchang", 2),
@@ -221,7 +223,8 @@ fn wlayout() -> Vec<(String, usize)> {
         .collect();
     for (k, sp) in WLAYOUT {
         if !v.iter().any(|x| x.0 == k) {
-            v.push((k.to_string(), sp));
+            // Rounds goes first, where it is seen; the rest join at the end
+            v.insert(if k == "rounds" { 0 } else { v.len() }, (k.to_string(), sp));
         }
     }
     v
@@ -233,7 +236,7 @@ fn wlayout_save(v: &[(String, usize)]) {
 }
 
 /// Widgets that also come extra small (half a small one's height; two share a cell).
-const XS_OK: [&str; 1] = ["torch"];
+const XS_OK: [&str; 2] = ["torch", "rounds"];
 
 /// Where each widget sits on the Widgets page: (widget, row, column, span, half), half 0 for
 /// a whole cell, 1 and 2 for an extra-small one's top and bottom.
@@ -1155,6 +1158,7 @@ struct App {
     spot: Option<spotlight::Spot>, // Spotlight open (X on Home)
     home_edit: bool,          // Album Alive's edit mode (hold A): move, remove, add apps
     carry: Option<usize>,     // the app being moved (its place in alive::apps)
+    carry_base: Vec<String>,  // the page as it was without it
     wcarry: bool,             // edit mode: the focused widget is being moved (← →)
     a_down: Option<Instant>,  // A held on Home: a long hold starts edit mode
     wmove: bool,              // Widgets page: the selected widget is picked up (hold A)
@@ -1990,6 +1994,17 @@ fn draw_home(g: &mut Gfx, app: &mut App) {
     pmark(&mut pt, "dock");
     if PROF_ON.load(std::sync::atomic::Ordering::Relaxed) && pt.1.len() > 0 {
         log(&format!("home ms:{}", pt.1));
+    }
+}
+
+/// The glow of the widget in focus: round each of the rounds, else round its card.
+pub fn focus_widget(g: &mut Gfx, kind: &str, x: f32, y: f32, w: f32, h: f32) {
+    use saranpod_ui::design::{self, ROUND};
+    if kind != "rounds" {
+        return design::focus(g, x, y, w, h, 0.0);
+    }
+    for (x, y) in design::rounds(x, y, w, h) {
+        design::focus(g, x, y, ROUND, ROUND, ROUND / 2.0);
     }
 }
 
@@ -2923,6 +2938,11 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
         clock_face(g, x, y, w, h, &city, off, app.cfg.clock12);
         return;
     }
+    if kind == "rounds" {
+        let st = (app.stats.sd_free, app.stats.sd_total);
+        app.apps.stock.rounds(g, st, x, y, w, h);
+        return;
+    }
     if kind == "analog" {
         analog_face(g, x, y, w, h);
         return;
@@ -3180,7 +3200,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
         }
     }
     if let Some((x, y, cw, ch)) = glow {
-        design::focus(g, x, y, cw, ch, 0.0);
+        focus_widget(g, WIDGETS[sel].0, x, y, cw, ch);
     }
     // scroll position: small dots on the right edge (only when there is more to see)
     if rows > 2 {
@@ -3642,9 +3662,9 @@ fn to_last_page(app: &mut App) {
 
 /// Edit mode: the apps as Home shows them become the saved list, to move and change.
 fn start_edit(app: &mut App) {
-    if app.cfg.home_apps.is_empty() {
+    {
         let page = std::mem::take(&mut app.cfg.page); // (page 1's, whichever page you are on)
-        app.cfg.home_apps = alive::apps(&app.cfg).into_iter().filter(|p| p != "app:settings").collect();
+        app.cfg.home_apps = alive::apps(&app.cfg);
         app.cfg.page = page;
     }
     app.home_edit = true;
@@ -3652,9 +3672,10 @@ fn start_edit(app: &mut App) {
     app.wcarry = false;
 }
 
-/// A button in edit mode. Settings (the last app) stays where it is.
+/// A button in edit mode. Settings can move, but never leaves page 1.
 fn edit_button(app: &mut App, b: u8) {
-    let movable = app.zone == Zone::Grid && app.grid_sel < alive::page_apps(&mut app.cfg).len();
+    let on = alive::page_apps(&mut app.cfg).get(app.grid_sel).filter(|_| app.zone == Zone::Grid).cloned();
+    let movable = on.as_ref().is_some_and(|a| a != alive::GAP);
     match b {
         B_B | B_MENU => {
             if app.wcarry {
@@ -3668,8 +3689,7 @@ fn edit_button(app: &mut App, b: u8) {
             app.carry = None;
             app.cfg.save();
         }
-        B_A if movable => app.carry = Some(app.grid_sel),
-        B_A if app.zone == Zone::Grid => app.toast("Settings stays at the end"),
+        B_A if movable => alive::pick_up(app),
         // widgets: A picks one up (the d-pad moves it, A or B puts it down), X small ↔ big,
         // Y the next widget for this place, START takes it away (Music stays)
         B_A if app.wcarry => app.wcarry = false,
@@ -3699,6 +3719,7 @@ fn edit_button(app: &mut App, b: u8) {
         B_START if app.zone == Zone::Music => app.toast("Music stays on Home: move it anywhere"),
         B_Y if app.zone == Zone::Music => app.toast("Music stays Music: move it or make it big"),
         B_A => {}
+        B_X if app.carry.is_none() && on.as_deref() == Some("app:settings") => app.toast("Settings always stays on Home"),
         B_X if movable && app.carry.is_none() => {
             let gone = alive::remove_app(app, app.grid_sel);
             app.cfg.save();
@@ -3712,24 +3733,19 @@ fn edit_button(app: &mut App, b: u8) {
     }
 }
 
-/// While an app is carried: it moves to wherever focus went in the grid (the others make
-/// room); focus can't leave the movable apps. Returns true if anything moved.
+/// While an app is carried: it goes where focus went. Returns true if it moved.
 fn carry_follow(app: &mut App) -> bool {
     let Some(c) = app.carry else { return false };
-    let n = alive::page_apps(&mut app.cfg).len();
-    if app.zone != Zone::Grid || app.grid_sel >= n {
+    if app.zone != Zone::Grid {
         app.zone = Zone::Grid;
         app.grid_sel = c;
         return true;
     }
-    if app.grid_sel != c && c < n {
-        let v = alive::page_apps(&mut app.cfg);
-        let x = v.remove(c);
-        v.insert(app.grid_sel, x);
-        app.carry = Some(app.grid_sel);
-        return true;
+    if app.grid_sel == c {
+        return false;
     }
-    false
+    alive::carry_to(app, app.grid_sel);
+    true
 }
 
 fn test_input() -> Vec<Event> {
@@ -3799,6 +3815,8 @@ fn write_resume(app: &mut App) {
         Item::Rom(on) if s.items.iter().all(|i| matches!(i, Item::Rom(r) if r.system == on.system)) => Some(format!("game={},{}\n", s.st.sel, on.system)),
         _ => None,
     }).unwrap_or_default();
+    // a video opened from Gallery: back to it
+    let game = if app.apps.open == Some("gallery") { format!("app=gallery\ngallery={}\n", app.apps.stock.gallery.place()) } else { game };
     app.apps.stock.clock_keep();
     let _ = std::fs::write("/tmp/saranpod_resume", format!("{game}zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
 }
@@ -3931,6 +3949,7 @@ fn main() {
         spot: None,
         home_edit: false,
         carry: None,
+        carry_base: vec![],
         wcarry: false,
         a_down: None,
         wmove: false,
@@ -3943,6 +3962,7 @@ fn main() {
             Some(("zone", "pin")) => app.zone = Zone::Pin,
             Some(("zone", "grid")) => app.zone = Zone::Grid,
             Some(("app", v)) => app.apps.open(v),
+            Some(("gallery", v)) => app.apps.stock.gallery.back_to(v),
             Some(("zone", "dock")) if !app.cfg.dock_list().is_empty() => app.zone = Zone::Dock,
             Some(("menu", v)) => app.menu_sel = v.parse().unwrap_or(0).min(if app.cfg.tiles { MENU.len() - 1 } else { 3 }),
             Some(("dock", v)) => app.dock_sel = v.parse().unwrap_or(0).min(app.cfg.dock_list().len().saturating_sub(1)),
@@ -4025,7 +4045,7 @@ fn main() {
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         pass_start = std::time::Instant::now();
         evs.extend(test_input());
-        if let Some(cmd) = app.apps.launch.take() {
+        if let Some(cmd) = app.apps.launch.take().or_else(|| app.apps.stock.gallery.play.take()) {
             // music keeps playing: the coach talks over it
             let _ = std::fs::write("/tmp/next", cmd);
             app.quit = true;
@@ -4091,7 +4111,7 @@ fn main() {
             }
             dirty = true;
         }
-        if app.carry.is_some() && carry_follow(&mut app) {
+        if alive::settle(&mut app) || app.carry.is_some() && carry_follow(&mut app) {
             dirty = true;
         }
         // Menu goes to Music, and that is on another page: to the first one
@@ -4812,10 +4832,6 @@ fn main() {
                             if to.is_some() && at == here && (x, y) == (-dx, -dy) {
                                 to = t.iter().position(|k| (k.0, k.1) == from).or(to);
                             }
-                        }
-                        // carrying an app: Right onto Settings (which stays put) leaves the page too
-                        if app.carry.is_some() && dx > 0 && to.is_some_and(|k| t[k].0 == Zone::Grid && t[k].1 >= alive::page_apps(&mut app.cfg).len()) {
-                            to = None;
                         }
                         match to {
                             Some(k) => {

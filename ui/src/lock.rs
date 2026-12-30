@@ -363,19 +363,8 @@ impl Pad {
                 // the clock high on the left, two round widgets down the right edge
                 padlock(g, left + 14.0, 58.0, 34.0);
                 digits(g, theme, size::CLOCK_XL, h, m, left, 290.0, Align::Left);
-                let (r, x) = (70.0, W as f32 - left - 70.0);
-                let (pct, charging) = saranpod_hw::battery();
-                let c = if charging || pct > 20 { color::GREEN } else { color::RED };
-                let top = -std::f32::consts::FRAC_PI_2;
-                g.glass(x - r, 106.0, 2.0 * r, 2.0 * r, r);
-                g.ring(x, 106.0 + r, r - 15.0, 9.0, color::FILL);
-                g.arc(x, 106.0 + r, r - 15.0, top, top + std::f32::consts::TAU * pct.clamp(1, 100) as f32 / 100.0, 9.0, c);
-                g.text(F::Bold, size::TITLE3, &pct.to_string(), x, 106.0 + r + 13.0, color::WHITE, Align::Center);
-                // ("Wednesday, 30 December")
-                let (week, date) = day.split_once(", ").unwrap_or((&day, ""));
-                g.glass(x - r, 270.0, 2.0 * r, 2.0 * r, r);
-                g.text(F::Bold, size::CAPTION, &week.chars().take(3).collect::<String>().to_uppercase(), x, 270.0 + r - 18.0, crate::theme::accent_on_dark(), Align::Center);
-                g.text(F::Bold, size::TITLE1, date.split(' ').next().unwrap_or(""), x, 270.0 + r + 34.0, color::WHITE, Align::Center);
+                design::battery_round(g, design::EDGE_X, 106.0, design::EDGE_ROUND);
+                design::date_round(g, design::EDGE_X, 270.0, design::EDGE_ROUND, crate::theme::accent_on_dark());
                 card(g, 172.0, 680.0);
             }
             "Cover" if song.is_some() => {

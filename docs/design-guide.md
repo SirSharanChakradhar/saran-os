@@ -237,6 +237,16 @@ Saran's current map stays; apps never redefine the system keys.
 - Indian art only where it belongs (Panchang), the rest monochrome.
 - No Apple logo or Apple product names in Saran's own names or art.
 
+## 18. Rounds (from iPhone Duo's lock screen)
+
+- A **round** is a circle with one short fact: a ring and a number, a small word over a big
+  one, or a symbol over a number. `design::round` draws it; nothing else does.
+- Use it for a value you read at a glance. Names and sentences stay as text; lists stay lists.
+- The big thing stands on the left, rounds down the right edge or in a small group, and the
+  wallpaper is left empty round them.
+- Glass on Home, the lock screen and StandBy; the app's own card colour inside an app.
+- Two rounds and a gap are one small widget wide, so they line up with everything else.
+
 ## Sources
 
 Apple Human Interface Guidelines (developer.apple.com/design/human-interface-guidelines),

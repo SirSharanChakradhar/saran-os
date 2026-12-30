@@ -223,6 +223,86 @@ pub fn widget_head(g: &mut Gfx, x: f32, y: f32, w: f32, glyph: &str, name: &str,
     y + WPAD + 36.0
 }
 
+// ---------------------------------------------------------------- rounds
+
+/// A round: a small circle with one short fact in it (design guide §18). Two of them and the
+/// gap between are exactly a small widget.
+pub const ROUND: f32 = (WIDGET - WGAP) / 2.0;
+
+/// What a round says. The words must be short: a number, or three or four letters.
+pub enum Round<'a> {
+    /// A ring filled this far (0..1) in a colour, round a number; a small word may stand over it.
+    Gauge(f32, u32, &'a str, &'a str),
+    /// A small coloured word over a big one ("WED" over "30").
+    Over(&'a str, u32, &'a str),
+    /// A symbol in a colour over a short text.
+    Mark(&'a str, u32, &'a str),
+}
+
+/// Text in a round, made smaller when it is wider than its room.
+fn short(g: &mut Gfx, f: F, size: f32, s: &str, cx: f32, y: f32, room: f32, c: u32) {
+    let w = g.fonts.width(f, size, s);
+    g.text(f, if w > room { size * room / w } else { size }, s, cx, y, c, Align::Center);
+}
+
+/// What a round of diameter `d` holds, without the circle itself (that is glass on Home and the
+/// lock screen, and the app's own card colour in an app).
+pub fn round_in(g: &mut Gfx, x: f32, y: f32, d: f32, what: &Round) {
+    let (cx, cy, k) = (x + d / 2.0, y + d / 2.0, d / 140.0);
+    match *what {
+        Round::Gauge(part, c, over, text) => {
+            let (r, top) = (d / 2.0 - 15.0 * k, -std::f32::consts::FRAC_PI_2);
+            g.ring(cx, cy, r, 9.0 * k, color::FILL);
+            g.arc(cx, cy, r, top, top + std::f32::consts::TAU * part.clamp(0.01, 1.0), 9.0 * k, c);
+            if over.is_empty() {
+                short(g, F::Bold, size::TITLE3, text, cx, cy + 13.0, 1.4 * r, color::WHITE);
+            } else {
+                short(g, F::Bold, size::CAPTION, over, cx, cy - 10.0, 1.3 * r, color::TEXT2);
+                short(g, F::Bold, size::TITLE3, text, cx, cy + 27.0, 1.3 * r, color::WHITE);
+            }
+        }
+        Round::Over(over, c, text) => {
+            short(g, F::Bold, size::CAPTION, over, cx, cy - 18.0 * k, d * 0.72, c);
+            short(g, F::Bold, size::TITLE1, text, cx, cy + 34.0 * k, d * 0.76, color::WHITE);
+        }
+        Round::Mark(glyph, c, text) => {
+            g.glyph(glyph, cx, cy - 22.0 * k, 44.0 * k, c);
+            short(g, F::Bold, size::HEADLINE, text, cx, cy + 38.0 * k, d * 0.7, color::WHITE);
+        }
+    }
+}
+
+/// A round on glass.
+pub fn round(g: &mut Gfx, x: f32, y: f32, d: f32, what: &Round) {
+    glass(g, x, y, d, d, d / 2.0, WIDGET_TINT);
+    round_in(g, x, y, d, what);
+}
+
+/// Where the rounds of a widget go: as many as its box takes, in reading order.
+pub fn rounds(x: f32, y: f32, w: f32, h: f32) -> Vec<(f32, f32)> {
+    let n = |room: f32| ((room + WGAP) / (ROUND + WGAP)).round().max(1.0) as usize;
+    let (cols, rows) = (n(w), n(h));
+    (0..cols * rows).map(|i| (x + (i % cols) as f32 * (ROUND + WGAP), y + (i / cols) as f32 * (ROUND + WGAP))).collect()
+}
+
+/// The battery as a round: green, red when it is low.
+pub fn battery_round(g: &mut Gfx, x: f32, y: f32, d: f32) {
+    let (pct, charging) = saranpod_hw::battery();
+    let c = if gfx::noir() && (charging || pct > 20) { color::WHITE } else if charging || pct > 20 { color::GREEN } else { color::RED };
+    round(g, x, y, d, &Round::Gauge(pct as f32 / 100.0, c, "", &pct.to_string()));
+}
+
+/// Today as a round: "WED" over "30".
+pub fn date_round(g: &mut Gfx, x: f32, y: f32, d: f32, c: u32) {
+    let (week, day, _) = crate::date();
+    let name = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][week as usize % 7];
+    round(g, x, y, d, &Round::Over(name, if gfx::noir() { color::WHITE } else { c }, &day.to_string()));
+}
+
+/// A round on the right edge of a full screen (the lock screen, StandBy).
+pub const EDGE_ROUND: f32 = 140.0;
+pub const EDGE_X: f32 = W as f32 - 48.0 - EDGE_ROUND;
+
 // ---------------------------------------------------------------- focus
 
 /// The ring round the selected round key or cell, where there is no room for a glow: white,

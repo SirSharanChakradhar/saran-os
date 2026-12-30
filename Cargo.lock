@@ -2510,6 +2510,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "saran-apps",
+ "saranpod-hw",
  "saranpod-ui",
  "sdl2",
  "serde_json",

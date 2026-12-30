@@ -28,17 +28,18 @@ pub fn set_face(i: usize) {
     let _ = std::fs::write(conf::settings(conf::STANDBY_FACE), FACES[i.min(FACES.len() - 1)]);
 }
 
-/// "WED 30", low in the corner of the plain faces.
-fn day(g: &mut Gfx, tm: &libc::tm) {
-    const DAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-    g.text(F::Semi, size::BODY, &format!("{} {}", DAYS[tm.tm_wday as usize % 7], tm.tm_mday), 48.0, H as f32 - 44.0, color::WHITE, Align::Left);
-    g.text(F::Semi, size::BODY, crate::ampm(), W as f32 - 48.0, H as f32 - 44.0, color::WHITE, Align::Right);
+/// The rounds down the right edge, as on the lock screen, and AM or PM low on the left.
+fn edge(g: &mut Gfx, battery: f32, date: f32, accent: u32) {
+    use crate::design::{battery_round, date_round, EDGE_ROUND, EDGE_X};
+    battery_round(g, EDGE_X, battery, EDGE_ROUND);
+    date_round(g, EDGE_X, date, EDGE_ROUND, accent);
+    g.text(F::Semi, size::BODY, crate::ampm(), 48.0, H as f32 - 44.0, color::WHITE, Align::Left);
 }
 
 /// 12, 3, 6 and 9 as large as the screen takes, the hands over them in the accent colour.
 fn oversized(g: &mut Gfx, accent: u32) {
     g.fill(color::RAISED);
-    let (h, m, sec, tm) = now();
+    let (h, m, sec, _) = now();
     let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
     for (n, dx, base) in [("12", 0.0, 352.0), ("9", -262.0, 528.0), ("3", 262.0, 528.0), ("6", 0.0, 712.0)] {
         g.text(F::Med, size::NUMERAL, n, cx + dx, base, color::CREAM, Align::Center);
@@ -55,7 +56,8 @@ fn oversized(g: &mut Gfx, accent: u32) {
     hand(sec as f32 / 60.0, -26.0, 350.0, 4.0, color::RED);
     g.circle(cx, cy, 11.0, accent);
     g.circle(cx, cy, 5.0, color::RED);
-    day(g, &tm);
+    // clear of the big 3
+    edge(g, 36.0, 580.0, crate::theme::accent_on_dark());
 }
 
 /// A shape's outline from its round corners: (centre, radius, where the arc starts and ends
@@ -100,7 +102,7 @@ fn figure(n: i32) -> Vec<Vec<(f32, f32)>> {
 fn bubbles(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
     crate::widgets::backdrop(g, wall, accent, 0);
     g.frost_behind();
-    let (h, m, _, tm) = now();
+    let (h, m, _, _) = now();
     let h = if crate::ampm().is_empty() { h } else { (h + 11) % 12 + 1 };
     let k = 1.6;
     let (cw, ch, gap) = (152.0 * k, 200.0 * k, 36.0);
@@ -115,7 +117,7 @@ fn bubbles(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
             g.line(&at, 3.5, color::TEXT_SOFT);
         }
     }
-    day(g, &tm);
+    edge(g, 106.0, 270.0, crate::theme::accent_on_dark());
 }
 
 /// Draws the whole screen. Cheap enough to redraw once a second (for the second hand).

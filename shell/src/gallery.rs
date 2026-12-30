@@ -71,6 +71,8 @@ pub struct Gallery {
     cell_at: Option<(f32, f32, f32)>, // where the selected photo sits in the grid
     /// Y in the viewer: Home makes this the wallpaper
     pub want_wallpaper: Option<String>,
+    /// A video to play: Home opens its player (saran-play) and comes back here after.
+    pub play: Option<String>,
 }
 
 impl Default for Gallery {
@@ -86,7 +88,7 @@ impl Default for Gallery {
             }
         });
         let now = Instant::now();
-        Gallery { cloud: Default::default(), all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, sure: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None }
+        Gallery { cloud: Default::default(), all: vec![], tab: 0, sel: 0, top: 0, view: false, chrome: true, thumbs: HashMap::new(), asked: HashSet::new(), full: None, confirm: None, sure: None, note: None, tx, rx, work, tick: now, scroll: 0.0, zoom: None, cell_at: None, want_wallpaper: None, play: None }
     }
 }
 
@@ -315,6 +317,27 @@ impl Gallery {
         let _ = self.work.send((p, true));
     }
 
+    /// The video on the screen, if it is one.
+    fn video(&self) -> Option<crate::immich::Asset> {
+        self.cloud.at(self.sel).filter(|a| self.tab == IMMICH && a.video)
+    }
+
+    /// Where the person is, kept while a video plays ("tab,photo").
+    pub fn place(&self) -> String {
+        format!("{},{}", self.tab, self.sel)
+    }
+
+    /// Back from a video: the same one on the screen.
+    pub fn back_to(&mut self, at: &str) {
+        let Some((tab, sel)) = at.split_once(',').and_then(|(t, s)| Some((t.parse().ok()?, s.parse().ok()?))) else { return };
+        if tab == IMMICH {
+            (self.tab, self.sel, self.view, self.chrome) = (tab, sel, true, true);
+            self.top = sel / COLS;
+            self.scroll = self.top as f32;
+            self.cloud.open();
+        }
+    }
+
     /// true: close the app
     pub fn button(&mut self, b: u8) -> bool {
         use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
@@ -328,6 +351,9 @@ impl Gallery {
                 self.confirm = None;
             }
             B_B => return true,
+            B_A if self.view && self.video().is_some() => {
+                self.play = self.video().map(|a| format!("/usr/saranpod/bin/saran-play '{}' '{}'", a.id, when_text(a.when)));
+            }
             B_A if self.view => self.chrome = !self.chrome,
             B_A if self.tab == IMMICH && n == 0 => self.cloud.open(), // try again
             B_A if n > 0 => {
@@ -670,11 +696,16 @@ impl Gallery {
                 g.glyph("photo", W as f32 / 2.0, H as f32 / 2.0, 80.0, color::TEXT3);
             }
         }
-        if !self.chrome {
+        let video = asset.as_ref().is_some_and(|a| a.video);
+        if video {
+            let (cx, cy) = (W as f32 / 2.0, H as f32 / 2.0);
+            g.circle(cx, cy, 62.0, color::SCRIM);
+            g.play(cx + 4.0, cy, 64.0, color::WHITE);
+        } else if !self.chrome {
             return;
         }
         // what the buttons do, at the top between the time and the status icons
-        let keys: &[(&str, &str)] = if cloud { &[("Y", "Wallpaper"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else { match (self.tab == BIN, self.confirm.is_some()) {
+        let keys: &[(&str, &str)] = if video { &[("A", "Play"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else if cloud { &[("Y", "Wallpaper"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else { match (self.tab == BIN, self.confirm.is_some()) {
             (true, true) => &[("Y", "Put Back"), ("X", "Again")],
             (true, false) => &[("Y", "Put Back"), ("X", "Delete")],
             _ => &[("Y", "Wallpaper"), ("X", "Delete")],
@@ -683,7 +714,6 @@ impl Gallery {
         // date and place on a soft dark band at the bottom, like Photos
         g.vgradient(0.0, H as f32 - 170.0, W as f32, 170.0, 0x00000000, 0xcc000000);
         let name = match &asset {
-            Some(a) if a.video => "Video · watch it on your phone or computer".to_string(),
             Some(_) => String::new(),
             None => p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
         };

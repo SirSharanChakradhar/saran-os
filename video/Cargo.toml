@@ -7,6 +7,7 @@ description = "Video playback for Saran apps, on the Brick's own FFmpeg 6.1 (kep
 
 [dependencies]
 saranpod-ui = { path = "../ui" }
+saranpod-hw = { path = "../hw" }
 saran-apps = { path = "../apps" }
 sdl2.workspace = true
 tiny-skia.workspace = true
