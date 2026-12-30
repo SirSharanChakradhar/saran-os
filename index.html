@@ -326,24 +326,24 @@ for(const s of["p","h"]){
   T[s+"_mus"]="<b>The song.</b> A opens Now Playing. Up again opens Control Centre.";
   T[s+"_wx"]="<b>Weather widget.</b> A opens Weather.";
 }
-for(const k in G)if(k[0]=="p"){G[k].r1="w0"}
+for(const k in G)if(k[0]=="p"){G[k].r1="lib";G[k].l1="w0"}
 for(const k in G)if(k[0]=="h"){G[k].r1=G[k].l1=k;}
 const app=(k,t,m)=>{G[k]=Object.assign({b:"@",menu:"@"},m||{});T[k]=t};
 app("cc0","<b>Control Centre.</b> B closes it.",{right:"cc1",select:"@"});app("cc1","<b>Control Centre.</b> The song that's playing.",{left:"cc0",select:"@"});
-app("w0","<b>Widgets.</b> Move around with the D-pad. R1 goes on to the App Library.",{right:"w1",l1:"@",r1:"lib"});
-app("w1","<b>Widgets.</b> Battery. Down for the calendar.",{left:"w0",down:"w2",l1:"@",r1:"lib"});
-app("w2","<b>Widgets.</b> The calendar is already on Home, so it has a green tick.",{up:"w1",l1:"@",r1:"lib"});
-app("lib","<b>App Library.</b> Every app, sorted into folders.",{l1:"w0",r1:"@"});
+app("w0","<b>Widgets.</b> The weather is on Home already, so it has a green tick. R1 goes back Home.",{right:"w1",r1:"@"});
+app("w1","<b>Widgets.</b> Battery. Down for the calendar.",{left:"w0",down:"w2",r1:"@"});
+app("w2","<b>Widgets.</b> The calendar. A adds it to Home.",{up:"w1",r1:"@"});
+app("lib","<b>App Library.</b> Every app, sorted into folders.",{l1:"@"});
 app("spot","<b>Search.</b> Press Y to type \u201cnebula\u201d.",{y:"spot2"});app("spot2","<b>Search.</b> It found two songs. B goes back.",{b:"spot"});
 app("gal","<b>Gallery.</b> A opens the picture.",{a:"gal1"});app("gal1","<b>The Sun.</b> R1 for the next picture.",{b:"gal",r1:"gal2",right:"gal2"});app("gal2","<b>Blue Marble.</b> L1 goes back one.",{b:"gal",l1:"gal1",left:"gal1"});
 app("not","<b>Notes.</b> From your own Memos server. A opens one.",{a:"not1"});app("not1","<b>Things to pack.</b> B goes back.",{b:"not"});
 app("cal","<b>Calendar.</b> R1 for next month.",{r1:"cal1"});app("cal1","<b>Calendar.</b> L1 for last month.",{l1:"cal"});
-app("clk","<b>Clock.</b> R1 for the stopwatch.",{r1:"clk1"});app("clk1","<b>Stopwatch.</b> R1 for the timer.",{l1:"clk",r1:"clk2"});app("clk2","<b>Timer.</b> L1 goes back.",{l1:"clk1"});
+app("clk","<b>Clock.</b> R1 for the alarms.",{r1:"clk1"});app("clk1","<b>Alarms.</b> Weekdays, weekends or once. R1 for the stopwatch.",{l1:"clk",r1:"clk2"});app("clk2","<b>Stopwatch.</b> R1 for the timer.",{l1:"clk1",r1:"clk3"});app("clk3","<b>Timer.</b> L1 goes back.",{l1:"clk2"});
 app("wea","<b>Weather.</b> B goes Home.");app("pan","<b>Panchang.</b> Today's tithi, nakshatra and timings.");app("calc","<b>Calculator.</b> B goes Home.");app("bat","<b>Battery.</b> B goes Home.");
 app("fil","<b>Files.</b> A opens the SD card.",{a:"fil1"});app("fil1","<b>SD Card.</b> B goes back.",{b:"fil"});
-app("sto","<b>Store.</b> R1 for the list of apps.",{r1:"sto1"});app("sto1","<b>Store.</b> L1 goes back to Today.",{l1:"sto"});
+app("sto","<b>Store.</b> R1 for the list of apps.",{r1:"sto1"});app("sto1","<b>Store.</b> R1 for updates.",{l1:"sto",r1:"sto2"});app("sto2","<b>Updates.</b> Saran OS on top, then your apps. L1 goes back.",{l1:"sto1"});
 app("set1","<b>Settings.</b> Down for the next page.",{down:"set2"});app("set2","<b>Bluetooth.</b> Keep going down.",{up:"set1",down:"set3"});app("set3","<b>Sound.</b>",{up:"set2",down:"set4"});app("set4","<b>Display.</b> B goes Home.",{up:"set3"});
-app("mu0","<b>Music.</b> A plays the album. R1 for all albums.",{r1:"mu1",a:"mplay"});app("mu1","<b>Albums.</b> A opens one.",{l1:"mu0",r1:"mu2",a:"mua"});app("mu2","<b>Artists.</b>",{l1:"mu1",r1:"mu3"});app("mu3","<b>Playlists.</b> And your favourites.",{l1:"mu2"});app("mplay","<b>Now Playing.</b> B goes back to Music.",{b:"mu0"});app("mua","<b>Andromeda Drive.</b> A plays it.",{b:"mu1",a:"mplay"});
+app("mu0","<b>Music.</b> A plays the album. R1 for all albums.",{r1:"mu1",a:"mplay"});app("mu1","<b>Albums.</b> A opens one.",{l1:"mu0",r1:"mu2",a:"mua"});app("mu2","<b>Artists.</b>",{l1:"mu1",r1:"mu3"});app("mu3","<b>Songs.</b> With how often you played each one.",{l1:"mu2",r1:"mu4"});app("mu4","<b>Playlists.</b> And your favourites.",{l1:"mu3"});app("mplay","<b>Now Playing.</b> B goes back to Music.",{b:"mu0"});app("mua","<b>Andromeda Drive.</b> A plays it.",{b:"mu1",a:"mplay"});
 const S=[["Classic","The cover on the left, everything else on the right."],["Cover","The album cover fills the whole screen."],["Glass","One pane of glass over the colours of the cover."],["Minimal","Mostly the name of the song."],["Saran","The cover melts into the page, with the sound quality spelled out."],["Island","Small and wide, with sound bars."],["Card","A little player in a card."],["Retro","Stars and blue sliders, like a music player from long ago."],["Classic v2","A big cover, with what's next."],["Classic v3","The same idea, standing up."],["Lyrics","Words that follow the song."],["Square","Controls on top of a square cover."],["Noir","Black, with a thin bright rim. Easy on the battery."],["StandBy","Big and simple, to read from across the room."],["Tinted","One flat colour, taken from the cover."],["Duo","The cover, the line being sung, and L1 and R1 to skip."],["Queue","What's playing and everything after it."]];
 S.forEach((s,i)=>app("n"+i,"<b>Now Playing: "+s[0]+".</b> SELECT for the next style.",{select:"n"+(i+1)%17}));
 ["n1","n1b","n1c","n1d"].forEach((k,i,a)=>{if(i)app(k,"<b>Now Playing.</b> L1 and R1 skip songs.",{select:"n2"});G[k].r1=a[(i+1)%4];G[k].l1=a[(i+3)%4]});
