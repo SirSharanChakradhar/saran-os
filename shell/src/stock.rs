@@ -279,6 +279,7 @@ impl Stock {
             "calapp" => json!({"day": self.cal.day, "pick": self.cal.pick}),
             "calc" => json!({"expr": self.calc.expr, "result": self.calc.result, "hist": self.calc.hist, "last": self.calc.last, "key": self.calc.key}),
             "files" => json!({"dir": self.files.dir, "sel": self.files.sel, "sort": self.files.sort, "view": self.files.view}),
+            "gallery" => json!({"at": self.gallery.place()}),
             _ => json!({}), // Clock keeps itself (clock_keep); Weather has nothing to keep
         }
         .to_string()
@@ -305,6 +306,7 @@ impl Stock {
                 self.notes.view = v["view"].as_u64().map(|l| l as usize).filter(|_| !self.notes.list.is_empty());
                 self.notes.kb = text("draft").map(|t| saranpod_ui::keyboard::Keyboard::new("New Note", &t, 1000).keeps());
             }
+            "gallery" => self.gallery.back_to(&text("at").unwrap_or_default()),
             "calapp" => (self.cal.day, self.cal.pick) = (n("day") as u64, v["pick"].as_bool().unwrap_or(false)),
             "calc" => {
                 let c = &mut self.calc;

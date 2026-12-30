@@ -526,6 +526,63 @@ fn led_in_app(which: usize) {
     }
 }
 
+/// Control Centre (act 2) or the open apps (act 0) over whatever has the screen: it stays open just
+/// as it is, and Home comes back with the screen asked for (the "led" line it reads).
+fn over_app(act: usize) {
+    use hw::bus::HOME_BEHIND;
+    if home_shown() {
+        return; // Home does this itself
+    }
+    let behind = || std::path::Path::new(HOME_BEHIND).exists();
+    let own = behind();
+    log(&format!("asked for {} over an app", if act == 2 { "Control Centre" } else { "the open apps" }));
+    let before = fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
+    let _ = fs::write("/tmp/saranpod_resume", format!("{before}led={act}\n"));
+    // one of Saran's own hides by itself on Menu, and what it does in the background goes on
+    if own {
+        if act == 2 {
+            press(BTN_MENU);
+        }
+        for _ in 0..18 {
+            sleep(Duration::from_millis(50));
+            if !behind() {
+                return;
+            }
+        }
+    }
+    // a game, a pak, or an app in the middle of something: it stops where it is
+    let ok = std::process::Command::new("/usr/saranpod/bin/saran-keeper").arg("pause").status().is_ok_and(|s| s.success());
+    if !ok && !home_shown() {
+        log("this app can't be paused: it keeps the screen");
+        let _ = fs::write("/tmp/saranpod_resume", before);
+    }
+}
+
+/// Press and let go of a button, as if by hand: on the input that has it.
+fn press(code: u16) {
+    use std::os::unix::fs::FileExt;
+    const EV_SYN: u16 = 0;
+    let mut v = vec![];
+    open_inputs(&mut v);
+    let Some((path, _)) = v.iter().find(|(_, f)| {
+        let mut bits = [0u8; 96];
+        // EVIOCGBIT(EV_KEY, len) = _IOC(_IOC_READ, 'E', 0x20 + EV_KEY, len)
+        let req = (2u64 << 30) | ((bits.len() as u64) << 16) | (0x45 << 8) | (0x20 + EV_KEY as u64);
+        unsafe { libc::ioctl(f.as_raw_fd(), req as _, bits.as_mut_ptr()) >= 0 && bits[code as usize / 8] & (1 << (code % 8)) != 0 }
+    }) else { return };
+    let Ok(f) = fs::OpenOptions::new().write(true).open(path) else { return };
+    for down in [1, 0] {
+        for (kind, code, value) in [(EV_KEY, code, down), (EV_SYN, 0, 0)] {
+            let mut ev: InputEvent = unsafe { std::mem::zeroed() };
+            (ev.kind, ev.code, ev.value) = (kind, code, value);
+            // SAFETY: a plain struct, read as its bytes
+            let b = unsafe { std::slice::from_raw_parts(&ev as *const _ as *const u8, std::mem::size_of::<InputEvent>()) };
+            let _ = f.write_at(b, 0);
+        }
+        sleep(Duration::from_millis(40));
+    }
+}
+
 /// Send a headphone button to whatever is playing, through the media service.
 fn media_key(code: u16) {
     let cmd = match code {
@@ -540,6 +597,8 @@ fn media_key(code: u16) {
 }
 const BTN_SELECT: u16 = 314;
 const BTN_MENU: u16 = 316;
+/// Menu pressed again within this: the open apps.
+const TWICE: Duration = Duration::from_millis(450);
 
 #[repr(C)]
 struct InputEvent {
@@ -627,6 +686,9 @@ fn daemon() {
     let mut inputs = vec![];
     open_inputs(&mut inputs);
     let (mut menu, mut select) = (false, false);
+    // Select held alone since; Menu pressed last
+    let mut select_at: Option<Instant> = None;
+    let mut menu_at: Option<Instant> = None;
     // held volume key: (direction, next repeat)
     let mut held: Option<(i32, Instant)> = None;
     let mut last = Instant::now();
@@ -726,6 +788,10 @@ fn daemon() {
                         .open("/tmp/saranpod-keys.log")
                         .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{} {} {}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % 86400).unwrap_or(0), path.display(), if (BTN_GAME..BTN_GAME + 12).contains(&ev.code) { "button".into() } else { format!("key {}", ev.code) }).as_bytes()));
                 }
+                // Select with anything else is not a hold of Select
+                if ev.kind == EV_KEY && ev.value == 1 && ev.code != BTN_SELECT {
+                    select_at = None;
+                }
                 match (ev.kind, ev.code) {
                     (EV_SW, SW_HEADPHONE) => {
                         let on = ev.value != 0;
@@ -740,9 +806,18 @@ fn daemon() {
                         menu = ev.value != 0;
                         if menu {
                             ring::menu();
+                            // (a game's or a pak's own menu may well be pressed twice)
+                            if menu_at.replace(now).is_some_and(|t| now - t < TWICE) && std::path::Path::new(hw::bus::HOME_BEHIND).exists() {
+                                std::thread::spawn(|| over_app(0));
+                            }
                         }
                     }
-                    (EV_KEY, BTN_SELECT) => select = ev.value != 0,
+                    (EV_KEY, BTN_SELECT) => {
+                        select = ev.value != 0;
+                        if ev.value != 2 {
+                            select_at = select.then_some(now);
+                        }
+                    }
                     (EV_KEY, KEY_VOLUP | KEY_VOLDOWN) if ev.value <= 1 => {
                         let dir = if ev.code == KEY_VOLUP { 1 } else { -1 };
                         if ev.value == 1 {
@@ -759,7 +834,12 @@ fn daemon() {
         if stale {
             menu = false;
             select = false;
+            select_at = None;
             held = None;
+        }
+        if select_at.is_some_and(|t| now - t >= hw::bus::HOLD_SELECT) {
+            select_at = None;
+            std::thread::spawn(|| over_app(2));
         }
         if let Some((dir, at)) = held {
             if now >= at {
@@ -988,6 +1068,7 @@ fn main() {
             let s = hw::update(|s| s.brightness = level(a.get(1), s.brightness, hw::BRIGHTNESS_MAX));
             println!("brightness {}", s.brightness);
         }
+        Some("over") => over_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(2)), // test: 2 Control Centre, 0 the open apps
         Some("led") => led_in_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(0)), // test a light button
         Some("shot") => {
             if let Some(p) = screenshot() {

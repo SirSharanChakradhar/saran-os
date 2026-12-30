@@ -46,9 +46,12 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 
 ## Leaving an app open
 
-- **Menu** leaves Music, Notes, Calendar, Calculator, Clock, Files, Weather and Saran's own Store
-  apps open behind Home. Open one again and you are where you left off, half-written note
+- **Menu** leaves an app open behind Home: Home's own (Store, Settings, Notes, Calendar and so on),
+  Music, and Saran's Store apps. Open one again and you are where you left off, half-written note
   included. **B** closes an app.
+- **Menu twice** shows the open apps. On Home, once is enough.
+- **Hold Select** opens Control Centre over anything, games and paks too. Put it away with B and you
+  are back where you were. Menu there shows the open apps, so in a game: hold Select, then Menu.
 - **A light button** pauses a `.pak` or a game and takes you Home. Open it again and it goes on from
   the same spot. A few old programs can't be paused; those close, as before.
 - The left light button on Home shows everything that is open, as cards: A opens one, X closes it.

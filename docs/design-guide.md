@@ -210,7 +210,8 @@ Saran's current map stays; apps never redefine the system keys.
 
 - One idea per widget; a press opens that exact item, not the app's root.
 - "Updated 10 min ago" when data can be stale; updates animate in ≤ 2 s.
-- StandBy: huge rounded numerals on black, two or three live facts, no cards; red at night.
+- StandBy is the Duo lock screen left on: the wallpaper, the time large and low, four rounds down the
+  right edge. L1 and R1 change the clock; the others are huge numerals or shapes with two rounds.
 - Special days (festivals from Panchang) get a special accent.
 
 ## 15. Writing

@@ -1167,6 +1167,9 @@ struct App {
     a_down: Option<Instant>,  // A held on Home: a long hold starts edit mode
     wmove: bool,              // Widgets page: the selected widget is picked up (hold A)
     replay: Vec<Event>,       // a short A press, handed back to the loop on release
+    want_switcher: bool, // the open apps, once the app on the screen is drawn (for its card)
+    select_down: Option<Instant>, // Select pressed: let go it is a tap, held it is Control Centre
+    cc_app: Option<String>, // Control Centre came over this app: closing it goes back there
     cc_return: Option<(usize, &'static str)>, // a screen opened from Control Centre (tile, screen): B goes back
 }
 
@@ -1395,6 +1398,8 @@ impl App {
             a.switcher = None;
         };
         match act {
+            // an app of Home's is open: its picture first, without Control Centre over it
+            0 if self.apps.open.is_some() || self.set.is_some() => (self.cc, self.spot, self.want_switcher) = (None, None, true),
             0 => {
                 let was = self.switcher.is_some();
                 close(self);
@@ -1410,7 +1415,8 @@ impl App {
                     self.open_music(false);
                 }
             }
-            2 => self.cc = if self.cc.is_some() { None } else { Some(0) },
+            2 if self.cc.is_some() => close_cc(self),
+            2 => self.cc = Some(0),
             3 => {
                 media::send("toggle");
             }
@@ -3127,7 +3133,8 @@ fn draw_standby(g: &mut Gfx, app: &mut App) {
         return;
     }
     let wp = wallpaper(app, None);
-    saranpod_ui::standby::draw(g, wp.as_deref(), app.theme.accent);
+    let card = (app.stats.sd_free, app.stats.sd_total);
+    saranpod_ui::standby::draw(g, wp.as_deref(), app.theme.accent, &mut |g, k, x, y, d| app.apps.stock.one_round(g, k, card, x, y, d));
 }
 
 fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
@@ -3800,6 +3807,7 @@ fn test_input() -> Vec<Event> {
             Some(match w {
                 "a" => btn(B_A),
                 // a long hold of A (tests can't hold): Home's edit mode
+                "holdselect" => Event::JoyButtonDown { timestamp: 0, which: TEST_LONG, button_idx: B_SELECT },
                 "longa" => Event::JoyButtonDown { timestamp: 0, which: TEST_LONG, button_idx: B_A },
                 "b" => btn(B_B),
                 "x" => btn(B_X),
@@ -3854,12 +3862,33 @@ fn write_resume(app: &mut App) {
     let _ = std::fs::write("/tmp/saranpod_resume", format!("{game}zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
 }
 
-/// What a light button pressed in an app asks Home to open.
+/// The app of Home's on the screen stays open behind it, as a card among the open apps.
+fn leave_app(app: &mut App, px: &[u8]) {
+    if !app.apps.leave(px) {
+        app.apps.open = None;
+    }
+    if let Some(at) = app.set.take().and_then(|s| s.place()) {
+        switcher::keep(switcher::SETTINGS, px, &at);
+    }
+}
+
+/// Control Centre is put away: back to the app it came over, if there was one.
+fn close_cc(app: &mut App) {
+    app.cc = None;
+    if let Some(cmd) = app.cc_app.take() {
+        app.launch(cmd, false);
+    }
+}
+
+/// What a button pressed in an app (a light button, Select held, Menu twice) asks Home to open.
 fn go_led(app: &mut App, v: &str) {
     match v.parse::<usize>().unwrap_or(9) {
         0 => app.switcher = Some(switcher::Switcher::open(app)),
         1 => app.zone = Zone::Music,
-        2 => app.cc = Some(0),
+        2 => {
+            app.cc = Some(0);
+            app.cc_app = switcher::just_left();
+        }
         4 => app.zone = Zone::Menu,
         _ => {}
     }
@@ -3988,6 +4017,9 @@ fn main() {
         a_down: None,
         wmove: false,
         replay: Vec::new(),
+        want_switcher: false,
+        select_down: None,
+        cc_app: None,
         cc_return: None,
     };
     for l in resume.lines() {
@@ -4047,6 +4079,7 @@ fn main() {
     // the d-pad or B held on a keyboard: (that press, since when, last repeat)
     let mut key_held: Option<(Event, Instant, Instant)> = None;
     let mut last_draw = Instant::now() - Duration::from_secs(10);
+    let mut sheet_was = (false, None); // Control Centre and the app open, last time
     let mut under_at = Instant::now() - Duration::from_secs(10); // when the screen under a sheet was last drawn
     let mut island = saranpod_ui::island::Island::default();
     let mut dynamic = saranpod_ui::notify::Dyn::default();
@@ -4137,6 +4170,23 @@ fn main() {
             }
         }
         // A held long enough on Home: edit mode, like a long press on iPhone
+        if app.want_switcher && !dirty {
+            app.want_switcher = false;
+            leave_app(&mut app, g.px.data());
+            app.led_button(0);
+            dirty = true;
+        }
+        if app.select_down.is_some_and(|t| t.elapsed() >= saranpod_hw::bus::HOLD_SELECT) {
+            app.select_down = None;
+            if app.cc.is_none() {
+                app.cc = Some(0);
+                dirty = true;
+            }
+        }
+        // (left another way than back: its app is just one of the open ones)
+        if app.cc.is_none() && app.cc_return.is_none() {
+            app.cc_app = None;
+        }
         if app.a_down.is_some_and(|t| t.elapsed() >= Duration::from_millis(HOLD_MS)) {
             app.a_down = None;
             if app.widgets.is_some() {
@@ -4178,7 +4228,7 @@ fn main() {
             rings = what.map(|w| (w, Instant::now()));
         }
         if rings.is_some() {
-            (app.last_input, held, key_held, app.a_down) = (Instant::now(), None, None, None);
+            (app.last_input, held, key_held, app.a_down, app.select_down) = (Instant::now(), None, None, None, None);
         }
         // the lock screen: the code is needed and nothing has asked for it yet
         if owner::ask_if_locked(&mut app) {
@@ -4230,6 +4280,18 @@ fn main() {
                     screen_on = !screen_on;
                     app.sys.backlight(screen_on);
                 }
+                Event::JoyButtonUp { button_idx: B_SELECT, .. } if app.select_down.take().is_some() => {
+                    app.replay.push(Event::JoyButtonDown { timestamp: 0, which: A_REPLAY, button_idx: B_SELECT });
+                }
+                // Select on any screen: held it is Control Centre; a tap does what the screen says
+                Event::JoyButtonDown { button_idx: B_SELECT, which, .. } if screen_on && !app.standby && app.refresh.is_none() && app.cc.is_none() && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none() && !matches!(which, TEST_PAD | A_REPLAY) => {
+                    app.last_input = Instant::now();
+                    if which == TEST_LONG {
+                        app.cc = Some(0);
+                    } else {
+                        app.select_down = Some(Instant::now());
+                    }
+                }
                 Event::JoyButtonUp { button_idx: B_A, .. } if app.a_down.take().is_some() => {
                     // let go before the hold: an ordinary A press
                     app.replay.push(Event::JoyButtonDown { timestamp: 0, which: A_REPLAY, button_idx: B_A });
@@ -4272,6 +4334,15 @@ fn main() {
                         app.sys.backlight(true);
                         continue;
                     }
+                    // L1 and R1 on StandBy: the clock before or after this one, and it stays
+                    if app.standby && matches!(button_idx, B_L1 | B_R1) {
+                        let n = saranpod_ui::standby::FACES.len();
+                        saranpod_ui::standby::set_face((saranpod_ui::standby::face() + if button_idx == B_R1 { 1 } else { n - 1 }) % n);
+                        app.standby_since = Instant::now();
+                        app.last_input = Instant::now().checked_sub(Duration::from_secs(61)).unwrap_or(app.last_input);
+                        dirty = true;
+                        continue;
+                    }
                     // any other button leaves StandBy (and does nothing else)
                     if app.standby {
                         app.standby = false;
@@ -4297,6 +4368,61 @@ fn main() {
                         }
                         let act = app.cfg.led[(button_idx - B_LED1) as usize];
                         app.led_button(act);
+                        continue;
+                    }
+                    // Control Centre overlay
+                    if let Some(sel) = app.cc {
+                        let id = cc_items()[sel].0;
+                        match button_idx {
+                            B_B | B_SELECT => close_cc(&mut app),
+                            // the open apps, as everywhere on Home
+                            B_MENU => app.led_button(0),
+                            B_L1 => {
+                                media::send("prev");
+                            }
+                            B_R1 => {
+                                media::send("next");
+                            }
+                            B_START => {
+                                media::send("toggle");
+                            }
+                            B_A => match id {
+                                "media" => {
+                                    if app.music.song.is_some() {
+                                        media::send("toggle");
+                                    } else {
+                                        app.cc = None;
+                                        app.act(Act::Music);
+                                    }
+                                }
+                                "conn" | "settings" => {
+                                    app.cc = None;
+                                    app.act(Act::Settings);
+                                }
+                                "sleep" => app.sleep_req = true,
+                                "torch" | "notifs" => {
+                                    app.cc = None;
+                                    app.cc_return = Some((sel, id));
+                                    app.apps.open(id);
+                                }
+                                "home" => {
+                                    let on = !homemode_on();
+                                    set_homemode(on);
+                                    app.toast(if on { "Home mode on: the time and reminders, spoken at home" } else { "Home mode off" });
+                                }
+                                "restart" | "power" => {
+                                    let armed = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false);
+                                    if armed {
+                                        app.act(if id == "restart" { Act::Restart } else { Act::PowerOff });
+                                    } else {
+                                        app.cc_confirm = Some((sel, Instant::now()));
+                                        app.toast(if id == "restart" { "Press A again to restart" } else { "Press A again to power off" });
+                                    }
+                                }
+                                _ => {}
+                            },
+                            _ => {}
+                        }
                         continue;
                     }
                     // an open pop-up app takes every button
@@ -4355,59 +4481,6 @@ fn main() {
                         }
                         continue;
                     }
-                    // Control Centre overlay
-                    if let Some(sel) = app.cc {
-                        let id = cc_items()[sel].0;
-                        match button_idx {
-                            B_B | B_SELECT | B_MENU => app.cc = None,
-                            B_L1 => {
-                                media::send("prev");
-                            }
-                            B_R1 => {
-                                media::send("next");
-                            }
-                            B_START => {
-                                media::send("toggle");
-                            }
-                            B_A => match id {
-                                "media" => {
-                                    if app.music.song.is_some() {
-                                        media::send("toggle");
-                                    } else {
-                                        app.cc = None;
-                                        app.act(Act::Music);
-                                    }
-                                }
-                                "conn" | "settings" => {
-                                    app.cc = None;
-                                    app.act(Act::Settings);
-                                }
-                                "sleep" => app.sleep_req = true,
-                                "torch" | "notifs" => {
-                                    app.cc = None;
-                                    app.cc_return = Some((sel, id));
-                                    app.apps.open(id);
-                                }
-                                "home" => {
-                                    let on = !homemode_on();
-                                    set_homemode(on);
-                                    app.toast(if on { "Home mode on: the time and reminders, spoken at home" } else { "Home mode off" });
-                                }
-                                "restart" | "power" => {
-                                    let armed = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false);
-                                    if armed {
-                                        app.act(if id == "restart" { Act::Restart } else { Act::PowerOff });
-                                    } else {
-                                        app.cc_confirm = Some((sel, Instant::now()));
-                                        app.toast(if id == "restart" { "Press A again to restart" } else { "Press A again to power off" });
-                                    }
-                                }
-                                _ => {}
-                            },
-                            _ => {}
-                        }
-                        continue;
-                    }
                     if app.switcher.is_some() {
                         match button_idx {
                             B_A => switcher::choose(&mut app),
@@ -4444,6 +4517,10 @@ fn main() {
                             }
                             Out::Used => {}
                         }
+                        continue;
+                    }
+                    if button_idx == B_MENU && app.set.as_ref().is_some_and(|s| s.place().is_some()) {
+                        leave_app(&mut app, g.px.data());
                         continue;
                     }
                     if app.set.is_some() {
@@ -4755,14 +4832,6 @@ fn main() {
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
                         continue;
                     }
-                    if app.apps.open.is_some() {
-                        app.apps.hat(dx, dy);
-                        continue;
-                    }
-                    if let Some(sp) = app.spot.as_mut() {
-                        sp.hat(dx, dy);
-                        continue;
-                    }
                     if let Some(sel) = app.cc {
                         let id = cc_items()[sel].0;
                         if dy != 0 && id == "vol" {
@@ -4772,8 +4841,16 @@ fn main() {
                         } else if let Some(n) = cc_move(sel, dx, dy) {
                             app.cc = Some(n);
                         } else if dy > 0 {
-                            app.cc = None; // pushed back up, like iOS
+                            close_cc(&mut app); // pushed back up, like iOS
                         }
+                        continue;
+                    }
+                    if app.apps.open.is_some() {
+                        app.apps.hat(dx, dy);
+                        continue;
+                    }
+                    if let Some(sp) = app.spot.as_mut() {
+                        sp.hat(dx, dy);
                         continue;
                     }
                     if let Some(s) = app.switcher.as_mut() {
@@ -4936,7 +5013,7 @@ fn main() {
                 pass_start = Instant::now();
                 for _ in events.poll_iter() {} // presses made in the meantime were for the app
                 (held, key_held) = (None, None);
-                (app.quit, app.a_down, app.led_pending) = (false, None, None);
+                (app.quit, app.a_down, app.select_down, app.led_pending) = (false, None, None, None);
                 (app.switcher, app.spot, app.cc, app.now) = (None, None, None, false);
                 app.last_input = Instant::now();
                 last_poll = Instant::now() - Duration::from_secs(10);
@@ -5284,6 +5361,7 @@ fn main() {
             anim::Place::Still
         } else {
             match (screen, app.apps.open) {
+                ("control-centre", _) => anim::Place::Over(screen),
                 (_, Some(k)) if stock::is_stock(k) && app.spot.is_none() && app.cc.is_none() => anim::Place::App(k),
                 (_, Some(k)) => anim::Place::Over(k),
                 ("home" | "home-partial", _) => anim::Place::Page(app.cfg.page as i32),
@@ -5301,9 +5379,11 @@ fn main() {
         let full_app = app.apps.open.is_some_and(stock::is_stock);
         let spot_ready = app.spot.as_ref().is_some_and(|s| s.bg.is_some());
         let sheet = app.cc.is_some() || (app.apps.open.is_some() && !full_app);
-        g.frost_keep = sheet && g.has_frost() && under_at.elapsed() < Duration::from_secs(1);
+        let on_top = (app.cc.is_some(), app.apps.open);
+        g.frost_keep = sheet && sheet_was == on_top && g.has_frost() && under_at.elapsed() < Duration::from_secs(1);
+        sheet_was = on_top;
         let skip_under = !app.standby && app.refresh.is_none() && (full_app || spot_ready || g.frost_keep);
-        if !skip_under && sheet {
+        if !g.frost_keep && sheet {
             under_at = Instant::now();
         }
         if skip_under {
@@ -5344,12 +5424,12 @@ fn main() {
         if app.spot.is_some() {
             spotlight::draw(&mut g, &mut app);
         }
-        if let Some(sel) = app.cc {
-            draw_cc(&mut g, &mut app, sel);
-        }
-        if app.apps.open.is_some() {
+        if app.apps.open.is_some() && !(app.cc.is_some() && g.frost_keep) {
             let accent = app.theme.accent;
             app.apps.draw(&mut g, accent, &app.sys);
+        }
+        if let Some(sel) = app.cc {
+            draw_cc(&mut g, &mut app, sel);
         }
         if let Some(w) = app.apps.watcher.as_ref() {
             w.draw_alert(&mut g);

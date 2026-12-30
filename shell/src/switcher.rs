@@ -38,8 +38,10 @@ pub struct Switcher {
 /// Home's own apps that stay open when left with Menu: a picture and where you were, on disk,
 /// because Home itself ends while another app runs. (B closes them, as ever.)
 const KEPT: &str = "/tmp/saran-kept";
-const SHEETS: [&str; 6] = ["notes", "calapp", "calc", "clockapp", "files", "weather"];
-const SHEETS_MOST: usize = 4;
+/// (Flashlight and Notifications belong to Control Centre; Fitness is a program of its own.)
+const SHEETS: [&str; 17] = [SETTINGS, "storeapp", "gallery", "notes", "calapp", "calc", "clockapp", "files", "weather", "panchang", "batteryapp", "homeapp", "memos", "claude", "speed", "lan", "tv"];
+const SHEETS_MOST: usize = 6;
+pub const SETTINGS: &str = "settings";
 
 /// Leave an app open; false when it is not one that can be.
 pub fn keep(key: &'static str, px: &[u8], state: &str) -> bool {
@@ -60,6 +62,17 @@ fn kept() -> Vec<(&'static str, u64)> {
     let mut v: Vec<_> = SHEETS.iter().filter_map(|k| Some((*k, age(k)?))).collect();
     v.sort_by_key(|k| k.1);
     v.into_iter().map(|(k, t)| (k, t.as_secs())).collect()
+}
+
+fn sheet_name(k: &str) -> String {
+    match k {
+        "memos" => "Memos".into(),
+        "claude" => "Claude".into(),
+        "speed" => "Speed Test".into(),
+        "lan" => "Network".into(),
+        "tv" => "TV Remote".into(),
+        _ => crate::dock_name(&format!("app:{k}")),
+    }
 }
 
 fn forget(key: &str) {
@@ -118,6 +131,13 @@ pub fn last_look(cmd: &str) -> Option<Pixmap> {
     picture(format!("{PICS}/{n}"))
 }
 
+/// The app that had the screen a moment ago: the command that shows it again.
+pub fn just_left() -> Option<String> {
+    let out = std::process::Command::new(KEEPER).arg("list").output().ok()?;
+    let t = String::from_utf8_lossy(&out.stdout).into_owned();
+    t.lines().find_map(line).filter(|l| l.1 < 10).map(|l| l.2)
+}
+
 impl Switcher {
     pub fn open(app: &App) -> Switcher {
         let out = std::process::Command::new(KEEPER).arg("list").stderr(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
@@ -130,7 +150,7 @@ impl Switcher {
                 (secs, Card { name: name_in(&cmd), note: ago(secs), pic: picture(format!("{PICS}/{n}")), what: What::Hidden { n, cmd } })
             })
             .collect();
-        open.extend(kept().into_iter().map(|(k, secs)| (secs, Card { name: crate::stock::name(k).into(), note: ago(secs), pic: picture(format!("{KEPT}/{k}.pic")), what: What::Sheet(k) })));
+        open.extend(kept().into_iter().map(|(k, secs)| (secs, Card { name: sheet_name(k), note: ago(secs), pic: picture(format!("{KEPT}/{k}.pic")), what: What::Sheet(k) })));
         open.sort_by_key(|o| o.0);
         let last = open.first().map(|o| o.0);
         let mut cards: Vec<Card> = open.into_iter().map(|o| o.1).collect();
@@ -156,6 +176,7 @@ pub fn choose(app: &mut App) {
     let Some(s) = app.switcher.take() else { return };
     match s.cards.into_iter().nth(s.sel).map(|c| (c.what, c.name)) {
         Some((What::Hidden { cmd, .. }, _)) => app.launch(cmd, false),
+        Some((What::Sheet(SETTINGS), _)) => app.set = Some(crate::settings::SetUi::back_to(&take(SETTINGS).unwrap_or_default())),
         Some((What::Sheet(k), _)) => app.apps.open(k),
         Some((What::Music, _)) => app.open_music(false),
         None => {}

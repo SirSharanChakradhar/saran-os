@@ -13,6 +13,8 @@ pub const CARD_PIC: (u32, u32) = (600, 450);
 /// A hidden app's exit code for "start me again": the look, colours or wallpaper changed
 /// while it was hidden (ui/src/park.rs, saran-keeper).
 pub const AGAIN: i32 = 89;
+/// Select held this long, in any app or game: Control Centre.
+pub const HOLD_SELECT: std::time::Duration = std::time::Duration::from_millis(600);
 /// There while Home waits behind one of Saran's own apps: it runs, but the app has the screen.
 pub const HOME_BEHIND: &str = "/tmp/saran-home-behind";
 

@@ -418,6 +418,20 @@ impl SetUi {
         self.kb.is_some()
     }
     /// Settings opened on one section (by its name in ALL_CATS), with the focus in it.
+    /// Where you are, to carry on from later; none while something is being typed or chosen.
+    pub fn place(&self) -> Option<String> {
+        let plain = self.kb.is_none() && self.wjoin.is_none() && self.popup.is_none() && self.viewer.is_none() && self.wpick.is_none();
+        plain.then(|| format!("{},{},{}", self.cat, self.row, self.right as u8))
+    }
+
+    pub fn back_to(t: &str) -> SetUi {
+        let v: Vec<usize> = t.split(',').filter_map(|n| n.parse().ok()).collect();
+        match v[..] {
+            [cat, row, right] if cat < cats().len() => SetUi { cat, row, right: right == 1, ..Default::default() },
+            _ => SetUi::default(),
+        }
+    }
+
     pub fn at(name: &str) -> SetUi {
         SetUi { cat: cats().iter().position(|c| c.0 == name).unwrap_or(0), right: true, ..Default::default() }
     }

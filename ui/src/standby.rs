@@ -18,7 +18,14 @@ fn now() -> (i32, i32, i32, libc::tm) {
 }
 
 /// Settings › Display › StandBy clock.
-pub const FACES: [&str; 3] = ["Calendar", "Oversized", "Bubbles"];
+/// The first is the one until another is chosen.
+pub const FACES: [&str; 4] = ["Duo", "Calendar", "Oversized", "Bubbles"];
+
+/// The rounds the Duo clock shows down the right edge (keys of the shell's ROUNDS).
+pub const DUO: [&str; 4] = ["battery", "weather", "date", "alarm"];
+
+/// Draws one round fact: its key, and where (x, y, size).
+pub type Fact<'a> = &'a mut dyn FnMut(&mut Gfx, &str, f32, f32, f32);
 
 pub fn face() -> usize {
     std::fs::read_to_string(conf::settings(conf::STANDBY_FACE)).ok().and_then(|t| FACES.iter().position(|f| *f == t.trim())).unwrap_or(0)
@@ -26,6 +33,21 @@ pub fn face() -> usize {
 
 pub fn set_face(i: usize) {
     let _ = std::fs::write(conf::settings(conf::STANDBY_FACE), FACES[i.min(FACES.len() - 1)]);
+}
+
+/// As on the Duo lock screen: your wallpaper, the time as large as it goes in the lock screen's
+/// own style (low, so faces in a picture stay clear), and round facts down the right edge.
+fn duo(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, fact: Fact) {
+    use crate::design::{EDGE_ROUND as D, EDGE_X};
+    crate::widgets::backdrop(g, wall, accent, 0);
+    g.pill_gradient(0.0, H as f32 - 330.0, W as f32, 330.0, 0.0, color::NOTHING, color::CALM_LOW);
+    let time = crate::clock();
+    let (h, m) = crate::lock::halves(&time);
+    crate::lock::digits(g, crate::lock::theme(), size::CLOCK_XL, h, m, 48.0, H as f32 - 60.0, Align::Left);
+    let step = (H as f32 - 2.0 * 48.0 - D) / (DUO.len() - 1) as f32;
+    for (i, k) in DUO.iter().enumerate() {
+        fact(g, k, EDGE_X, 48.0 + i as f32 * step, D);
+    }
 }
 
 /// The rounds down the right edge, as on the lock screen, and AM or PM low on the left.
@@ -121,9 +143,10 @@ fn bubbles(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
 }
 
 /// Draws the whole screen. Cheap enough to redraw once a second (for the second hand).
-pub fn draw(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32) {
+pub fn draw(g: &mut Gfx, wall: Option<&Pixmap>, accent: u32, fact: Fact) {
     let _keep = crate::mode::as_is();
     match FACES[face()] {
+        "Duo" => return duo(g, wall, accent, fact),
         "Oversized" => return oversized(g, accent),
         "Bubbles" => return bubbles(g, wall, accent),
         _ => {}

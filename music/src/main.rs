@@ -1398,6 +1398,7 @@ fn main() {
     }
 
     let mut events = sdl.event_pump().unwrap();
+    let mut select_down: Option<Instant> = None;
     let mut screen_on = true;
     let mut held: Option<(i32, Instant, Instant)> = None;
     let mut pad: Option<saranpod_ui::lock::Pad> = None; // the lock screen
@@ -1413,7 +1414,18 @@ fn main() {
         let mut moves: Vec<i32> = vec![];
         // 60 a second only while something moves; a press wakes it at once
         saranpod_ui::sys::input_wait(if !screen_on { 400 } else if fast || held.is_some() { 16 } else { 100 });
-        let evs: Vec<Event> = events.poll_iter().collect();
+        // Select counts when it is let go: held, it is Control Centre (Home shows that)
+        let evs: Vec<Event> = events.poll_iter().filter_map(|e| match e {
+            Event::JoyButtonDown { button_idx: B_SELECT, .. } => {
+                select_down = Some(Instant::now());
+                None
+            }
+            Event::JoyButtonUp { button_idx: B_SELECT, timestamp, which } => {
+                let tap = select_down.take().is_some_and(|t| t.elapsed() < saranpod_ui::bus::HOLD_SELECT);
+                tap.then_some(Event::JoyButtonDown { button_idx: B_SELECT, timestamp, which })
+            }
+            e => Some(e),
+        }).collect();
         let mut evs = saranpod_ui::fresh_input(evs, busy);
         evs.extend(test_presses());
         pass_start = std::time::Instant::now();

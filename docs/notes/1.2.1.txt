@@ -1,5 +1,5 @@
+Hold Select anywhere for Control Centre; Menu twice for your open apps
 Your Immich videos play in Gallery
-Icons stand anywhere you like, on every page of Home
 Rounds: battery, weather, date, moon and more, one by one
-New lock screen and StandBy clocks
-Smooth 60 fps videos, loaded ahead over slow Wi-Fi
+StandBy like the Duo lock screen; L1 and R1 change its clock
+Widgets follow the time, and fresh weather after sleep

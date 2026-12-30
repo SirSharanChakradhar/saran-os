@@ -140,8 +140,13 @@ pub fn set_layout(i: usize) {
     let _ = std::fs::write(conf::settings(conf::LOCK_LAYOUT), LAYOUTS[i.min(LAYOUTS.len() - 1)]);
 }
 
+/// "8:15" is "8:" and "15" (and whatever follows the minutes).
+pub(crate) fn halves(time: &str) -> (&str, &str) {
+    time.split_at(time.find(':').map_or(time.len(), |i| i + 1))
+}
+
 /// The time in the chosen theme: `hours` then `minutes` (either may be empty), in one line.
-fn digits(g: &mut Gfx, theme: usize, s: f32, hours: &str, minutes: &str, x: f32, y: f32, align: Align) {
+pub(crate) fn digits(g: &mut Gfx, theme: usize, s: f32, hours: &str, minutes: &str, x: f32, y: f32, align: Align) {
     let accent = crate::theme::accent_on_dark();
     let all = format!("{hours}{minutes}");
     match THEMES[theme] {
@@ -330,8 +335,7 @@ impl Pad {
                 self.music_card(g, music, &s.title, &s.artist, x, w, LAYOUTS[layout] != "Cover");
             }
         };
-        // "8:15" is "8:" and "15" (and whatever follows the minutes)
-        let (h, m) = time.split_at(time.find(':').map_or(time.len(), |i| i + 1));
+        let (h, m) = halves(&time);
         match LAYOUTS[layout] {
             "Large" => {
                 padlock(g, cx, 58.0, 34.0);

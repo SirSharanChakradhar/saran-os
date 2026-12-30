@@ -60,6 +60,6 @@ fn save(g: &Gfx, p: &str) {
 #[allow(dead_code)]
 fn standby(out: &str, fonts: &str) {
     let mut g = Gfx::new(Fonts::load(fonts));
-    saranpod_ui::standby::draw(&mut g, None, 0xff0a84ff);
+    saranpod_ui::standby::draw(&mut g, None, 0xff0a84ff, &mut |_, _, _, _, _| ());
     save(&g, &format!("{out}/standby.png"));
 }

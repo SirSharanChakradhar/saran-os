@@ -7,7 +7,7 @@
 //!   saran-keeper open <command>        run or show; ends when the app closes (its code) or hides (88)
 //!   saran-keeper list                  hidden apps, last used first: number, seconds, command
 //!   saran-keeper close <number|all>
-//!   saran-keeper pause                 pause the pak on the screen; fails if it can't be
+//!   saran-keeper pause                 pause the app on the screen; fails if it can't be
 //!
 //! Only apps recorded as Saran's own may hide: a hidden app could still read the buttons.
 //! A paused one can't, and what was pressed meanwhile is thrown away before it goes on.
@@ -36,7 +36,8 @@ struct App {
     n: u32,
     cmd: String,
     pid: i32,
-    guest: Option<Paused>, // not Saran's own: paused, not hidden
+    guest: bool,           // not Saran's own: paused, not hidden
+    held: Option<Paused>,  // paused now
     link: UnixStream,
     hidden: bool,
     since: Instant,
@@ -284,10 +285,11 @@ impl Keeper {
         }
     }
 
-    /// Pause the guest on the screen and keep its picture; Home comes back.
+    /// Pause the app on the screen and keep its picture; Home comes back. (One of Saran's own hides
+    /// when asked; this is for the moment it can't, in the middle of a video, say.)
     fn pause(&self) -> bool {
         let mut g = self.apps.lock().unwrap();
-        let Some(a) = g.1.iter_mut().find(|a| a.guest.is_some() && !a.hidden && a.ended.is_none()) else { return false };
+        let Some(a) = g.1.iter_mut().find(|a| !a.hidden && a.ended.is_none()) else { return false };
         if family(a.pid).into_iter().any(old_buttons) {
             return false;
         }
@@ -295,7 +297,7 @@ impl Keeper {
         if let Some(b) = &p.picture {
             let _ = std::fs::write(format!("{PICS}/{}", a.n), card(b));
         }
-        a.guest = Some(p);
+        a.held = Some(p);
         let _ = std::fs::write(format!("/proc/{}/oom_score_adj", a.pid), "500");
         // its volume, lights and colours are its own: Saran's come back
         let _ = Command::new("/usr/saranpod/bin/saranpod-sysd").arg("restore").status();
@@ -309,8 +311,10 @@ impl Keeper {
         let mut g = self.apps.lock().unwrap();
         let shown = g.1.iter_mut().find(|a| same(&a.cmd, cmd) && a.hidden && a.ended.is_none()).and_then(|a| {
             a.hidden = false;
-            if let Some(p) = a.guest.as_mut() {
-                let _ = std::fs::write(format!("/proc/{}/oom_score_adj", a.pid), "0");
+            if let Some(mut p) = a.held.take() {
+                if a.guest {
+                    let _ = std::fs::write(format!("/proc/{}/oom_score_adj", a.pid), "0");
+                }
                 p.go_on();
                 return Some(a.n);
             }
@@ -380,7 +384,7 @@ impl Keeper {
             let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "500");
         }
         let _ = std::fs::write(format!("{PICS}/pid-{n}"), pid.to_string());
-        g.1.push(App { n, cmd: cmd.into(), pid, guest: guest.then(Paused::default), link: mine.try_clone().map_err(|e| e.to_string())?, hidden: false, since: Instant::now(), ended: None });
+        g.1.push(App { n, cmd: cmd.into(), pid, guest, held: None, link: mine.try_clone().map_err(|e| e.to_string())?, hidden: false, since: Instant::now(), ended: None });
         let k = self.clone();
         std::thread::spawn(move || k.listen(n, mine));
         let k = self.clone();
@@ -499,6 +503,30 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         let up = |p: &i32| std::fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| !s.contains(") Z"));
         assert!(!all.iter().any(up), "something is still running");
+        let _ = std::fs::remove_file(f);
+    }
+
+    /// One of Saran's own that is too busy to hide when asked: paused, and it goes on.
+    #[test]
+    fn an_app_of_sarans_pauses_too() {
+        let k = Arc::new(Keeper::default());
+        let f = std::env::temp_dir().join(format!("saran-own-{}", std::process::id()));
+        let cmd = format!("(while :; do echo x >> {}; sleep 0.02; done) & wait", f.display());
+        assert!(!is_guest(&cmd));
+        let count = || std::fs::read_to_string(&f).map_or(0, |t| t.len());
+        for _ in 0..2 {
+            let (k2, c2, n) = (k.clone(), cmd.clone(), count());
+            let t = std::thread::spawn(move || k2.open(&c2));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(count() > n, "it is not running");
+            assert_eq!(k.answer("pause"), "ok\n");
+            assert_eq!(t.join().unwrap(), HIDDEN);
+            let n = count();
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(count(), n, "it still runs");
+        }
+        assert_eq!(k.answer("list").lines().count(), 1); // the same one, not a second
+        k.answer("close all");
         let _ = std::fs::remove_file(f);
     }
 

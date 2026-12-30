@@ -345,14 +345,17 @@ impl Apps {
         std::thread::spawn(move || lan_scan(tx));
     }
 
-    /// Menu: leave Notes, Calendar and the like open behind Home, as a card in the switcher.
-    /// False for the others (Menu is theirs).
+    /// Menu: leave the app open behind Home, as a card in the switcher.
+    /// False for the few that aren't kept (Menu closes those).
     pub fn leave(&mut self, px: &[u8]) -> bool {
         let Some(k) = self.open else { return false };
         if !crate::switcher::keep(k, px, &self.stock.state(k)) {
             return false;
         }
         self.stock.left(k);
+        if !crate::stock::is_stock(k) {
+            (self.chat_kb, self.chat_quick, self.chat_usage) = (None, None, false);
+        }
         self.open = None;
         true
     }
