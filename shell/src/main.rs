@@ -4411,7 +4411,8 @@ fn main() {
                                 }
                             }
                             B_L1 | B_R1 => shoulder(&mut app, if button_idx == B_L1 { -1 } else { 1 }),
-                            B_B | B_MENU => app.widgets = None,
+                            B_MENU => app.led_button(0),
+                            B_B => app.widgets = None,
                             B_SELECT => app.cc = Some(0),
                             B_START => {
                                 media::send("toggle");
@@ -4545,10 +4546,7 @@ fn main() {
                                     app.dock_sel = 0;
                                 }
                             }
-                            B_MENU => {
-                                app.lib = None;
-                                app.zone = Zone::Menu;
-                            }
+                            B_MENU => app.led_button(0),
                             B_SELECT => app.cc = Some(0),
                             B_START => {
                                 media::send("toggle");
@@ -4644,13 +4642,8 @@ fn main() {
                                 app.now = true;
                             }
                         }
-                        // Menu left an app open: Menu again shows the open ones
-                        B_MENU if on_home(&app) && switcher::any_open() => app.switcher = Some(switcher::Switcher::open(&app)),
-                        B_MENU => {
-                            app.stack.clear();
-                            app.lib = None;
-                            app.zone = Zone::Menu;
-                        }
+                        // Menu in an app comes Home; anywhere else it shows the open apps
+                        B_MENU => app.led_button(0),
                         _ => {}
                     }
                 }

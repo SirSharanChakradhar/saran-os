@@ -111,11 +111,6 @@ pub fn last_look(cmd: &str) -> Option<Pixmap> {
     picture(format!("{PICS}/{n}"))
 }
 
-/// Is an app open behind Home? (the keeper keeps a picture of each)
-pub fn any_open() -> bool {
-    !kept().is_empty() || std::fs::read_dir(PICS).is_ok_and(|d| d.flatten().any(|f| !f.file_name().to_string_lossy().starts_with("pid-")))
-}
-
 impl Switcher {
     pub fn open(app: &App) -> Switcher {
         let out = std::process::Command::new(KEEPER).arg("list").stderr(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
@@ -270,7 +265,7 @@ mod tests {
         let px = vec![90u8; (W * gfx::H * 4) as usize];
         assert!(keep("notes", &px, &a.state("notes")) && keep("calapp", &px, &a.state("calapp")));
         assert!(!keep("torch", &px, ""));
-        assert!(any_open());
+        assert!(!kept().is_empty());
         assert!(kept().iter().any(|k| k.0 == "notes"));
         assert!(picture(format!("{KEPT}/notes.pic")).is_some());
 
