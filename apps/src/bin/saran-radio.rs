@@ -4,6 +4,7 @@
 //!
 //! Settings in /mnt/SDCARD/Saran/Data/radio.cfg:
 //!   country=IN                       (the Top tab: most played in this country; empty = world)
+//!                                    (IN also has an Akashvani tab: All India Radio)
 //!   languages=telugu,hindi           (a tab each)
 //!   tags=devotional,news             (a tab each)
 use saranpod_ui::design::color;
@@ -21,6 +22,8 @@ enum Tab {
     Top,
     Language(String),
     Tag(String),
+    /// stations with one of these in their name
+    Names(&'static [&'static str]),
     Recent,
 }
 
@@ -41,8 +44,8 @@ fn enc(s: &str) -> String {
 /// A station as the list shows it; everything to play it is in the id (JSON).
 fn item(s: &serde_json::Value) -> Option<Item> {
     let codec = s["codec"].as_str().unwrap_or("").to_uppercase();
-    // Music decodes MP3 and AAC; HLS playlists aren't supported yet
-    if s["hls"].as_i64() == Some(1) || !(codec == "MP3" || codec.starts_with("AAC")) {
+    // Music decodes MP3 and AAC, sent as one stream or in pieces (HLS)
+    if !(codec == "MP3" || codec.starts_with("AAC")) {
         return None;
     }
     if saran_apps::filter::blocked(&format!("{} {}", s["name"].as_str().unwrap_or(""), s["tags"].as_str().unwrap_or("").replace(',', " "))) {
@@ -87,7 +90,7 @@ impl Radio {
         let a = agent();
         let mut last = String::new();
         for s in SERVERS {
-            match get_json(&a, &format!("{s}/json/stations/search?{query}&hidebroken=true&order=clickcount&reverse=true&limit=80")) {
+            match get_json(&a, &format!("{s}/json/stations/search?{query}&hidebroken=true&order=clickcount&reverse=true&limit=200")) {
                 Ok(v) => {
                     let mut seen = std::collections::HashSet::new();
                     return Ok(v.as_array().into_iter().flatten().filter_map(item).filter(|i| seen.insert(i.title.to_lowercase())).collect());
@@ -138,6 +141,18 @@ impl Source for Radio {
             Tab::Top => self.stations(&format!("countrycode={}", enc(&self.country))),
             Tab::Language(l) => self.stations(&format!("language={}", enc(l))),
             Tab::Tag(t) => self.stations(&format!("tag={}&tagExact=true", enc(t))),
+            Tab::Names(names) => {
+                let (mut all, mut last) = (vec![], Err("No stations found".to_string()));
+                for n in *names {
+                    match self.stations(&format!("countrycode={}&name={}", enc(&self.country), enc(n))) {
+                        Ok(v) => all.extend(v),
+                        Err(e) => last = Err(e),
+                    }
+                }
+                let mut seen = std::collections::HashSet::new();
+                all.retain(|i: &Item| seen.insert(i.title.to_lowercase()));
+                if all.is_empty() { last } else { Ok(all) }
+            }
             Tab::Recent => {
                 let r = recent();
                 if r.is_empty() { Err("Stations you play show here".into()) } else { Ok(r) }
@@ -162,7 +177,7 @@ impl Source for Radio {
         let t = ui.g.fit(saranpod_ui::gfx::F::Semi, 30.0, &msg, w - 120.0);
         ui.g.text(saranpod_ui::gfx::F::Semi, 30.0, &t, w / 2.0, h / 2.0, if ok { color::WHITE } else { color::RED }, saranpod_ui::gfx::Align::Center);
         if ok {
-            ui.g.text(saranpod_ui::gfx::F::Med, 22.0, "Keeps playing when you leave. Home and Control Centre control it.", w / 2.0, h / 2.0 + 44.0, color::TEXT2, saranpod_ui::gfx::Align::Center);
+            ui.g.text(saranpod_ui::gfx::F::Med, saranpod_ui::design::size::CAPTION, "Keeps playing when you leave. Home and Control Centre control it.", w / 2.0, h / 2.0 + 44.0, color::TEXT2, saranpod_ui::gfx::Align::Center);
         }
         ui.present();
         std::thread::sleep(Duration::from_millis(1500));
@@ -175,6 +190,11 @@ fn main() {
         setting(CFG, k).unwrap_or_else(|| d.into()).split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()
     };
     let mut tabs = vec![("Top".to_string(), Tab::Top)];
+    let country = setting(CFG, "country").unwrap_or_default().trim().to_uppercase();
+    if country == "IN" {
+        // All India Radio: hundreds of stations, a few of them popular enough for Top
+        tabs.push(("Akashvani".to_string(), Tab::Names(&["akashvani", "aakashvani", "all india radio", "vividh bharati"])));
+    }
     for l in list("languages", "") {
         tabs.push((title_case(&l), Tab::Language(l)));
     }
@@ -182,5 +202,5 @@ fn main() {
         tabs.push((title_case(&t), Tab::Tag(t)));
     }
     tabs.push(("Recent".to_string(), Tab::Recent));
-    run(Radio { country: setting(CFG, "country").unwrap_or_default().trim().to_uppercase(), tabs });
+    run(Radio { country, tabs });
 }

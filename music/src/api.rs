@@ -561,6 +561,18 @@ impl Server {
             let len = f.metadata().ok().map(|m| m.len());
             return Ok((Box::new(f), len, String::new()));
         }
+        if crate::hls::is_hls(url) {
+            // a station that sends its sound in short pieces
+            let a = self.agent.clone();
+            let get = move |u: &str| -> Result<(String, Vec<u8>), String> {
+                let r = a.get(u).timeout(Duration::from_secs(15)).call().map_err(|e| short_err(&e.to_string()))?;
+                let at = r.get_url().to_string();
+                let mut b = Vec::new();
+                r.into_reader().take(8 << 20).read_to_end(&mut b).map_err(|e| short_err(&e.to_string()))?;
+                Ok((at, b))
+            };
+            return Ok((Box::new(crate::hls::Hls::open(url, Box::new(get))?), None, "audio/aac".into()));
+        }
         let r = self.agent.get(url).call().map_err(|e| short_err(&e.to_string()))?;
         let len = r.header("Content-Length").and_then(|l| l.parse().ok());
         let ct = r.content_type().to_string();

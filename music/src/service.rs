@@ -566,7 +566,7 @@ fn cast_media(srv: &Server, song: &crate::api::Song) -> (String, String) {
         Some(path) => crate::cast::share(path).unwrap_or_default(),
         None => srv.stream_url(song),
     };
-    let mime = if url.contains("format=mp3") || song.id.starts_with("radio:") { "audio/mpeg" } else { crate::cast::mime(&song.suffix) };
+    let mime = if crate::hls::is_hls(&url) { "application/x-mpegurl" } else if url.contains("format=mp3") || song.id.starts_with("radio:") { "audio/mpeg" } else { crate::cast::mime(&song.suffix) };
     let cover = if song.cover.starts_with("http") {
         song.cover.clone()
     } else if song.cover.is_empty() || song.cover.starts_with("file:") {
