@@ -2,7 +2,7 @@
 
 <h1 align="center">Saran OS</h1>
 
-<p align="center">A small operating system for the <b>TrimUI Brick</b>.<br>Home, Music, Control Centre, Settings and everyday apps in one design, written in Rust.</p>
+<p align="center"><b>A modern take on the iPod classic</b>, for the TrimUI Brick.<br>Real buttons, your own music, lossless sound and seventeen Now Playing styles. Written in Rust.</p>
 
 <p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><img src="docs/images/try.svg" height="46" alt="Try it in your browser"></a></p>
 
@@ -22,14 +22,9 @@
 
 <p align="center"><a href="https://sirsharanchakradhar.github.io/saran-os/"><b>▶ Press the buttons yourself</b></a>: the website has a Brick that works, on a phone or a computer.</p>
 
-## Home
+## The idea
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
-<img src="docs/images/home-light.webp" width="100%" alt="Home with widgets and apps, the Widgets page and Control Centre">
-</picture>
-
-Widgets over a grid of your apps. Every widget and icon sits on glass that bends the wallpaper behind it. Search, Control Centre and the App Library are one press away, and `.pak` apps work too.
+The iPod classic did one thing, fitted in a pocket, and the music on it was yours. Saran OS starts from there and adds what has changed since: lossless streaming from your own server, lyrics that follow the song, moving covers, Bluetooth, AirPlay, and the everyday apps a player never had. No feed, no adverts, no subscription.
 
 ## Now Playing, seventeen ways
 
@@ -39,6 +34,15 @@ Widgets over a grid of your apps. Every widget and icon sits on glass that bends
 </picture>
 
 Your [Navidrome](https://www.navidrome.org) library or the songs on your SD card, with synced lyrics, lossless playback and [seventeen styles](https://sirsharanchakradhar.github.io/saran-os/#music) to choose from.
+
+## Home
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
+<img src="docs/images/home-light.webp" width="100%" alt="Home with widgets and apps, the Widgets page and Control Centre">
+</picture>
+
+Widgets over a grid of your apps. Every widget and icon sits on glass that bends the wallpaper behind it. Search, Control Centre and the App Library are one press away, and `.pak` apps work too.
 
 ## Apps for every day
 
@@ -114,7 +118,7 @@ The [website](https://sirsharanchakradhar.github.io/saran-os/#install) has the s
 | **Safer by design** | Rust's compiler rules out whole kinds of memory bugs. The few parts that talk to the hardware directly are marked `unsafe`, so they are easy to find and check. |
 | **Private** | Accounts and keys stay in a folder only the system can read, never on the SD card. Store apps run in a [sandbox](sandbox/). |
 
-About 45,000 lines of Rust, drawn with SDL2 and tiny-skia. The rest is start-up scripts, and BusyBox for the command-line tools the firmware leaves out. How the parts fit together is in [docs/building.md](docs/building.md).
+Drawn with SDL2 and tiny-skia. The rest is start-up scripts, and BusyBox for the command-line tools the firmware leaves out. How the parts fit together is in [docs/building.md](docs/building.md).
 
 ## Docs
 
@@ -129,4 +133,4 @@ Saran OS is [MIT](LICENSE). The Rust libraries it uses are listed with their lic
 - BusyBox: GPL-2.0, source noted in [assets/busybox](assets/busybox)
 - Space pictures: NASA, ESA, CSA, STScI and JPL-Caltech
 
-The screens here are real, taken from Saran running with made-up songs and notes. This is a personal project, not made or endorsed by TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.
+The screens here are real, taken from Saran running with made-up songs and notes. This is a personal project, not made or endorsed by Apple, TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.
