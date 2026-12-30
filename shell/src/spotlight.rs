@@ -19,6 +19,7 @@ pub enum Go {
     /// A library entry ("app:clockapp", "sys:GBA", a pak's launch.sh)
     App(String),
     Setting(&'static str),
+    Game(crate::Rom),
     /// play these songs from this one
     Songs(Vec<Value>, usize),
     /// play an album's or an artist's songs ("album" / "artist", id)
@@ -78,6 +79,7 @@ pub struct Spot {
     typed: Instant,
     pub bg: Option<tiny_skia::Pixmap>, // the screen behind, blurred (taken on the first frame)
     notes: Vec<String>,            // notes already loaded in Notes (from Memos)
+    games: Arc<Mutex<Vec<crate::Rom>>>, // every game on the Brick
     store: Vec<(String, String, String)>, // Store apps not on the Brick: id, name, summary
 }
 
@@ -117,8 +119,15 @@ impl Spot {
             typed: Instant::now(),
             bg: None,
             notes: vec![],
+            games: Default::default(),
             store: store_names(),
         };
+        // (a card can hold thousands: read while the first letters are typed)
+        let games = s.games.clone();
+        std::thread::spawn(move || {
+            let all = crate::systems().into_iter().flat_map(|c| crate::roms(&c.0)).collect();
+            *games.lock().unwrap() = all;
+        });
         s.refresh();
         s
     }
@@ -195,6 +204,14 @@ impl Spot {
                 hits.push(Hit { section: "Apps", title: name.clone(), sub: sub.into(), icon: Icon::App(cmd.clone()), go: Go::App(cmd.clone()), score: 50 + sc });
             }
         }
+        // games, the best few
+        let games = self.games.lock().unwrap();
+        let mut found: Vec<(i32, &crate::Rom)> = games.iter().map(|r| (score(&r.name.to_lowercase(), &q), r)).filter(|f| f.0 > 0).collect();
+        found.sort_by_key(|f| -f.0);
+        for (sc, r) in found.into_iter().take(8) {
+            hits.push(Hit { section: "Games", title: r.name.clone(), sub: crate::console_name(&r.system), icon: Icon::App(format!("sys:{}", r.system)), go: Go::Game(r.clone()), score: 16 + sc });
+        }
+        drop(games);
         // today's panchang
         hits.extend(panchang(&q));
         // Settings
@@ -252,10 +269,10 @@ impl Spot {
             }
         }
         // the best match goes first as the Top Hit; the rest keep their sections in order
-        let order = ["Calculator", "Apps", "Panchang", "Settings", "Actions", "Songs", "Albums", "Artists", "Notes", "Store"];
+        let order = ["Calculator", "Apps", "Games", "Panchang", "Settings", "Actions", "Songs", "Albums", "Artists", "Notes", "Store"];
         let best = hits.iter().enumerate().max_by_key(|(_, h)| h.score).map(|(i, _)| i);
         let mut top = best.map(|i| hits.remove(i));
-        hits.sort_by_key(|h| (order.iter().position(|s| *s == h.section).unwrap_or(9), -h.score));
+        hits.sort_by_key(|h| (order.iter().position(|s| *s == h.section).unwrap_or(order.len()), -h.score));
         if let Some(t) = top.as_mut() {
             t.section = "Top Hit";
         }
@@ -730,6 +747,7 @@ fn verb(go: &Go) -> &'static str {
     match go {
         Go::Songs(..) | Go::List(..) | Go::ShuffleAll => "Play",
         Go::HomeMode => "Turn",
+        Go::Game(_) => "Play",
         Go::Saran("storeapp") => "Get",
         _ => "Open",
     }

@@ -96,6 +96,10 @@ fn line(l: &str) -> Option<(u32, u64, String)> {
 
 /// The app's name, from the launch.sh in its command.
 fn name_in(cmd: &str) -> String {
+    // a game: its own name, not the emulator's
+    if let Some(rom) = cmd.split('\'').rfind(|p| p.contains("/Roms/")) {
+        return crate::display_name(rom.rsplit('/').next().unwrap_or(rom));
+    }
     let launch = cmd.split('\'').find(|p| p.ends_with("/launch.sh")).unwrap_or("");
     crate::display_name_of(&crate::pak_name(launch))
 }

@@ -917,7 +917,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
         }
         "General" => {
             let (tz, zones) = (zone_now(), zone_list());
-            let now = format!("{} {}", saranpod_ui::clock(), saranpod_ui::ampm()).trim().to_string();
+            let now = saranpod_ui::clock_line();
             let gb = |f: f64, t: f64| format!("{f:.1} GB free of {t:.0} GB");
             vec![
                 Group {

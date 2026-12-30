@@ -972,8 +972,7 @@ fn draw_style(g: &mut Gfx, sys: &Sys, style: usize, np: &Np) {
                 }
             }
             // status bar: time … wifi, battery
-            let ap = crate::ampm();
-            let tm = format!("{}{}{}", crate::clock(), if ap.is_empty() { "" } else { " " }, ap);
+            let tm = crate::clock_line();
             let left = g.ink_behind(46.0, 26.0, 170.0, 36.0);
             g.text(F::Semi, size::BODY, &tm, 46.0, 56.0, left, Align::Left);
             let (pct, chg) = sys.battery();

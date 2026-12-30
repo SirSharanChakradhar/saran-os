@@ -156,6 +156,13 @@ fn digits(g: &mut Gfx, theme: usize, s: f32, hours: &str, minutes: &str, x: f32,
         }
         _ => g.glass_text(F::Bold, s, &all, x, y, color::WHITE, align),
     };
+    // AM or PM, small, after the minutes
+    let ap = crate::ampm();
+    if !minutes.is_empty() && !ap.is_empty() {
+        let w = g.fonts.width(if THEMES[theme] == "Light" { F::Med } else { F::Bold }, s, &all);
+        let right = if align == Align::Center { x + w / 2.0 } else { x + w };
+        g.text(F::Semi, (s * 0.2).max(size::CAPTION), ap, right + s * 0.06, y, color::WHITE, Align::Left);
+    }
 }
 
 /// Settings › Lock now.

@@ -119,7 +119,7 @@ fn status_bar_with(g: &mut Gfx, sys: &Sys, x0: f32, x1: f32, time: bool, pill: b
     let pick = |dark| if dark { color::BLACK } else { color::WHITE };
     let left = pick(g.wants_dark(x0, 26.0, 100.0, 36.0));
     let ink = pick(g.wants_dark(x1 - 150.0, 26.0, 150.0, 36.0));
-    let w = if time { g.text(F::Semi, size::BODY, &crate::clock(), x0, 54.0, left, Align::Left) } else { 0.0 };
+    let w = if time { g.text(F::Semi, size::BODY, &crate::clock_line(), x0, 54.0, left, Align::Left) } else { 0.0 };
     // like iOS: headphones / Bluetooth icon next to the time
     let (kind, name) = sys.audio_out();
     let (pct, chg) = sys.battery();

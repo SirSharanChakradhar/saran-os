@@ -58,7 +58,7 @@ pub fn log(msg: &str) {
 
 static CLOCK12: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Use a 12-hour clock (iOS style, no AM/PM in the status bar).
+/// Use a 12-hour clock.
 pub fn set_12h(on: bool) {
     CLOCK12.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -84,6 +84,11 @@ pub fn ampm() -> &'static str {
         libc::localtime_r(&t, &mut tm);
         if tm.tm_hour < 12 { "AM" } else { "PM" }
     }
+}
+
+/// The time as a line of text: "11:26 PM", or "23:26".
+pub fn clock_line() -> String {
+    format!("{} {}", clock(), ampm()).trim_end().to_string()
 }
 
 /// The year, e.g. 2026.

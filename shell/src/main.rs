@@ -1177,6 +1177,7 @@ impl App {
                 _ => self.launch_pak(&cmd),
             },
             Go::Setting(name) => self.set = Some(settings::SetUi::at(name)),
+            Go::Game(r) => self.launch_rom(&r),
             Go::Saran(k) => self.apps.open(k),
             Go::Songs(songs, i) => {
                 std::thread::spawn(move || {
@@ -2802,10 +2803,18 @@ fn clock_face(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, city: &str, off: Opti
     let size = (h * 0.38).min(w * 0.3);
     g.text(F::Semi, size::CAPTION, city, cx, y + h * 0.3, color::GRAY, Align::Center);
     g.text(F::Bold, size, &t, cx, cy + size * 0.36, color::BLACK, Align::Center);
+    // under the time: AM or PM, and how far away it is
+    let mut low = if !clock12 { String::new() } else if hh < 12 { "AM".into() } else { "PM".into() };
     if let Some(o) = off {
         let d = (o - local_off) / 60;
         let sign = if d < 0 { "-" } else { "+" };
-        g.text(F::Semi, size::CAPTION, &format!("{sign}{}:{:02}", d.abs() / 60, d.abs() % 60), cx, y + h * 0.84, color::GRAY, Align::Center);
+        // (a small face has room for one of them)
+        if low.is_empty() || w > 220.0 {
+            low = format!("{low} {sign}{}:{:02}", d.abs() / 60, d.abs() % 60);
+        }
+    }
+    if !low.is_empty() {
+        g.text(F::Semi, size::CAPTION, low.trim(), cx, y + h * 0.8, color::GRAY, Align::Center);
     }
 }
 
@@ -2950,6 +2959,11 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
             let t = saranpod_ui::clock();
             let size = (h * 0.42).min(w * 0.32);
             g.glass_text(F::Bold, size, &t, cx, y + h * 0.5 + size * 0.36, color::WHITE, Align::Center);
+            let ap = saranpod_ui::ampm();
+            if !ap.is_empty() {
+                let tw = g.fonts.width(F::Bold, size, &t);
+                g.text(F::Semi, size::CAPTION, ap, cx + tw / 2.0, y + 40.0, 0xb3ffffff, Align::Right);
+            }
             let (wd_, d, mo) = saranpod_ui::date();
             let date = if w < 300.0 {
                 format!("{} {} {}", &DAYS[wd_ as usize % 7][..3], d, &MONTHS[mo as usize % 12][..3])
@@ -3111,6 +3125,7 @@ fn noir_clock(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, rr: f32) {
     let t = saranpod_ui::clock();
     let size = ((h - 60.0) * 0.62).min((w - 60.0) * 0.36);
     g.text(F::Med, size, &t, cx, cy + size * 0.36, color::WHITE, Align::Center);
+    g.text(F::Semi, size::CAPTION, saranpod_ui::ampm(), cx, cy + size * 0.36 + 32.0, color::GRAY, Align::Center);
 }
 
 /// Widgets page: every widget (A puts it on / takes it off the Home screen).
@@ -3778,8 +3793,13 @@ fn write_resume(app: &mut App) {
         },
         None => String::new(),
     };
+    // a game opened from its console's list: back to that list, on that game
+    let game = match (app.stack.last(), &app.opening) {
+        (Some(s), Some(("sys", system, _))) if s.items.iter().all(|i| matches!(i, Item::Rom(r) if r.system == *system)) => format!("game={},{system}\n", s.st.sel),
+        _ => String::new(),
+    };
     app.apps.stock.clock_keep();
-    let _ = std::fs::write("/tmp/saranpod_resume", format!("zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
+    let _ = std::fs::write("/tmp/saranpod_resume", format!("{game}zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
 }
 
 /// What a light button pressed in an app asks Home to open.
@@ -3935,6 +3955,14 @@ fn main() {
             Some(("settings", v)) => app.set = Some(settings::SetUi::at(v)),
             // a light button pressed in an app (sysd closed it): open what it asks for
             Some(("led", v)) => go_led(&mut app, v),
+            Some(("game", v)) => {
+                if let Some((sel, system)) = v.split_once(',') {
+                    app.open_console(system, &console_name(system), "‹ Home");
+                    if let Some(s) = app.stack.last_mut() {
+                        s.st.sel = sel.parse().unwrap_or(0).min(s.items.len().saturating_sub(1));
+                    }
+                }
+            }
             Some(("lib", v)) => {
                 // came back from an app opened in the App Library: return there
                 let mut it = v.split(',').map(|x| x.parse::<usize>().ok());
