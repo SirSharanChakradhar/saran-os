@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Saran OS for the TrimUI Brick</title>
-<meta name="description" content="A small operating system for the TrimUI Brick, written in Rust. Try it in your browser.">
-<meta property="og:title" content="Saran OS">
-<meta property="og:description" content="A small operating system for the TrimUI Brick. Press the buttons and try it.">
+<title>Saran OS: a modern take on the iPod classic, for the TrimUI Brick</title>
+<meta name="description" content="Saran OS turns the TrimUI Brick into a pocket music player: a modern take on the iPod classic, with real buttons, your own library, lossless FLAC, synced lyrics and 17 Now Playing styles. Free, open source, written in Rust.">
+<meta property="og:title" content="Saran OS: a modern take on the iPod classic">
+<meta property="og:description" content="Your own music, real buttons and a screen worth looking at, on the TrimUI Brick. Press the buttons and try it.">
 <meta property="og:image" content="https://sirsharanchakradhar.github.io/saran-os/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://sirsharanchakradhar.github.io/saran-os/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Saran OS","alternateName":"Saran","description":"Saran OS turns the TrimUI Brick into a pocket music player: a modern take on the iPod classic, with real buttons, your own library, lossless FLAC, synced lyrics and 17 Now Playing styles. Free, open source, written in Rust.","applicationCategory":"MultimediaApplication","operatingSystem":"TrimUI Brick","url":"https://sirsharanchakradhar.github.io/saran-os/","image":"https://sirsharanchakradhar.github.io/saran-os/og.png","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"author":{"@type":"Person","name":"Sharan Chakradhar"},"sameAs":"https://github.com/SirSharanChakradhar/saran-os"}</script>
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon.png">
@@ -84,6 +86,7 @@ summary{font-weight:700;font-size:19px;cursor:pointer}
 .feat ul{margin:.6em 0 0;padding:0;list-style:none;color:var(--soft);font-size:17px}
 .feat li{padding:7px 0;border-top:1px solid var(--line)}
 .nums b{display:block;font-size:46px;line-height:1.05;font-weight:800;letter-spacing:-.03em}
+.then{table-layout:fixed}.then th{width:22%}.then td{width:32%}.then td:last-child{width:46%}.then thead td{padding-bottom:10px}
 .map{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:32px}
 .map>div{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:inset 0 0 0 1px var(--line);font-size:16px;color:var(--soft)}
 .map b{display:block;color:var(--ink);font-size:20px}
@@ -99,13 +102,13 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </style>
 </head>
 <body>
-<header><b><img src="icon.png" alt="">Saran OS</b><a href="#buttons">Buttons</a><a class="h" href="#music">Now Playing</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
+<header><b><img src="icon.png" alt="">Saran OS</b><a href="#classic">The idea</a><a class="h" href="#music">Now Playing</a><a class="h" href="#buttons">Buttons</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
 <main>
 <section class="hero" style="padding-top:12px">
 <div>
-<h1>A small OS for a <span class="acc">small Brick.</span></h1>
-<p style="font-size:21px">Saran OS gives the TrimUI Brick a new home screen, a music player, Control Centre, Settings and everyday apps, all in one design. It is written in Rust.</p>
-<p class="soft">The Brick here works. Press its buttons, tap an icon on its screen, or use your keyboard: arrows, <code>Enter</code> for A, <code>Esc</code> for B, <code>Space</code> for START.</p>
+<h1>The iPod classic idea, <span class="acc">made modern.</span></h1>
+<p style="font-size:21px">A pocket player with real buttons and your own music on it. Saran OS turns the TrimUI Brick into one: lossless sound, synced lyrics, album covers that fill the screen, and the everyday apps a player never had.</p>
+<p class="soft">The Brick here works. Press B for Home, tap an icon on its screen, or use your keyboard: arrows, <code>Enter</code> for A, <code>Esc</code> for B, <code>Space</code> for START.</p>
 <div class="row"><a class="btn" href="#install">Install it</a><a class="btn two" href="https://github.com/SirSharanChakradhar/saran-os">See the code</a></div>
 </div>
 <div>
@@ -113,7 +116,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <div class="brick" id="brick">
 <button class="k shoulder" style="left:7%" data-b="l1" aria-label="L1">L1</button>
 <button class="k shoulder" style="right:7%" data-b="r1" aria-label="R1">R1</button>
-<div class="glass"><div class="scr" id="scr"><img id="img" src="s/p1.webp" alt="Saran OS Home screen" width="1024" height="768"></div></div>
+<div class="glass"><div class="scr" id="scr"><img id="img" src="s/n1.webp" alt="Now Playing in Saran OS" width="1024" height="768"></div></div>
 <span class="brand">TRIMUI BRICK</span>
 <div class="pad">
 <button class="k" style="left:33%;top:0;border-radius:22% 22% 0 0" data-b="up" aria-label="Up"></button>
@@ -135,6 +138,39 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 <p id="say" aria-live="polite"></p>
 </div>
+</section>
+
+<section id="classic">
+<h2>What the iPod classic got right</h2>
+<p>It did one thing, it fitted in a pocket, and the music on it was yours. Saran starts from there and adds what has changed since.</p>
+<table class="keys then">
+<thead><tr><th scope="col"></th><td><b>iPod classic</b></td><td><b>Saran on a Brick</b></td></tr></thead>
+<tr><th scope="row">Controls</th><td>Click wheel</td><td>D-pad, real buttons and volume keys</td></tr>
+<tr><th scope="row">Your library</th><td>Synced from a computer</td><td>Copied to an SD card, or streamed from your own server with no syncing</td></tr>
+<tr><th scope="row">Storage</th><td>Built-in hard disk</td><td>An SD card you can swap</td></tr>
+<tr><th scope="row">Covers</th><td>Cover Flow</td><td>Album Flow, moving covers and 17 Now Playing styles</td></tr>
+<tr><th scope="row">Lyrics</th><td>Plain text</td><td>Follow the song, line by line</td></tr>
+<tr><th scope="row">Listening</th><td>Headphones or a dock</td><td>Headphones, Bluetooth, USB, or a TV and speakers over AirPlay and DLNA</td></tr>
+<tr><th scope="row">Extras</th><td>Clock, calendar, notes, games</td><td>Those, plus weather, radio, podcasts, panchang and a Store</td></tr>
+</table>
+<p style="margin-top:28px"><b>And still no feed, no adverts and no subscription.</b> Press play and put it away: the music keeps going with the screen off.</p>
+</section>
+
+<section id="music">
+<h2>One song, seventeen ways</h2>
+<p>Play your own Navidrome library, or songs from the SD card. Pick how Now Playing looks, and change it whenever you like.</p>
+<div class="chips" id="np" role="group" aria-label="Now Playing styles"></div>
+<div class="big"><img id="npimg" src="s/n1.webp" alt="Now Playing, Cover style" width="1024" height="768"><div><h3 id="npname">Cover</h3><p id="npsay"></p></div></div>
+</section>
+
+<section id="navidrome">
+<h2>Your music, from your own server</h2>
+<div class="big"><img loading="lazy" src="s/mu1.webp" width="1024" height="768" alt="The Albums page in Saran Music"><div>
+<p><a href="https://www.navidrome.org">Navidrome</a> is a free music server you run at home. Saran Music plays everything on it: albums, artists, playlists, favourites and synced lyrics, in the original quality or as smaller MP3.</p>
+<p><b>At home and outside.</b> Give it your home address and your internet address, and it uses the right one by itself.</p>
+<p><b>Your password isn't kept.</b> You type it once. Saran asks the server for its own key and forgets the password.</p>
+<p><b>No server?</b> Songs in the <code>Music</code> folder on the SD card play too.</p>
+</div></div>
 </section>
 
 <section id="buttons">
@@ -176,12 +212,6 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 </section>
 
-<section id="music">
-<h2>One song, seventeen ways</h2>
-<p>Play your own Navidrome library, or songs from the SD card. Pick how Now Playing looks, and change it whenever you like.</p>
-<div class="chips" id="np" role="group" aria-label="Now Playing styles"></div>
-<div class="big"><img id="npimg" src="s/n1.webp" alt="Now Playing, Cover style" width="1024" height="768"><div><h3 id="npname">Cover</h3><p id="npsay"></p></div></div>
-</section>
 
 <section id="look">
 <h2>Make it yours</h2>
@@ -191,7 +221,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </section>
 
 <section id="apps">
-<h2>What's on it</h2>
+<h2>More than a music player</h2>
 <div class="shots">
 <figure><img loading="lazy" src="s/w1.webp" width="1024" height="768" alt="Widgets page with weather, battery, panchang and calendar"><figcaption><b>Widgets.</b> Weather, panchang, clocks, calendar, battery, notes and more. Put them on Home, in the size you like.</figcaption></figure>
 <figure><img loading="lazy" src="s/cc0.webp" width="1024" height="768" alt="Control Centre"><figcaption><b>Control Centre.</b> Wi-Fi, Bluetooth, brightness, volume and the song that's playing, one press away.</figcaption></figure>
@@ -216,15 +246,6 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 </section>
 
-<section id="navidrome">
-<h2>Your music, from your own server</h2>
-<div class="big"><img loading="lazy" src="s/mu1.webp" width="1024" height="768" alt="The Albums page in Saran Music"><div>
-<p><a href="https://www.navidrome.org">Navidrome</a> is a free music server you run at home. Saran Music plays everything on it: albums, artists, playlists, favourites and synced lyrics, in the original quality or as smaller MP3.</p>
-<p><b>At home and outside.</b> Give it your home address and your internet address, and it uses the right one by itself.</p>
-<p><b>Your password isn't kept.</b> You type it once. Saran asks the server for its own key and forgets the password.</p>
-<p><b>No server?</b> Songs in the <code>Music</code> folder on the SD card play too.</p>
-</div></div>
-</section>
 
 <section id="claude">
 <h2>Claude Code in your pocket</h2>
@@ -252,7 +273,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <section id="rust">
 <h2>Written in Rust</h2>
 <p>Home, Music, the system service, remote login and every Saran app are one Rust codebase, compiled for the Brick. What isn't Rust is small: the start-up scripts, and BusyBox for command-line tools the firmware leaves out. No web views, no Python and no Electron on the device.</p>
-<div class="nums"><div><b>45,000</b><span class="soft">lines of Rust</span></div><div><b>5 MB</b><span class="soft">Home, Settings and all built-in apps</span></div><div><b>335</b><span class="soft">open-source libraries, none under the GPL</span></div></div>
+<div class="nums"><div><b>0</b><span class="soft">web views, adverts or trackers</span></div><div><b>5 MB</b><span class="soft">Home, Settings and all built-in apps</span></div><div><b>335</b><span class="soft">open-source libraries, none under the GPL</span></div></div>
 <div class="shots">
 <div><h3>Fast</h3><p class="soft">Compiled ahead of time with no garbage collector. Screens are redrawn when something changes, not all the time, which saves battery.</p></div>
 <div><h3>Safer by design</h3><p class="soft">Rust's compiler rules out whole kinds of memory bugs. The few parts that must talk to the hardware directly are marked <code>unsafe</code> in the code, so they are easy to find and check.</p></div>
@@ -285,7 +306,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <footer>
 <p>Saran OS is free and open source under the MIT licence. The screens on this page are real, taken from Saran running with made-up songs and notes.</p>
 <p>Space pictures: NASA, ESA, CSA, STScI, JPL-Caltech and the Hubble, Webb, SDO and International Space Station teams. Icons: <a href="https://github.com/MiepHD/cuscon">Cuscon</a> by MiepHD, CC BY-NC-ND 4.0. Font: Figtree, SIL Open Font License. Weather: Open-Meteo.</p>
-<p>A personal project. Not made or endorsed by TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. Rust is a trademark of the Rust Foundation.</p>
+<p>A personal project. Not made or endorsed by Apple, TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.</p>
 </footer>
 <script>
 "use strict";
@@ -364,7 +385,8 @@ const el=x=>document.getElementById(x);
 chips("np",S,1,i=>{el("npimg").src=src("n"+i);el("npimg").alt="Now Playing, "+S[i][0]+" style";el("npname").textContent=S[i][0];el("npsay").textContent=S[i][1]});el("npsay").textContent=S[1][1];
 const L=[["Glass","Clear panes with a soft edge, over your wallpaper.","p1"],["Noir","Black cards with a thin bright rim.","k_noir"],["Liquid Clear","Clear glass that bends the wallpaper at its edges.","k_liquid"],["Liquid Tinted","The same glass, darker, so text stands out more.","k_tinted"]];
 chips("lk",L,0,i=>{el("lkimg").src=src(L[i][2]);el("lkimg").alt="Home in the "+L[i][0]+" look";el("lkname").textContent=L[i][0];el("lksay").textContent=L[i][1]});el("lksay").textContent=L[0][1];
-show("p1");
+T.n1="<b>Now Playing.</b> L1 and R1 skip songs, SELECT changes the style, B goes Home.";
+show("n1");
 </script>
 </body>
 </html>
