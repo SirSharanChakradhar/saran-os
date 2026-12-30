@@ -3794,10 +3794,10 @@ fn write_resume(app: &mut App) {
         None => String::new(),
     };
     // a game opened from its console's list: back to that list, on that game
-    let game = match (app.stack.last(), &app.opening) {
-        (Some(s), Some(("sys", system, _))) if s.items.iter().all(|i| matches!(i, Item::Rom(r) if r.system == *system)) => format!("game={},{system}\n", s.st.sel),
-        _ => String::new(),
-    };
+    let game = app.stack.last().and_then(|s| match s.items.get(s.st.sel)? {
+        Item::Rom(on) if s.items.iter().all(|i| matches!(i, Item::Rom(r) if r.system == on.system)) => Some(format!("game={},{}\n", s.st.sel, on.system)),
+        _ => None,
+    }).unwrap_or_default();
     app.apps.stock.clock_keep();
     let _ = std::fs::write("/tmp/saranpod_resume", format!("{game}zone={z}\nhpage={}\nmenu={}\ndock={}\ngrid={}\npin={}\n{lib}", app.cfg.page, app.menu_sel, app.dock_sel, app.grid_sel, app.pin_sel));
 }

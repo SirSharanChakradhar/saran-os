@@ -550,7 +550,10 @@ impl Pad {
             self.note.clone()
         };
         mid(g, F::Semi, size::BODY, &note, 528.0, color::WHITE);
-        // the buttons that count, then what else there is
+        // asked for the code: only the six places. Choosing one: the buttons that count, too
+        if self.ask != Ask::New {
+            return;
+        }
         let h = 40.0;
         let wide: Vec<f32> = KEYS.iter().map(|k| g.fonts.width(if k.1.is_ascii() { F::Bold } else { F::Semi }, size::BADGE, k.1).max(16.0) + 18.0).collect();
         let mut x = cx - (wide.iter().sum::<f32>() + 12.0 * (KEYS.len() as f32 - 1.0)) / 2.0;
@@ -559,8 +562,7 @@ impl Pad {
             x += w + 12.0;
         }
         let y = H as f32 - 40.0;
-        let foot = if self.ask == Ask::Unlock { "SELECT deletes" } else { "SELECT deletes · MENU goes back" };
-        g.text(F::Med, size::CAPTION, foot, cx, y, color::TEXT2, Align::Center);
+        g.text(F::Med, size::CAPTION, "SELECT deletes · MENU goes back", cx, y, color::TEXT2, Align::Center);
     }
 }
 
