@@ -200,8 +200,10 @@ impl Spot {
         for (name, cmd) in &self.apps {
             let sc = score(&name.to_lowercase(), &q);
             if sc > 0 {
+                // of two with the same name (a Gallery pak), Saran's own is first
+                let own = cmd.starts_with("app:") as i32;
                 let sub = if cmd.starts_with("app:") { "Saran" } else if cmd.starts_with("sys:") { "Games" } else { "App" };
-                hits.push(Hit { section: "Apps", title: name.clone(), sub: sub.into(), icon: Icon::App(cmd.clone()), go: Go::App(cmd.clone()), score: 50 + sc });
+                hits.push(Hit { section: "Apps", title: name.clone(), sub: sub.into(), icon: Icon::App(cmd.clone()), go: Go::App(cmd.clone()), score: 50 + sc + own });
             }
         }
         // games, the best few
@@ -788,6 +790,14 @@ fn sp_blink() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sarans_own_app_comes_first() {
+        let two = vec![("Gallery".to_string(), "/mnt/SDCARD/Tools/tg5040/Gallery.pak/launch.sh".to_string()), ("Gallery".to_string(), "app:gallery".to_string())];
+        let mut s = Spot::new(two);
+        s.set_query("gallery");
+        assert!(matches!(&s.hits[0].go, Go::App(c) if c == "app:gallery"));
+    }
+
     #[test]
     fn sums() {
         assert_eq!(calc("12*7"), Some(84.0));
