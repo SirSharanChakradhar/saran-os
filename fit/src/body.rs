@@ -386,8 +386,12 @@ impl Body {
         let hung = match bell {
             Bell::None => None,
             Bell::One => {
+                // it swings out from the hand; with the hand up it rests on the back of the forearm
                 let d = norm(sub(p[n.hand[holds]], p[n.fore[holds]]));
-                Some((add(p[n.hand[holds]], d, 0.2), d))
+                let up = ((d[1] - 0.2) / 0.5).clamp(0.0, 1.0);
+                let rest = mv(&chest, [if holds == 0 { -0.12 } else { 0.12 }, -0.06, -0.02]);
+                let from = add(mul(d, 0.2 * (1.0 - up)), rest, up);
+                Some((add(p[n.hand[holds]], from, 1.0), norm(from)))
             }
             Bell::Two => {
                 let d = if ps.ha[0] >= 0 {
