@@ -29,7 +29,7 @@ pub fn replaced() -> bool {
 /// Run or show the app, and wait until it hides or closes (what home.sh does for the others).
 pub fn run(cmd: &str) {
     let _ = std::fs::remove_file("/tmp/next");
-    let _ = std::fs::write(HOME_BEHIND, "");
+    let _ = std::fs::write(HOME_BEHIND, cmd); // (sysd reads it: the light buttons)
     journal::line("home", &format!("open {cmd}"));
     let _ = Command::new("/usr/saranpod/bin/saranpod-sysd").args(["cpu", "performance"]).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
     let t = std::time::Instant::now();

@@ -16,6 +16,7 @@ pub const AGAIN: i32 = 89;
 /// Select held this long, in any app or game: Control Centre.
 pub const HOLD_SELECT: std::time::Duration = std::time::Duration::from_millis(600);
 /// There while Home waits behind one of Saran's own apps: it runs, but the app has the screen.
+/// Says which one (the command that opened it).
 pub const HOME_BEHIND: &str = "/tmp/saran-home-behind";
 
 /// Listen on `link` (/tmp/saranpod-music.sock): the socket itself lives in /tmp/saran-run.

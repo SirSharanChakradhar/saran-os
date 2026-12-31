@@ -482,13 +482,26 @@ fn led_in_app(which: usize) {
     if home_shown() {
         return; // Home has the screen: it handles the button itself
     }
-    // the app: a pak run through saranpod-paks (games run an emulator and are left alone)
-    // (not one that is paused behind the app that has the screen now)
-    let paused = |p: i32| fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with('T')));
-    let Some(root) = tree.iter().find(|(p, _, c)| c.contains("saranpod-paks run") && !paused(*p)).map(|t| t.0) else { return };
     let cfg = hw::conf::text(hw::conf::THEME);
     let acts: Vec<usize> = cfg.lines().find_map(|l| l.strip_prefix("led=")).unwrap_or("0,1").split(',').filter_map(|x| x.trim().parse().ok()).collect();
     let act = acts.get(which).copied().unwrap_or(which);
+    // one of Saran's own apps, with Home waiting behind it: it hides, as on Menu
+    if let Ok(app) = fs::read_to_string(hw::bus::HOME_BEHIND) {
+        match act {
+            _ if app.contains("SaranPod Music") => {} // Music does this itself
+            3 => media_key(KEY_PLAYPAUSE),
+            5 => {}
+            6 => {
+                screenshot();
+            }
+            _ => over_app(act, true),
+        }
+        return;
+    }
+    // the app: a pak run through saranpod-paks (games run an emulator and are left alone), or Fitness
+    // (not one that is paused behind the app that has the screen now)
+    let paused = |p: i32| fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with('T')));
+    let Some(root) = tree.iter().find(|(p, _, c)| (c.contains("saranpod-paks run") || c.contains("bin/saran-fit")) && !paused(*p)).map(|t| t.0) else { return };
     match act {
         3 => media_key(KEY_PLAYPAUSE),
         5 => {}
@@ -526,21 +539,22 @@ fn led_in_app(which: usize) {
     }
 }
 
-/// Control Centre (act 2) or the open apps (act 0) over whatever has the screen: it stays open just
-/// as it is, and Home comes back with the screen asked for (the "led" line it reads).
-fn over_app(act: usize) {
+/// Control Centre (act 2), the open apps (act 0) or another of Home's screens over whatever has the
+/// screen: it stays open just as it is, and Home comes back with the screen asked for (the "led" line it reads).
+/// `menu`: one of Saran's own needs a Menu press to hide (Menu twice has pressed it already).
+fn over_app(act: usize, menu: bool) {
     use hw::bus::HOME_BEHIND;
     if home_shown() {
         return; // Home does this itself
     }
     let behind = || std::path::Path::new(HOME_BEHIND).exists();
     let own = behind();
-    log(&format!("asked for {} over an app", if act == 2 { "Control Centre" } else { "the open apps" }));
+    log(&format!("asked for {} over an app", match act { 0 => "the open apps", 2 => "Control Centre", _ => "Home" }));
     let before = fs::read_to_string("/tmp/saranpod_resume").unwrap_or_default();
     let _ = fs::write("/tmp/saranpod_resume", format!("{before}led={act}\n"));
     // one of Saran's own hides by itself on Menu, and what it does in the background goes on
     if own {
-        if act == 2 {
+        if menu {
             press(BTN_MENU);
         }
         for _ in 0..18 {
@@ -808,7 +822,7 @@ fn daemon() {
                             ring::menu();
                             // (a game's or a pak's own menu may well be pressed twice)
                             if menu_at.replace(now).is_some_and(|t| now - t < TWICE) && std::path::Path::new(hw::bus::HOME_BEHIND).exists() {
-                                std::thread::spawn(|| over_app(0));
+                                std::thread::spawn(|| over_app(0, false));
                             }
                         }
                     }
@@ -839,7 +853,7 @@ fn daemon() {
         }
         if select_at.is_some_and(|t| now - t >= hw::bus::HOLD_SELECT) {
             select_at = None;
-            std::thread::spawn(|| over_app(2));
+            std::thread::spawn(|| over_app(2, true));
         }
         if let Some((dir, at)) = held {
             if now >= at {
@@ -1068,7 +1082,7 @@ fn main() {
             let s = hw::update(|s| s.brightness = level(a.get(1), s.brightness, hw::BRIGHTNESS_MAX));
             println!("brightness {}", s.brightness);
         }
-        Some("over") => over_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(2)), // test: 2 Control Centre, 0 the open apps
+        Some("over") => over_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(2), true), // test: 2 Control Centre, 0 the open apps
         Some("led") => led_in_app(a.get(1).and_then(|v| v.parse().ok()).unwrap_or(0)), // test a light button
         Some("shot") => {
             if let Some(p) = screenshot() {
