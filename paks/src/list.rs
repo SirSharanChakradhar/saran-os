@@ -1,6 +1,7 @@
 //! minui-list: a scrollable list / settings page, drawn as a Saran glass card.
 use crate::{Args, K, Ui, hex, title_case, write_out};
 use saranpod_ui::gfx::{Align, F, W};
+use saranpod_ui::design::size::CAPTION;
 use saranpod_ui::widgets as wd;
 use serde_json::{Value, json};
 use std::io::Read as _;
@@ -340,8 +341,8 @@ fn draw(ui: &mut Ui, items: &[It], sel: usize, top: &mut usize, title: &str, tit
         let mid = y + RH / 2.0;
         let on = i == sel;
         if it.header {
-            let t = g.fit(F::Semi, 21.0, &it.name.to_uppercase(), cw - 80.0);
-            g.text(F::Semi, 21.0, &t, cx + 40.0, mid + 16.0, wd::DIM, Align::Left);
+            let t = g.fit(F::Semi, CAPTION, &it.name.to_uppercase(), cw - 80.0);
+            g.text(F::Semi, CAPTION, &t, cx + 40.0, mid + 16.0, wd::DIM, Align::Left);
             continue;
         }
         if on {
@@ -358,8 +359,8 @@ fn draw(ui: &mut Ui, items: &[It], sel: usize, top: &mut usize, title: &str, tit
         let mut right_edge = cx + cw - 36.0;
         if it.options.len() == 1 || (it.unsel && !it.options.is_empty()) {
             let v = it.options.get(it.sel).cloned().unwrap_or_default();
-            let v = g.fit(F::Med, 26.0, &v, cw * 0.5);
-            let w = g.text(F::Med, 26.0, &v, right_edge, mid + 9.0, wd::DIM, Align::Right);
+            let v = g.fit(F::Med, CAPTION, &v, cw * 0.5);
+            let w = g.text(F::Med, CAPTION, &v, right_edge, mid + 9.0, wd::DIM, Align::Right);
             right_edge -= w + 24.0;
         } else if let Some(on_val) = switch_state(&it.options, it.sel) {
             // two-way options (true/false, on/off, …) are an iOS switch
@@ -371,8 +372,8 @@ fn draw(ui: &mut Ui, items: &[It], sel: usize, top: &mut usize, title: &str, tit
             g.circle(kx, mid, h / 2.0 - 3.0, 0xffffffff);
             right_edge = x - 20.0;
         } else if it.options.len() > 1 {
-            let v = g.fit(F::Med, 25.0, &it.options[it.sel], cw * 0.42);
-            let tw = g.fonts.width(F::Med, 25.0, &v);
+            let v = g.fit(F::Med, CAPTION, &it.options[it.sel], cw * 0.42);
+            let tw = g.fonts.width(F::Med, CAPTION, &v);
             let w = tw + if on { 84.0 } else { 36.0 };
             let x = right_edge + 12.0 - w;
             g.pill(x, mid - 20.0, w, 40.0, 12.0, if on { 0x40ffffff } else { 0x24ffffff });
@@ -380,10 +381,10 @@ fn draw(ui: &mut Ui, items: &[It], sel: usize, top: &mut usize, title: &str, tit
                 g.arrow(x + 22.0, mid, 13.0, accent, "left");
                 g.arrow(x + w - 22.0, mid, 13.0, accent, "right");
             }
-            g.text(F::Med, 25.0, &v, x + w / 2.0, mid + 9.0, wd::FG, Align::Center);
+            g.text(F::Med, CAPTION, &v, x + w / 2.0, mid + 9.0, wd::FG, Align::Center);
             right_edge = x - 20.0;
         } else if it.disabled {
-            g.text(F::Med, 23.0, "Off", right_edge, mid + 8.0, wd::DIM, Align::Right);
+            g.text(F::Med, CAPTION, "Off", right_edge, mid + 9.0, wd::DIM, Align::Right);
         }
         let label = if it.colour.is_some() { it.name.to_uppercase() } else { it.name.clone() };
         let t = g.fit(F::Semi, 29.0, &label, right_edge - tx);

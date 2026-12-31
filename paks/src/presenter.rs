@@ -190,7 +190,7 @@ fn draw(ui: &mut Ui, slides: &[Slide], cur: usize, img: Option<&Pixmap>, status:
             g.text(F::Semi, size, l, W as f32 / 2.0, by + 30.0 + i as f32 * lh + size * 0.98, wd::FG, Align::Center);
         }
         if let Some(t) = left {
-            g.text(F::Med, 22.0, &format!("{}s", t.max(0)), W as f32 / 2.0, by + bh + 34.0, wd::DIM, Align::Center);
+            g.text(F::Med, saranpod_ui::design::size::CAPTION, &format!("{}s", t.max(0)), W as f32 / 2.0, by + bh + 38.0, wd::DIM, Align::Center);
         }
     }
     if slides.len() > 1 {
