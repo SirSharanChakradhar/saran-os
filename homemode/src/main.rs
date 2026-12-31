@@ -326,8 +326,39 @@ fn post_morning(now_please: bool) {
     saranpod_ui::notify::post("Panchang", "moon", &title, &body);
 }
 
+// ---- Find my Brick: a memo with #findmybrick, written on the phone, makes it ring
+
+const FIND: &str = "#findmybrick";
+/// A call older than this isn't for now.
+const FIND_FOR: i64 = 3 * 3600;
+
+/// The newest call that wasn't answered yet: when it was written.
+fn find_call(memos: &[Memo], now: i64, answered: i64) -> Option<i64> {
+    memos.iter().filter(|m| m.text.to_lowercase().split_whitespace().any(|w| w == FIND)).map(|m| m.created).filter(|&t| t > answered && now - t < FIND_FOR).max()
+}
+
+/// Ask Memos once; ring if somebody calls. Err: Memos didn't answer.
+fn find() -> Result<(), String> {
+    let kept = conf::state("find-answered");
+    let answered = std::fs::read_to_string(&kept).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    if let Some(t) = find_call(&memos()?, local().0, answered) {
+        let _ = std::fs::write(kept, t.to_string());
+        log("Find my Brick: ringing");
+        saranpod_hw::alarm::call();
+    }
+    Ok(())
+}
+
 fn main() {
     saranpod_hw::journal::catch_crashes("homemode");
+    // the Brick woke for a moment to look (Home does that): Wi-Fi needs a few seconds
+    if std::env::args().nth(1).as_deref() == Some("find") {
+        let t = Instant::now();
+        while find().is_err() && t.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("morning") {
         return post_morning(true);
     }
@@ -335,8 +366,13 @@ fn main() {
     let mut memo_at: Option<Instant> = None;
     let mut done = said();
     let mut was_ready = false;
+    let mut find_at: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_secs(15));
+        if conf::get(conf::APPS, "find").is_some_and(|v| v != "0") && find_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+            find_at = Some(Instant::now());
+            let _ = find(); // (away from Wi-Fi: the next time)
+        }
         if conf::get(conf::APPS, "panchang_morning").as_deref() == Some("1") {
             post_morning(false);
         }
@@ -445,6 +481,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_is_answered_once() {
+        let m = |text: &str, created| Memo { id: "x".into(), text: text.into(), created };
+        let v = [m("milk", 990), m("where is it #FindMyBrick", 900), m("about #findmybricks", 999)];
+        assert_eq!(find_call(&v, 1000, 0), Some(900));
+        assert_eq!(find_call(&v, 1000, 900), None);
+        assert_eq!(find_call(&v, 900 + FIND_FOR, 0), None);
+    }
 
     #[test]
     fn the_morning_note() {

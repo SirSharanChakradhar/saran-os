@@ -46,6 +46,14 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 - **Photos widget**: open a photo in Gallery (also an Immich one) and press START to put it on the
   widget, or take it off. It shows another one every hour, up to 24. A on the widget opens Gallery.
 
+## Find my Brick
+
+Lost it in the sofa? Write a memo with `#findmybrick` in Memos on your phone, and the Brick rings
+loudly until you press a button. Turn it on in Settings › Apps › Find my Brick. *While awake* looks
+every minute; *Also asleep* wakes the Brick for a few seconds every 15 minutes, which uses a little
+battery. (With Home mode on the Brick never sleeps that
+deeply, so it always answers within a minute.) It needs a Wi-Fi network it knows, and can't ring when it is switched off.
+
 ## Leaving an app open
 
 - **Menu** leaves an app open behind Home: Home's own (Store, Settings, Notes, Calendar and so on),

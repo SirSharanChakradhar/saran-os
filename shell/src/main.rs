@@ -1545,20 +1545,29 @@ fn keep_awake(app: &App) -> Option<&'static str> {
 
 /// The whole Brick sleeps until the power button (as the stock firmware does it: the input
 /// service is told first so it leaves the backlight alone). Returns once awake again.
-fn deep_sleep() {
+/// True: it woke only to see if somebody looks for it (Find my Brick).
+fn deep_sleep() -> bool {
     use saranpod_ui::alarm;
-    // up again a moment before the next alarm
-    if let Some(t) = alarm::next() {
-        if !alarm::wake_in(t - alarm::now() - WAKE_EARLY) {
-            return log("the clock chip can't wake the Brick");
-        }
+    // up again a moment before the next alarm, or to look for a call
+    let ring = alarm::next().map(|t| t - alarm::now() - WAKE_EARLY);
+    let look = (saranpod_ui::conf::get(saranpod_ui::conf::APPS, "find").as_deref() == Some("2")).then_some(FIND_EVERY);
+    let up = ring.into_iter().chain(look).min();
+    if up.is_some_and(|s| !alarm::wake_in(s)) {
+        log("the clock chip can't wake the Brick");
+        return false;
     }
+    let from = alarm::now();
     let _ = std::fs::write("/tmp/system_suspend", "");
     unsafe { libc::sync() };
     let _ = std::fs::write("/sys/power/state", "mem");
     let _ = std::fs::remove_file("/tmp/system_suspend");
     alarm::wake_off();
+    // (woken earlier: that was the power button)
+    look.is_some() && up == look && alarm::now() - from >= FIND_EVERY - 1
 }
+
+/// How often a sleeping Brick wakes for a moment to see if somebody looks for it.
+const FIND_EVERY: i64 = 15 * 60;
 
 /// Seconds before an alarm that a sleeping Brick wakes.
 const WAKE_EARLY: i64 = 8;
@@ -3875,6 +3884,7 @@ fn main() {
     DEV_HUD.store(std::path::Path::new(&saranpod_ui::conf::settings("dev-hud")).exists(), std::sync::atomic::Ordering::Relaxed);
     let mut hud_ms = 0f32;
     let mut off_since: Option<Instant> = None; // the screen went off at
+    let mut peek: Option<(std::process::Child, Instant)> = None; // looking for a call (Find my Brick)
     let mut rings: Option<(saranpod_ui::alarm::What, Instant)> = None; // an alarm or the timer rings, since when
     let mut woke_at: Option<Instant> = None; // back from deep sleep (the waking press is not a toggle)
     let mut held: Option<(i32, Instant, Instant)> = None;
@@ -4943,6 +4953,22 @@ fn main() {
                 app.sys.backlight(false);
             }
             let deep = DEEP_SLEEP[app.cfg.deep_sleep].1;
+            // awake with the screen off only to look for a call: until that is done
+            if screen_on || forced {
+                peek = None;
+            } else if let Some((c, since)) = peek.as_mut() {
+                if matches!(c.try_wait(), Ok(None)) && since.elapsed() < Duration::from_secs(25) {
+                    continue;
+                }
+                let _ = c.kill();
+                let _ = c.wait();
+                peek = None;
+                std::thread::sleep(Duration::from_millis(1500)); // (a call: sysd rings within a second)
+                if saranpod_ui::alarm::ringing().is_some() {
+                    off_since = Some(Instant::now());
+                    continue;
+                }
+            }
             let due = forced || (deep > 0 && off_since.is_some_and(|t| t.elapsed() > Duration::from_secs(deep)));
             let why = if due && !forced { keep_awake(&app) } else { None };
             if let Some(w) = why.filter(|_| off_since.is_some_and(|t| t.elapsed().as_secs() % 60 < 5)) {
@@ -4951,8 +4977,14 @@ fn main() {
             if due && why.is_none() {
                 log(&format!("deep sleep ({})", saranpod_hw::journal::battery()));
                 saranpod_ui::lock::away();
-                deep_sleep();
+                let look = deep_sleep();
                 owner::ask_if_locked(&mut app);
+                if look {
+                    app.sys.backlight(false);
+                    peek = std::process::Command::new("/usr/saranpod/bin/saranpod-homemode").arg("find").spawn().ok().map(|c| (c, Instant::now()));
+                    pass_start = Instant::now();
+                    continue; // the screen stays off
+                }
                 log(&format!("woke from deep sleep ({})", saranpod_hw::journal::battery()));
                 off_since = None;
                 woke_at = Some(Instant::now());

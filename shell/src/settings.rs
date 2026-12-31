@@ -83,6 +83,8 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 17] = [
 /// Weather units and Calculator decimals: (config value, shown as).
 const WX_UNITS: [(&str, &str); 2] = [("c", "Celsius (°C)"), ("f", "Fahrenheit (°F)")];
 const ALARM_VOL: [(&str, &str); 3] = [("low", "Low"), ("", "Medium"), ("high", "High")];
+/// Find my Brick: off, looking for a call while awake, or also from deep sleep.
+const FIND: [(&str, &str); 3] = [("0", "Off"), ("1", "While awake"), ("2", "Also asleep")];
 const CALC_DEC: [(&str, &str); 4] = [("", "As needed"), ("0", "None"), ("2", "2 places"), ("4", "4 places")];
 
 /// Music streaming quality: (config value, shown as).
@@ -851,6 +853,13 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                 Group { title: "Notes", rows: vec![row("open-notes", "Open Notes", Ctl::Button(String::new())), info("Kept in", "Memos · Settings › Accounts")] },
                 Group { title: "Panchang", rows: vec![row("open-panchang", "Open Panchang", Ctl::Button(String::new())), info("Sunrise for", "The Weather place"), row("pan-morning", "Tell me at sunrise", Ctl::Toggle(crate::stock::app_cfg("panchang_morning").as_deref() == Some("1")))] },
                 Group {
+                    title: "Find my Brick",
+                    rows: vec![
+                        row("find", "Ring when I call it", Ctl::Popup(FIND.iter().position(|f| Some(f.0.to_string()) == crate::stock::app_cfg("find")).unwrap_or(0), FIND.iter().map(|f| f.1).collect(), vec![])),
+                        info("To call it", if conf::account("memos_url").is_some() { "Write #findmybrick in Memos" } else { "Needs Memos · Settings › Accounts" }),
+                    ],
+                },
+                Group {
                     title: "Flashlight",
                     rows: vec![row("open-torch", "Open Flashlight", Ctl::Button(String::new())), row("torch-leds", "Lights on too", Ctl::Toggle(crate::stock::app_cfg("torch_leds").as_deref() != Some("0")))],
                 },
@@ -1437,6 +1446,12 @@ fn choose(app: &mut App, key: &str, i: usize) {
         "alarm-vol" => {
             if let Some(u) = ALARM_VOL.get(i) {
                 cfg_set(APPS_CFG, "alarm_volume", u.0);
+            }
+        }
+        "find" => {
+            if let Some(f) = FIND.get(i) {
+                cfg_set(APPS_CFG, "find", f.0);
+                app.toast(["Find my Brick is off", "Looks for a call every minute, while awake", "Asleep, it looks every 15 minutes"][i]);
             }
         }
         "calc-dec" => {

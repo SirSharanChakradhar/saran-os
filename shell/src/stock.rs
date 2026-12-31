@@ -1510,6 +1510,7 @@ pub fn draw_ringing(g: &mut Gfx, what: &alarm::What) {
     let cx = W as f32 / 2.0;
     let (head, glyph) = match what {
         alarm::What::Alarm(_) => ("Alarm", "bell"),
+        alarm::What::Find => ("Here I am", "bell"),
         _ => ("Timer done", "bolt"),
     };
     g.glyph(glyph, cx, 150.0, 64.0, ORANGE);

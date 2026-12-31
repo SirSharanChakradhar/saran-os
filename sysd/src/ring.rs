@@ -18,10 +18,12 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// Each second: does anything ring now?
 pub fn check(last: &mut i64) {
-    let Some((what, late)) = alarm::due(last, alarm::now()) else { return };
+    let due = alarm::due(last, alarm::now());
+    let Some((what, late)) = alarm::called().then_some((What::Find, false)).or(due) else { return };
     let name = match &what {
         What::Alarm(t) => format!("alarm {t}"),
         What::Timer => "timer".into(),
+        What::Find => "Find my Brick".into(),
         // the sleep timer: whatever plays is paused, and nothing rings
         What::Sleep => {
             log("the timer stops the music");
@@ -60,6 +62,7 @@ pub fn menu() {
 fn missed(what: &What) {
     let (title, body) = match what {
         What::Alarm(t) => ("Missed alarm", format!("It was set for {t}")),
+        What::Find => ("Find my Brick", "Somebody looked for it here".into()),
         _ => ("Timer done", "It ended a while ago".into()),
     };
     // (ui/src/notify.rs has the line's format; nothing in these words needs escaping)
@@ -82,7 +85,9 @@ fn sound(what: &What) {
     // heard whatever the volume or the side switch say; both are put back after
     let was = hw::load();
     let own = was.jack || was.sink != hw::SINK_DEVICE;
-    let level = level(hw::conf::get(hw::conf::APPS, "alarm_volume").as_deref(), own);
+    // (a lost Brick is as loud as it gets)
+    let set = if *what == What::Find { Some("high".into()) } else { hw::conf::get(hw::conf::APPS, "alarm_volume") };
+    let level = level(set.as_deref(), own);
     hw::update(|s| {
         s.mute = false;
         s.set_volume(level);

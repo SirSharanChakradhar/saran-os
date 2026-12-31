@@ -14,6 +14,8 @@ const SNOOZE: &str = "/tmp/saran-snooze";
 /// There while something rings: "alarm 07:30" or "timer". Taking it away stops the ringing.
 /// (In saran-run, the folder an app in its jail can see too, so that it makes way.)
 const RINGING: &str = "/tmp/saran-run/ringing";
+/// Somebody asked where the Brick is: sysd rings it and takes this away.
+const CALL: &str = "/tmp/saran-find";
 const RTC: &str = "/sys/class/rtc/rtc0";
 
 pub const SNOOZE_MIN: i64 = 9;
@@ -35,6 +37,7 @@ pub enum What {
     Alarm(String), // its time, "07:30"
     Timer,
     Sleep, // the timer, set to stop what plays: nothing rings
+    Find,  // somebody looks for the Brick (Find my Brick)
 }
 
 pub fn now() -> i64 {
@@ -177,12 +180,26 @@ pub fn ring(w: &What) {
     let _ = std::fs::write(RINGING, match w {
         What::Alarm(t) => format!("alarm {t}"),
         What::Timer | What::Sleep => "timer".into(),
+        What::Find => "find".into(),
     });
 }
 
 pub fn ringing() -> Option<What> {
     let t = std::fs::read_to_string(RINGING).ok()?;
-    Some(t.trim().strip_prefix("alarm ").map_or(What::Timer, |t| What::Alarm(t.into())))
+    Some(match t.trim() {
+        "find" => What::Find,
+        t => t.strip_prefix("alarm ").map_or(What::Timer, |t| What::Alarm(t.into())),
+    })
+}
+
+/// Find my Brick: ring, whatever is on the screen.
+pub fn call() {
+    let _ = std::fs::write(CALL, "");
+}
+
+/// (sysd, each second: true once for a call)
+pub fn called() -> bool {
+    std::fs::remove_file(CALL).is_ok()
 }
 
 pub fn stop() {
