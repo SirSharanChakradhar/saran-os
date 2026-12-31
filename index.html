@@ -238,7 +238,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <section id="speed">
 <h2>How fast is it?</h2>
 <p>The Brick is a small machine with about 1 GB of memory, so Saran has to be careful with it. These numbers were measured on a real Brick in December 2026.</p>
-<div class="nums four"><div><b>1%</b><span class="soft">of the processor while the screen is still.<br>It was 10% before tuning.</span></div><div><b>0.1 s</b><span class="soft">from a press on Home<br>to the new picture</span></div><div><b>15 MB</b><span class="soft">to download,<br>30 MB once unpacked</span></div><div><b>30 s</b><span class="soft">to install,<br>then it restarts into Saran</span></div></div>
+<div class="nums four"><div><b>1%</b><span class="soft">of the processor while the screen is still.<br>It was 10% before tuning.</span></div><div><b>0.1 s</b><span class="soft">from a press on Home<br>to the new picture</span></div><div><b>22 MB</b><span class="soft">to download,<br>40 MB once unpacked</span></div><div><b>30 s</b><span class="soft">to install,<br>then it restarts into Saran</span></div></div>
 <div class="shots">
 <div><h3>It rests when you do</h3><p class="soft">Saran draws only when something changes. When you press a button it wakes at once and raises the processor's speed, then lets it drop again.</p></div>
 <div><h3>It does work once</h3><p class="soft">Glass, blur and album covers are drawn once and kept, not drawn again for every frame.</p></div>
@@ -284,10 +284,10 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <section id="install">
 <h2>Install it, step by step</h2>
 <p>You need a TrimUI Brick, its SD card and a computer. It takes about five minutes. Saran goes into the Brick's internal memory and doesn't change anything else on your card.</p>
-<div class="note" id="rel"><p><b>Version 1.2.1 is out for Bricks that already run Saran OS:</b> open Store › Updates. The installer for a new Brick isn't out yet; until then you can <a href="https://github.com/SirSharanChakradhar/saran-os/blob/master/docs/building.md">build it yourself</a> and follow the same steps.</p></div>
+<div class="note" id="rel"><p><b>This is an early version.</b> Installing, starting and removing it have been tested, but not yet on a Brick that never had Saran. Keep a backup, and tell us in an <a href="https://github.com/SirSharanChakradhar/saran-os/issues">issue</a> if something goes wrong. Already on Saran OS? Open Store › Updates instead.</p></div>
 <ol class="steps">
 <li><h3>Back up your SD card</h3><p>Copy your games, saves and music to your computer first. Saran doesn't touch them, but a backup is always a good idea before changing a system.</p></li>
-<li><h3>Download Saran OS</h3><p>Get <code>saran-os-&lt;version&gt;.zip</code> from the <a href="https://github.com/SirSharanChakradhar/saran-os/releases">Releases page</a>. It is about 15 MB.</p></li>
+<li><h3>Download Saran OS</h3><p>Get <a href="https://github.com/SirSharanChakradhar/saran-os/releases/download/v1.2.5/saran-os-1.2.5.zip"><b>Saran OS 1.2.5</b></a> (22 MB). Older and newer versions are on the <a href="https://github.com/SirSharanChakradhar/saran-os/releases">Releases page</a>.</p></li>
 <li><h3>Unzip it onto the SD card</h3><p>Put the Brick's SD card in your computer and unzip the file onto the top level of the card, not inside another folder. You should now see a folder called <code>SaranOS</code> there.</p></li>
 <li><h3>Put the card back and open the installer</h3><p>Start the Brick. In the stock menu go to <b>Apps</b> and open <b>Install Saran OS</b>. Keep it charged or plugged in while it works.</p></li>
 <li><h3>Wait about half a minute</h3><p>The Brick restarts by itself, into Saran.</p></li>
@@ -295,7 +295,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <li><h3>Add your music</h3><p>Copy songs into the <code>Music</code> folder on the card, or connect your own <a href="https://www.navidrome.org">Navidrome</a> server in <b>Settings › Music</b>.</p></li>
 </ol>
 <div style="margin-top:28px">
-<details><summary>How do I update?</summary><p>The same way: unzip the new version onto the card and open <b>Install Saran OS</b> again. Your settings stay.</p></details>
+<details><summary>How do I update?</summary><p>On the Brick: open <b>Store › Updates</b>. Your settings stay, and a version that doesn't start properly is undone by itself.</p></details>
 <details><summary>How do I go back to the stock system?</summary><p>Put an empty file named <code>saranpod-off</code> at the top level of the SD card and restart: the Brick starts the stock way. To take Saran off completely, then open <b>Remove Saran OS</b> under Apps.</p></details>
 <details><summary>Something went wrong. Where do I look?</summary><p>The installer writes everything it did to <code>SaranOS/install.log</code> on the card. Open an <a href="https://github.com/SirSharanChakradhar/saran-os/issues">issue</a> and attach it.</p></details>
 <details><summary>Does it work on other devices?</summary><p>No. Saran is made for the TrimUI Brick, and the installer stops if it doesn't find TrimUI firmware.</p></details>
