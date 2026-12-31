@@ -1552,18 +1552,41 @@ fn deep_sleep() -> bool {
     let ring = alarm::next().map(|t| t - alarm::now() - WAKE_EARLY);
     let look = (saranpod_ui::conf::get(saranpod_ui::conf::APPS, "find").as_deref() == Some("2")).then_some(FIND_EVERY);
     let up = ring.into_iter().chain(look).min();
-    if up.is_some_and(|s| !alarm::wake_in(s)) {
+    let from = alarm::now();
+    let (off, t) = (radios("off"), Instant::now());
+    while !off.is_finished() && t.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // (turning them off took a moment: the alarm is still that far away)
+    if up.is_some_and(|s| !alarm::wake_in(s - (alarm::now() - from))) {
+        radios("on");
         log("the clock chip can't wake the Brick");
         return false;
     }
-    let from = alarm::now();
     let _ = std::fs::write("/tmp/system_suspend", "");
     unsafe { libc::sync() };
-    let _ = std::fs::write("/sys/power/state", "mem");
+    // refused at times (something was still busy): again in a moment, as the stock firmware does
+    for n in 1..=5 {
+        let at = alarm::now();
+        if std::fs::write("/sys/power/state", "mem").is_ok() || alarm::now() - at > 5 {
+            break;
+        }
+        log(&format!("the Brick wouldn't sleep ({n})"));
+        std::thread::sleep(Duration::from_secs(2));
+    }
     let _ = std::fs::remove_file("/tmp/system_suspend");
     alarm::wake_off();
     // (woken earlier: that was the power button)
-    look.is_some() && up == look && alarm::now() - from >= FIND_EVERY - 1
+    let look = look.is_some() && up == look && alarm::now() - from >= FIND_EVERY - 1;
+    radios(if look { "wifi" } else { "on" });
+    look
+}
+
+/// Wi-Fi and Bluetooth around deep sleep (sysd does it).
+fn radios(what: &'static str) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-sysd").args(["radios", what]).stdin(std::process::Stdio::null()).status();
+    })
 }
 
 /// How often a sleeping Brick wakes for a moment to see if somebody looks for it.
@@ -4955,9 +4978,11 @@ fn main() {
             let deep = DEEP_SLEEP[app.cfg.deep_sleep].1;
             // awake with the screen off only to look for a call: until that is done
             if screen_on || forced {
-                peek = None;
+                if peek.take().is_some() {
+                    radios("on");
+                }
             } else if let Some((c, since)) = peek.as_mut() {
-                if matches!(c.try_wait(), Ok(None)) && since.elapsed() < Duration::from_secs(25) {
+                if matches!(c.try_wait(), Ok(None)) && since.elapsed() < Duration::from_secs(30) {
                     continue;
                 }
                 let _ = c.kill();
@@ -4965,6 +4990,7 @@ fn main() {
                 peek = None;
                 std::thread::sleep(Duration::from_millis(1500)); // (a call: sysd rings within a second)
                 if saranpod_ui::alarm::ringing().is_some() {
+                    radios("on");
                     off_since = Some(Instant::now());
                     continue;
                 }

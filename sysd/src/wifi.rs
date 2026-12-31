@@ -159,7 +159,7 @@ pub fn watch() {
             continue;
         }
         // (not while Settings is joining, or turning it on)
-        if !saranpod_hw::load().wifi || crate::proc_tree().iter().any(|p| p.2.contains("saranpod-sysd wifi")) {
+        if !saranpod_hw::load().wifi || crate::napping() || crate::proc_tree().iter().any(|p| p.2.contains("saranpod-sysd wifi")) {
             deaf = 0;
             continue;
         }

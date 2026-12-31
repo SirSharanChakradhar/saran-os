@@ -324,6 +324,36 @@ fn wifi(on: bool) {
     }
 }
 
+/// While this exists (and is fresh) the radios are off, or half on, on purpose: hands off.
+const NAP: &str = "/tmp/saran-nap";
+
+/// The Brick goes to deep sleep, is up only to look for a call, or is up for good.
+fn napping() -> bool {
+    let age = fs::metadata(NAP).and_then(|m| m.modified()).ok().map(|t| t.elapsed().unwrap_or_default());
+    age.is_some_and(|a| a < Duration::from_secs(90))
+}
+
+/// Both radios off before deep sleep, on after it, as Settings has them (that isn't changed).
+/// With them running about one sleep in six ended in a restart; the stock firmware and NextUI
+/// turn them off too. "wifi": only that one, to look for a call.
+fn radios(what: &str) {
+    let s = hw::load();
+    if what == "on" {
+        let _ = fs::remove_file(NAP);
+    } else {
+        let _ = fs::write(NAP, "");
+    }
+    let (wifi_to, bt_to) = (what != "off", what == "on");
+    // (side by side: Bluetooth takes a second or two to stop, more to start)
+    let bt = (s.bluetooth && what != "wifi").then(|| std::thread::spawn(move || bluetooth(bt_to)));
+    if s.wifi {
+        wifi(wifi_to);
+    }
+    if let Some(t) = bt {
+        let _ = t.join();
+    }
+}
+
 fn bluetooth(on: bool) {
     if on {
         rfkill("bluetooth", true);
@@ -923,7 +953,7 @@ fn daemon() {
             }
             drop(ap);
             let s = hw::load();
-            if s.bluetooth && !bt_starting.load(std::sync::atomic::Ordering::Relaxed)
+            if s.bluetooth && !napping() && !bt_starting.load(std::sync::atomic::Ordering::Relaxed)
                 && (!std::path::Path::new("/sys/class/bluetooth/hci0").exists() || !running("bluetoothd") || !running("bluealsa"))
             {
                 log("Bluetooth is on in Settings but not running: starting it");
@@ -1172,6 +1202,8 @@ fn main() {
             hw::update(|s| s.bluetooth = on(1));
             bluetooth(on(1));
         }
+        // Home, around deep sleep: "off" before, "on" after, "wifi" to look for a call
+        Some("radios") => radios(a.get(1).map(|s| s.as_str()).unwrap_or("on")),
         Some("poweroff") => power(true),
         Some("reboot") => power(false),
         Some(x) => {

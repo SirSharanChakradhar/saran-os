@@ -354,7 +354,7 @@ fn main() {
     // the Brick woke for a moment to look (Home does that): Wi-Fi needs a few seconds
     if std::env::args().nth(1).as_deref() == Some("find") {
         let t = Instant::now();
-        while find().is_err() && t.elapsed() < Duration::from_secs(20) {
+        while find().is_err() && t.elapsed() < Duration::from_secs(25) {
             std::thread::sleep(Duration::from_secs(1));
         }
         return;
