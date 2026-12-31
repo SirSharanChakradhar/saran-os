@@ -92,9 +92,12 @@ pub fn is_music(cmd: &str) -> bool {
     cmd == MUSIC || cmd == format!("{MUSIC} --now")
 }
 
+/// Fitness: a program of Saran's own, not an app folder.
+pub const FITNESS: &str = "/usr/saranpod/bin/saran-fit";
+
 /// One of Saran's own apps: it may stay open behind Home.
 pub fn may_hide(cmd: &str) -> bool {
-    if is_music(cmd) {
+    if is_music(cmd) || cmd == FITNESS {
         return true;
     }
     folder_of(cmd).and_then(|d| check(Path::new(&d))).is_some_and(|t| t.by == "saran")

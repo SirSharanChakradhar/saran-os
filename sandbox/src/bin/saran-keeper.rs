@@ -460,6 +460,8 @@ mod tests {
         assert_eq!(folder_of("/usr/saranpod/bin/saran-sandbox '/mnt/SDCARD/Apps/hn' sh '/mnt/SDCARD/Apps/hn/launch.sh'").as_deref(), Some("/mnt/SDCARD/Apps/hn"));
         assert_eq!(folder_of("/usr/saranpod/bin/saranpod-paks run '/x/launch.sh'"), None);
         assert!(!may_hide("sh /tmp/x"));
+        assert!(may_hide("/usr/saranpod/bin/saran-fit"));
+        assert!(!may_hide("/usr/saranpod/bin/saran-fit; sh /tmp/x"));
         assert!(may_hide("'/usr/saranpod/SaranPod Music.pak/launch.sh' --now"));
         assert!(!may_hide("'/usr/saranpod/SaranPod Music.pak/launch.sh'; sh /tmp/x"));
     }

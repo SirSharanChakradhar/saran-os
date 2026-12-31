@@ -21,6 +21,14 @@ static LINK: LazyLock<Mutex<Option<UnixStream>>> = LazyLock::new(|| {
     Mutex::new(ok.map(|fd| unsafe { UnixStream::from_raw_fd(fd) }).filter(|s| s.peer_addr().is_ok()))
 });
 
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// In the middle of something that must not be lost (a workout): it comes back as it was, even
+/// when the look changed meanwhile.
+pub fn busy(on: bool) {
+    BUSY.store(on, Ordering::Relaxed);
+}
+
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Is another app on the screen now? What goes on behind then takes it easy.
@@ -48,7 +56,7 @@ pub fn hide(px: &[u8], w: u32, h: u32) -> Back {
     HIDDEN.store(true, Ordering::Relaxed);
     let r = hide_on(s, &small(px, w, h), || crate::app::signalled().is_some());
     HIDDEN.store(false, Ordering::Relaxed);
-    if r == Back::Shown && looks() != was {
+    if r == Back::Shown && !BUSY.load(Ordering::Relaxed) && looks() != was {
         std::process::exit(saranpod_hw::bus::AGAIN); // drawn anew in today's look
     }
     if r == Back::Closed {

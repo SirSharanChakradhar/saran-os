@@ -574,7 +574,7 @@ fn over_app(act: usize, menu: bool) {
 
 /// Press and let go of a button, as if by hand: on the input that has it.
 fn press(code: u16) {
-    use std::os::unix::fs::FileExt;
+    use std::io::Write;
     const EV_SYN: u16 = 0;
     let mut v = vec![];
     open_inputs(&mut v);
@@ -584,14 +584,18 @@ fn press(code: u16) {
         let req = (2u64 << 30) | ((bits.len() as u64) << 16) | (0x45 << 8) | (0x20 + EV_KEY as u64);
         unsafe { libc::ioctl(f.as_raw_fd(), req as _, bits.as_mut_ptr()) >= 0 && bits[code as usize / 8] & (1 << (code % 8)) != 0 }
     }) else { return };
-    let Ok(f) = fs::OpenOptions::new().write(true).open(path) else { return };
+    let Ok(mut f) = fs::OpenOptions::new().write(true).open(path) else { return };
     for down in [1, 0] {
         for (kind, code, value) in [(EV_KEY, code, down), (EV_SYN, 0, 0)] {
             let mut ev: InputEvent = unsafe { std::mem::zeroed() };
             (ev.kind, ev.code, ev.value) = (kind, code, value);
             // SAFETY: a plain struct, read as its bytes
             let b = unsafe { std::slice::from_raw_parts(&ev as *const _ as *const u8, std::mem::size_of::<InputEvent>()) };
-            let _ = f.write_at(b, 0);
+            // (written plainly: an input has no positions, so write_at is refused)
+            if let Err(e) = f.write_all(b) {
+                log(&format!("a button couldn't be pressed: {e}"));
+                return;
+            }
         }
         sleep(Duration::from_millis(40));
     }
