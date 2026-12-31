@@ -849,7 +849,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                     rows: vec![row("open-calc", "Open Calculator", Ctl::Button(String::new())), row("calc-dec", "Decimals", Ctl::Popup(dec, CALC_DEC.iter().map(|u| u.1).collect(), vec![]))],
                 },
                 Group { title: "Notes", rows: vec![row("open-notes", "Open Notes", Ctl::Button(String::new())), info("Kept in", "Memos · Settings › Accounts")] },
-                Group { title: "Panchang", rows: vec![row("open-panchang", "Open Panchang", Ctl::Button(String::new())), info("Sunrise for", "The Weather place")] },
+                Group { title: "Panchang", rows: vec![row("open-panchang", "Open Panchang", Ctl::Button(String::new())), info("Sunrise for", "The Weather place"), row("pan-morning", "Tell me at sunrise", Ctl::Toggle(crate::stock::app_cfg("panchang_morning").as_deref() == Some("1")))] },
                 Group {
                     title: "Flashlight",
                     rows: vec![row("open-torch", "Open Flashlight", Ctl::Button(String::new())), row("torch-leds", "Lights on too", Ctl::Toggle(crate::stock::app_cfg("torch_leds").as_deref() != Some("0")))],
@@ -1057,6 +1057,10 @@ pub fn toggle(app: &mut App, key: &str) {
             app.cfg.wallpaper = !app.cfg.wallpaper;
             app.cfg.save();
             saranpod_ui::widgets::wallpaper_changed();
+        }
+        "pan-morning" => {
+            let on = crate::stock::app_cfg("panchang_morning").as_deref() != Some("1");
+            cfg_set(APPS_CFG, "panchang_morning", if on { "1" } else { "0" });
         }
         "torch-leds" => {
             let on = crate::stock::app_cfg("torch_leds").as_deref() == Some("0");

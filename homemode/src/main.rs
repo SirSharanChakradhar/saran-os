@@ -277,14 +277,69 @@ fn mark(set: &mut HashSet<String>, key: String, today: &str) {
     let _ = std::fs::write(conf::state(conf::HOME_MODE_SAID), v.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n") + "\n");
 }
 
+// ---- the day's panchang, a notification at sunrise (Settings › Apps › Panchang)
+
+/// The place Weather and Panchang use.
+fn place() -> Option<(f64, f64)> {
+    cfg_in(&conf::cache(conf::PLACE), "coords").and_then(|c| c.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))))
+}
+
+/// "1:30" and "PM", or "13:30" and "".
+fn short_time(t: i64, off: i64, h12: bool) -> (String, &'static str) {
+    let m = (t + off).rem_euclid(86400) / 60;
+    let (h, m) = (m / 60, m % 60);
+    match h12 {
+        true => (format!("{}:{m:02}", if h % 12 == 0 { 12 } else { h % 12 }), if h < 12 { " AM" } else { " PM" }),
+        false => (format!("{h:02}:{m:02}"), ""),
+    }
+}
+
+/// What it says: the tithi at sunrise (the day's own), its nakshatra, and Rahu Kalam.
+fn morning(rise: i64, off: i64, place: (f64, f64), h12: bool) -> (String, String) {
+    let day = panchang::compute(rise, off, Some(place));
+    let rahu = day.kalam.iter().find(|k| k.0 == "Rahu Kalam").map(|k| {
+        let ((a, x), (b, y)) = (short_time(k.1, off, h12), short_time(k.2, off, h12));
+        format!("  ·  Rahu Kalam {a}{} – {b}{y}", if x == y { "" } else { x })
+    });
+    (format!("{}  ·  {}", day.tithi.0, day.paksha), format!("{}{}", day.nakshatra.0, rahu.unwrap_or_default()))
+}
+
+/// From sunrise on; not much later, when the Brick was asleep or off all morning.
+fn is_morning(now: i64, rise: i64) -> bool {
+    (rise..rise + 5 * 3600).contains(&now)
+}
+
+/// Once a day. `now_please`: at once, to see it (saranpod-homemode morning).
+fn post_morning(now_please: bool) {
+    let (now, off, y, mo, d, ..) = local();
+    let Some(at) = place() else { return };
+    let Some((rise, _)) = panchang::compute(now, off, Some(at)).sun else { return };
+    let (kept, today) = (conf::state("panchang-said"), format!("{y:04}-{mo:02}-{d:02}"));
+    if !now_please {
+        if !is_morning(now, rise) || std::fs::read_to_string(&kept).is_ok_and(|t| t.trim() == today) {
+            return;
+        }
+        let _ = std::fs::write(kept, today);
+    }
+    let h12 = conf::get(conf::THEME, "clock12").as_deref() == Some("1");
+    let (title, body) = morning(rise, off, at, h12);
+    saranpod_ui::notify::post("Panchang", "moon", &title, &body);
+}
+
 fn main() {
     saranpod_hw::journal::catch_crashes("homemode");
+    if std::env::args().nth(1).as_deref() == Some("morning") {
+        return post_morning(true);
+    }
     let mut memo_cache: Vec<Memo> = vec![];
     let mut memo_at: Option<Instant> = None;
     let mut done = said();
     let mut was_ready = false;
     loop {
         std::thread::sleep(Duration::from_secs(15));
+        if conf::get(conf::APPS, "panchang_morning").as_deref() == Some("1") {
+            post_morning(false);
+        }
         if cfg("on").as_deref() != Some("1") {
             was_ready = false;
             continue;
@@ -309,7 +364,7 @@ fn main() {
         }
         // Rahu Kalam, a quarter of an hour ahead
         if cfg("rahu").as_deref() != Some("0") {
-            let place = cfg_in(&conf::cache(conf::PLACE), "coords").and_then(|c| c.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))));
+            let place = place();
             if place.is_some() {
                 let day = panchang::compute(now, off, place);
                 if let Some(&(_, from, to, _)) = day.kalam.iter().find(|k| k.0 == "Rahu Kalam") {
@@ -384,5 +439,24 @@ fn main() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_morning_note() {
+        // Brisbane, 1 January 2027
+        let (at, off) = ((-27.4, 153.1), 36000);
+        let noon = 1798768800; // 12:00
+        let (rise, set) = panchang::compute(noon, off, Some(at)).sun.unwrap();
+        assert!(rise < noon && noon < set);
+        assert_eq!(short_time(noon, off, true), ("12:00".into(), " PM"));
+        assert_eq!(short_time(rise, off, false).0[..3], *"04:");
+        let (title, body) = morning(rise, off, at, true);
+        assert!(title.contains("Paksha") && body.contains("Rahu Kalam"), "{title} / {body}");
+        assert!(!is_morning(rise - 1, rise) && is_morning(rise, rise) && !is_morning(noon + 6 * 3600, rise));
     }
 }

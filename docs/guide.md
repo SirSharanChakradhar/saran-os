@@ -132,7 +132,7 @@ Built in, with a widget each and their settings in **Settings › Apps** (or STA
 | Calculator | A calculator with a history tape |
 | Weather | Now, the next hours and seven days ([Open-Meteo](https://open-meteo.com)); rain falling now comes from the radar ([RainViewer](https://www.rainviewer.com)). Fresh every 10 minutes, no key needed |
 | Notes | Your [Memos](https://usememos.com) notes: read them, and write new ones |
-| Panchang | Tithi, nakshatra, yoga, karana, sunrise and sunset, Rahu Kalam and the other times of the day, worked out on the Brick itself |
+| Panchang | Tithi, nakshatra, yoga, karana, sunrise and sunset, Rahu Kalam and the other times of the day, worked out on the Brick itself. Settings › Apps › Panchang can send you the day at sunrise |
 | Calendar | A month with each day's tithi; Ekadashi, Purnima and Amavasya marked. The icon shows today's date |
 | Flashlight | The screen and all fourteen of the Brick's lights, in white, warm or night red |
 | Battery | Level, time left, today's charge as a curve, health, cycles and temperature |

@@ -74,6 +74,7 @@ are used once, in place of these defaults.
 | `weather_units` | `c` | `c` or `f` |
 | `calc_decimals` | *(empty: as needed)* | Calculator decimal places |
 | `torch_leds` | `1` | Flashlight also lights the LEDs |
+| `panchang_morning` | `0` | A notification at sunrise with the day's tithi, nakshatra and Rahu Kalam |
 | `clocks` | `Asia/Kolkata,Europe/London,America/New_York` | Clock app's cities |
 | `alarm_volume` | | How loud alarms get: `low`, empty for medium, or `high`. Half as loud in headphones |
 | `store_url` | *(empty: Saran's catalogue)* | Saran Store catalogue address |
