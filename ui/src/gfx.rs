@@ -1645,27 +1645,41 @@ impl Gfx {
                 self.circle(cx + s * 0.2, cy - s * 0.06, s * 0.055, bg);
                 self.circle(cx + s * 0.3, cy + s * 0.06, s * 0.055, bg);
             }
-            "power" | "restart" => {
+            "restart" => {
+                // nearly a whole turn, with an arrow at its end
+                let (r, end) = (s * 0.35, -std::f32::consts::FRAC_PI_2);
+                let from = end + 1.0;
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx + r * from.cos(), cy + r * from.sin());
+                for k in 1..=24 {
+                    let a = from + (std::f32::consts::TAU - 1.0) * k as f32 / 24.0;
+                    pb.line_to(cx + r * a.cos(), cy + r * a.sin());
+                }
+                self.stroke(pb, s * 0.1, c);
+                self.polygon(&[(cx - s * 0.01, cy - r - s * 0.19), (cx + s * 0.25, cy - r), (cx - s * 0.01, cy - r + s * 0.19)], c);
+            }
+            "torch" => {
+                // a wide head, a neck and a handle with its switch, tilted up to the right
+                let at = |x: f32, y: f32| (cx + (x * 0.77 - y * 0.64) * s, cy + (x * 0.64 + y * 0.77) * s);
+                self.polygon(&[at(-0.2, -0.47), at(0.2, -0.47), at(0.2, -0.36), at(-0.2, -0.36)], c);
+                self.polygon(&[at(-0.2, -0.31), at(0.2, -0.31), at(0.11, -0.13), at(0.11, 0.47), at(-0.11, 0.47), at(-0.11, -0.13)], c);
+                let (x, y) = at(0.0, 0.02);
+                self.circle(x, y, s * 0.055, cut);
+            }
+            "power" => {
                 let r = s * 0.36;
                 let mut pb = PathBuilder::new();
-                let (a0, a1) = (-1.1f32 - std::f32::consts::FRAC_PI_2 + 0.0, 4.25f32 - std::f32::consts::FRAC_PI_2);
-                let a0 = if name == "power" { -std::f32::consts::FRAC_PI_2 + 0.55 } else { a0 + 1.2 };
-                let a1 = if name == "power" { 3.0 * std::f32::consts::FRAC_PI_2 - 0.55 } else { a1 + 0.9 };
+                let (a0, a1) = (-std::f32::consts::FRAC_PI_2 + 0.55, 3.0 * std::f32::consts::FRAC_PI_2 - 0.55);
                 pb.move_to(cx + r * a0.cos(), cy + r * a0.sin());
                 for k in 1..=20 {
                     let a = a0 + (a1 - a0) * k as f32 / 20.0;
                     pb.line_to(cx + r * a.cos(), cy + r * a.sin());
                 }
                 self.stroke(pb, s * 0.09, c);
-                if name == "power" {
-                    let mut l = PathBuilder::new();
-                    l.move_to(cx, cy - s * 0.46);
-                    l.line_to(cx, cy - s * 0.08);
-                    self.stroke(l, s * 0.09, c);
-                } else {
-                    let (ex, ey) = (cx + r * a1.cos(), cy + r * a1.sin());
-                    self.circle(ex, ey, s * 0.09, c);
-                }
+                let mut l = PathBuilder::new();
+                l.move_to(cx, cy - s * 0.46);
+                l.line_to(cx, cy - s * 0.08);
+                self.stroke(l, s * 0.09, c);
             }
             "gear" => {
                 for k in 0..8 {

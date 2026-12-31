@@ -16,6 +16,7 @@ mod store;
 mod homeapp;
 mod immich;
 mod alive;
+mod control;
 mod anim;
 mod behind;
 mod gallery;
@@ -1137,7 +1138,7 @@ struct App {
     art_path: String,
     art: Option<Pixmap>,
     art_bg: Option<Pixmap>, // blurred cover, fills the music widget
-    cc: Option<usize>, // Control Centre open: selected tile (see cc_items)
+    cc: Option<usize>, // Control Centre open: the control in focus
     cc_confirm: Option<(usize, Instant)>, // restart / power off need a second press
     power_confirm: Option<(&'static str, Instant)>, // same, in the Power screen
     sleep_req: bool,
@@ -1169,6 +1170,7 @@ struct App {
     replay: Vec<Event>,       // a short A press, handed back to the loop on release
     want_switcher: bool, // the open apps, once the app on the screen is drawn (for its card)
     select_down: Option<Instant>, // Select pressed: let go it is a tap, held it is Control Centre
+    ctl: control::Edit, // Control Centre being edited
     cc_app: Option<String>, // Control Centre came over this app: closing it goes back there
     cc_return: Option<(usize, &'static str)>, // a screen opened from Control Centre (tile, screen): B goes back
 }
@@ -3242,35 +3244,7 @@ fn draw_widgets_page(g: &mut Gfx, app: &mut App, sel: usize) {
     }
 }
 
-// ---------------------------------------------------------------- Control Centre (iOS 27)
-
-const CC_U: f32 = 120.0;
-const CC_GAP: f32 = 24.0;
-
-/// Control Centre tiles: (id, x, y, w, h) on a 6-column grid of 120 px units.
-fn cc_items() -> Vec<(&'static str, f32, f32, f32, f32)> {
-    // centred in the room left of the side rail
-    let x0 = (W as f32 - (6.0 * CC_U + 5.0 * CC_GAP)) / 2.0;
-    let y0 = 96.0;
-    let col = |c: f32| x0 + c * (CC_U + CC_GAP);
-    let big = 2.0 * CC_U + CC_GAP;
-    let y1 = y0 + big + CC_GAP;
-    vec![
-        ("conn", col(0.0), y0, big, big),
-        ("media", col(2.0), y0, big, big),
-        ("bright", col(4.0), y0, CC_U, big),
-        ("vol", col(5.0), y0, CC_U, big),
-        ("audio", col(0.0), y1, big, CC_U),
-        ("restart", col(2.0), y1, CC_U, CC_U),
-        ("power", col(3.0), y1, CC_U, CC_U),
-        ("sleep", col(4.0), y1, CC_U, CC_U),
-        ("settings", col(5.0), y1, CC_U, CC_U),
-        ("home", col(0.0), y1 + CC_U + 50.0, big, 88.0),
-        ("torch", col(2.0), y1 + CC_U + 50.0, big, 88.0),
-        ("notifs", col(4.0), y1 + CC_U + 50.0, big, 88.0),
-    ]
-}
-
+// ---------------------------------------------------------------- Home mode
 
 fn homemode_on() -> bool {
     conf::get(conf::HOME_MODE, "on").as_deref() == Some("1")
@@ -3282,12 +3256,6 @@ fn set_homemode(on: bool) {
     let mut lines: Vec<String> = t.lines().filter(|l| !l.starts_with("on=")).map(String::from).collect();
     lines.insert(0, format!("on={}", on as u8));
     let _ = conf::write(conf::HOME_MODE, &(lines.join("\n") + "\n"));
-}
-
-/// Move focus to the nearest tile in a direction.
-fn cc_move(sel: usize, dx: i32, dy: i32) -> Option<usize> {
-    let r: Vec<Rect4> = cc_items().iter().map(|&(_, x, y, w, h)| (x, y, w, h)).collect();
-    geo_move(&r, sel, dx, dy)
 }
 
 type Rect4 = (f32, f32, f32, f32);
@@ -3369,198 +3337,6 @@ fn xs_part(cell: f32, gap: f32, half: u8) -> (f32, f32) {
         1 => (0.0, h),
         2 => (h + gap, h),
         _ => (0.0, cell),
-    }
-}
-
-fn draw_cc(g: &mut Gfx, app: &mut App, sel: usize) {
-    // frosted: blur whatever is behind, like iOS
-    let noir = gfx::noir();
-    if noir {
-        // Noir: the screen behind fades nearly to black
-        g.rect(0.0, 0.0, W as f32, H as f32, 0xfa000000);
-    } else {
-        g.frost_behind();
-        g.rect(0.0, 0.0, W as f32, H as f32, 0x33000000);
-    }
-    let lit_c = if noir { color::WHITE } else { saranpod_ui::theme::accent() }; // the accent
-    // a round switch: Noir draws on as solid white (dark icon), off as dark with a rim
-    let switch = |g: &mut Gfx, cx: f32, cy: f32, r: f32, on: bool, off_fill: u32| -> u32 {
-        if noir {
-            g.circle(cx, cy, r, if on { color::WHITE } else { 0x1fffffff });
-            if !on {
-                g.ring(cx, cy, r - 0.75, 1.5, color::FILL);
-            }
-            if on { color::BLACK } else { color::WHITE }
-        } else {
-            g.circle(cx, cy, r, if on { lit_c } else { off_fill });
-            color::WHITE
-        }
-    };
-    let items = cc_items();
-    let x0 = items[0].1;
-    let x1 = items[3].1 + items[3].3;
-
-    // header: only the battery, top right (the Wi-Fi name is in its tile)
-    let wifi = app.sys.wifi();
-    let st = app.stats.clone();
-    let ssid = if wifi && !st.ssid.is_empty() { st.ssid.clone() } else { "Not connected".into() };
-    let (pct, chg) = app.sys.battery();
-    g.battery(x1 - 56.0, 52.0, pct, chg, color::WHITE);
-    let (rk, rn) = app.sys.audio_out();
-    // the Brick's own speaker is just "Speaker" here (the name fits; it's clearly this Brick)
-    let rn = if rk == "speaker" { "Speaker".to_string() } else { rn };
-
-    for (i, &(id, x, y, w, h)) in items.iter().enumerate() {
-        let on = i == sel;
-        let round = matches!(id, "restart" | "power" | "sleep" | "settings");
-        let r = if round { w / 2.0 } else if id == "audio" || id == "bright" || id == "vol" { w.min(h) / 2.0 } else { 44.0 };
-        if on {
-            g.focus_card(x, y, w, h, r);
-        }
-        match id {
-            "bright" | "vol" => {
-                // tall iOS slider, fills from the bottom
-                let v = if id == "vol" { app.sys.volume() as f32 / 20.0 } else { app.sys.brightness() as f32 / 10.0 };
-                g.pill(x, y, w, h, r, if noir { 0x1fffffff } else { 0x40ffffff });
-                if let Some(p) = gfx::rrect(x, y, w, h, r) {
-                    let mut mask = tiny_skia::Mask::new(W, H).unwrap();
-                    mask.fill_path(&p, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::identity());
-                    let fh = h * v.clamp(0.0, 1.0);
-                    if let Some(rc) = tiny_skia::Rect::from_xywh(x, y + h - fh, w, fh.max(1.0)) {
-                        let _keep = saranpod_ui::mode::as_is(); // filled white in both modes
-                        g.px.fill_rect(rc, &gfx::paint(0xf2ffffff), tiny_skia::Transform::identity(), Some(&mask));
-                    }
-                }
-                if saranpod_ui::mode::light() {
-                    g.ring_rrect(x, y, w, h, r, 1.5, color::FILL); // white on a light page needs an edge
-                }
-                let ic = if noir { (if id == "vol" { "speaker" } else { "sun" }, color::BLACK) } else if id == "vol" { ("speaker", lit_c) } else { ("sun", 0xffffb800) };
-                g.glyph(ic.0, x + w / 2.0, y + h - 52.0, 40.0, if v > 0.2 { ic.1 } else { color::WHITE });
-                if on {
-                    g.text(F::Bold, size::CAPTION, &format!("{}%", (v * 100.0).round()), x + w / 2.0, y + 40.0, if v > 0.85 { color::BG } else { color::WHITE }, Align::Center);
-                }
-            }
-            "conn" => {
-                g.glass(x, y, w, h, r);
-                // two rows, like the pills below: a round switch, its name, and its state
-                let radio = saranpod_hw::load().wifi;
-                let net = if wifi { ssid.as_str() } else if radio { "On" } else { "Off" };
-                let rows = [("wifi", "Wi-Fi", net, radio), ("bluetooth", "Bluetooth", if st.bt_on { "On" } else { "Off" }, st.bt_on)];
-                for (k, (glyph, name, sub, lit)) in rows.into_iter().enumerate() {
-                    let cy = y + h * (0.27 + 0.46 * k as f32);
-                    let cx = x + 58.0;
-                    let fg = switch(g, cx, cy, 36.0, lit, 0x40ffffff);
-                    g.glyph(glyph, cx, cy - if glyph == "wifi" { 3.0 } else { 0.0 }, 34.0, fg);
-                    let room = w - 112.0 - 14.0;
-                    g.text(F::Semi, size::CAPTION, name, x + 112.0, cy - 4.0, color::WHITE, Align::Left);
-                    let sub = g.fit(F::Med, size::CAPTION, sub, room);
-                    g.text(F::Med, size::CAPTION, &sub, x + 112.0, cy + 26.0, color::TEXT2, Align::Left);
-                }
-            }
-            "media" => {
-                g.glass(x, y, w, h, r);
-                let ms = app.music.clone();
-                let (ax, ay, asz) = (x + 24.0, y + 24.0, 96.0);
-                match app.art.clone().filter(|_| ms.song.is_some()) {
-                    Some(img) => g.image(&img, ax, ay, asz, asz, 16.0, 1.0),
-                    None => {
-                        g.pill(ax, ay, asz, asz, 16.0, color::FILL);
-                        g.glyph("now", ax + asz / 2.0, ay + asz / 2.0, 44.0, color::TEXT2);
-                    }
-                }
-                g.circle(x + w - 52.0, y + 52.0, 28.0, color::FILL);
-                g.glyph(app.sys.audio_icon(), x + w - 52.0, y + 52.0, 28.0, if rk == "speaker" { color::WHITE } else { lit_c });
-                let (t, a) = match &ms.song {
-                    Some(sg) => (sg.title.clone(), sg.artist.clone()),
-                    None => ("Not Playing".into(), String::new()),
-                };
-                let t = g.fit(F::Semi, size::CAPTION, &t, w - 48.0);
-                g.text(F::Semi, size::CAPTION, &t, x + 24.0, y + 158.0, color::WHITE, Align::Left);
-                let a = g.fit(F::Med, size::CAPTION, &a, w - 48.0);
-                g.text(F::Med, size::CAPTION, &a, x + 24.0, y + 184.0, 0xb3ffffff, Align::Left);
-                let cy = y + h - 38.0;
-                let c = x + w / 2.0;
-                g.skip(c - 70.0, cy, 26.0, 0xb3ffffff, false);
-                if ms.playing {
-                    g.pause(c, cy, 30.0, color::WHITE);
-                } else {
-                    g.play(c + 3.0, cy, 32.0, color::WHITE);
-                }
-                g.skip(c + 70.0, cy, 26.0, 0xb3ffffff, true);
-            }
-            "home" | "torch" | "notifs" => {
-                // a pill: round switch with its glyph, a name and a line under it
-                let (on, glyph, name, sub) = match id {
-                    // Home mode: the Brick speaks the time and reminders at home
-                    "home" => {
-                        let on = homemode_on();
-                        (on, "house", "Home mode", (if !on { "Off" } else if rk == "bluetooth" { "On · speaking" } else { "On · needs a speaker" }).to_string())
-                    }
-                    "torch" => (false, "sparkle", "Flashlight", "Off".to_string()),
-                    _ => {
-                        let n = saranpod_ui::notify::history().len();
-                        // not a switch: never shown as "on", only the count
-                        (false, "info", "Notifications", if n == 0 { "None".to_string() } else { format!("{n} recent") })
-                    }
-                };
-                g.glass(x, y, w, h, r);
-                let cy = y + h / 2.0;
-                let fg = switch(g, x + 44.0, cy, 30.0, on, 0x40ffffff);
-                g.glyph(glyph, x + 44.0, cy, 30.0, fg);
-                g.text(F::Semi, size::CAPTION, name, x + 88.0, cy - 4.0, color::WHITE, Align::Left);
-                let sub = g.fit(F::Med, size::CAPTION, &sub, w - 88.0 - 24.0);
-                g.text(F::Med, size::CAPTION, &sub, x + 88.0, cy + 26.0, color::TEXT2, Align::Left);
-            }
-            "audio" => {
-                g.glass(x, y, w, h, r);
-                // the same shape as the Wi-Fi rows: circle at 58, words at 112
-                let cy = y + h / 2.0;
-                g.circle(x + 58.0, cy, 36.0, 0xf2ffffff);
-                g.glyph(app.sys.audio_icon(), x + 58.0, cy, 34.0, if rk == "speaker" || noir { color::BG } else { 0xffff375f });
-                let n = g.fit(F::Semi, size::CAPTION, &rn, w - 112.0 - 20.0);
-                g.text(F::Semi, size::CAPTION, &n, x + 112.0, cy - 4.0, color::WHITE, Align::Left);
-                g.text(F::Med, size::CAPTION, "Output", x + 112.0, cy + 26.0, color::TEXT2, Align::Left);
-            }
-            _ => {
-                let confirm = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false) && on;
-                if confirm {
-                    g.circle(x + w / 2.0, y + h / 2.0, w / 2.0, color::RED);
-                } else if !noir {
-                    // the same glass as every other control here
-                    g.glass(x, y, w, h, w / 2.0);
-                } else {
-                    switch(g, x + w / 2.0, y + h / 2.0, w / 2.0, false, 0);
-                }
-                let gl = match id {
-                    "restart" => "restart",
-                    "power" => "power",
-                    "sleep" => "moon",
-                    _ => "gear",
-                };
-                g.glyph(gl, x + w / 2.0, y + h / 2.0, 46.0, color::WHITE);
-                let label = match id {
-                    "restart" => "Restart",
-                    "power" => "Power Off",
-                    "sleep" => "Screen Off",
-                    _ => "Settings",
-                };
-                g.text(F::Med, size::CAPTION, label, x + w / 2.0, y + h + 26.0, 0xccffffff, Align::Center);
-            }
-        }
-    }
-    let id = items[sel].0;
-    // "D-pad: move" is obvious and sat on the last row; only the sliders explain themselves
-    let left: &[(&str, &str)] = if matches!(id, "bright" | "vol") { &[("↕", "Adjust")] } else { &[] };
-    let a = match id {
-        "bright" | "vol" => None,
-        "restart" | "power" => Some("Press twice"),
-        "media" => Some("Play / Pause"),
-        "home" => Some(if homemode_on() { "Turn off" } else { "Turn on" }),
-        _ => Some("Open"),
-    };
-    match a {
-        Some(a) => wd::rail_hints_side(g, left, &[("B", "Close"), ("A", a)]),
-        None => wd::rail_hints_side(g, left, &[("B", "Close")]),
     }
 }
 
@@ -3875,6 +3651,7 @@ fn leave_app(app: &mut App, px: &[u8]) {
 /// Control Centre is put away: back to the app it came over, if there was one.
 fn close_cc(app: &mut App) {
     app.cc = None;
+    app.ctl = Default::default();
     if let Some(cmd) = app.cc_app.take() {
         app.launch(cmd, false);
     }
@@ -4019,6 +3796,7 @@ fn main() {
         replay: Vec::new(),
         want_switcher: false,
         select_down: None,
+        ctl: Default::default(),
         cc_app: None,
         cc_return: None,
     };
@@ -4189,7 +3967,9 @@ fn main() {
         }
         if app.a_down.is_some_and(|t| t.elapsed() >= Duration::from_millis(HOLD_MS)) {
             app.a_down = None;
-            if app.widgets.is_some() {
+            if app.cc.is_some() {
+                control::start_edit(&mut app);
+            } else if app.widgets.is_some() {
                 app.wmove = true;
             } else {
                 start_edit(&mut app);
@@ -4296,6 +4076,15 @@ fn main() {
                     // let go before the hold: an ordinary A press
                     app.replay.push(Event::JoyButtonDown { timestamp: 0, which: A_REPLAY, button_idx: B_A });
                 }
+                // Control Centre: a hold on A edits it, a tap presses the control
+                Event::JoyButtonDown { button_idx: B_A, which, .. } if screen_on && control::can_hold(&app) && app.apps.watcher.as_ref().and_then(|w| w.alert()).is_none() && which != TEST_PAD && which != A_REPLAY => {
+                    app.last_input = Instant::now();
+                    if which == TEST_LONG {
+                        control::start_edit(&mut app);
+                    } else {
+                        app.a_down = Some(Instant::now());
+                    }
+                }
                 // the Widgets page: a hold on A picks the widget up, a tap opens it
                 Event::JoyButtonDown { button_idx: B_A, which, .. } if screen_on && on_widgets(&app) && !app.wmove && which != TEST_PAD && which != A_REPLAY => {
                     app.last_input = Instant::now();
@@ -4371,58 +4160,8 @@ fn main() {
                         continue;
                     }
                     // Control Centre overlay
-                    if let Some(sel) = app.cc {
-                        let id = cc_items()[sel].0;
-                        match button_idx {
-                            B_B | B_SELECT => close_cc(&mut app),
-                            // the open apps, as everywhere on Home
-                            B_MENU => app.led_button(0),
-                            B_L1 => {
-                                media::send("prev");
-                            }
-                            B_R1 => {
-                                media::send("next");
-                            }
-                            B_START => {
-                                media::send("toggle");
-                            }
-                            B_A => match id {
-                                "media" => {
-                                    if app.music.song.is_some() {
-                                        media::send("toggle");
-                                    } else {
-                                        app.cc = None;
-                                        app.act(Act::Music);
-                                    }
-                                }
-                                "conn" | "settings" => {
-                                    app.cc = None;
-                                    app.act(Act::Settings);
-                                }
-                                "sleep" => app.sleep_req = true,
-                                "torch" | "notifs" => {
-                                    app.cc = None;
-                                    app.cc_return = Some((sel, id));
-                                    app.apps.open(id);
-                                }
-                                "home" => {
-                                    let on = !homemode_on();
-                                    set_homemode(on);
-                                    app.toast(if on { "Home mode on: the time and reminders, spoken at home" } else { "Home mode off" });
-                                }
-                                "restart" | "power" => {
-                                    let armed = app.cc_confirm.map(|(i, t)| i == sel && t.elapsed().as_secs() < 3).unwrap_or(false);
-                                    if armed {
-                                        app.act(if id == "restart" { Act::Restart } else { Act::PowerOff });
-                                    } else {
-                                        app.cc_confirm = Some((sel, Instant::now()));
-                                        app.toast(if id == "restart" { "Press A again to restart" } else { "Press A again to power off" });
-                                    }
-                                }
-                                _ => {}
-                            },
-                            _ => {}
-                        }
+                    if app.cc.is_some() {
+                        control::button(&mut app, button_idx);
                         continue;
                     }
                     // an open pop-up app takes every button
@@ -4832,17 +4571,8 @@ fn main() {
                     if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {
                         continue;
                     }
-                    if let Some(sel) = app.cc {
-                        let id = cc_items()[sel].0;
-                        if dy != 0 && id == "vol" {
-                            app.sys.set_volume(app.sys.volume() - dy * 2);
-                        } else if dy != 0 && id == "bright" {
-                            app.sys.set_brightness(app.sys.brightness() - dy);
-                        } else if let Some(n) = cc_move(sel, dx, dy) {
-                            app.cc = Some(n);
-                        } else if dy > 0 {
-                            close_cc(&mut app); // pushed back up, like iOS
-                        }
+                    if app.cc.is_some() {
+                        control::hat(&mut app, dx, dy);
                         continue;
                     }
                     if app.apps.open.is_some() {
@@ -5284,7 +5014,7 @@ fn main() {
         }
         // (Album Alive asks for its own frames: alive::busy)
         let period = if app.refresh.is_some() { 100 } else if app.music.playing || clock_visible || app.standby { 1000 } else { 10_000 };
-        if Gfx::shot_pending() || settings::busy(&app) {
+        if Gfx::shot_pending() || settings::busy(&app) || control::moving(&app) {
             dirty = true;
         }
         // a scrolling title: about 30 frames a second
@@ -5428,8 +5158,8 @@ fn main() {
             let accent = app.theme.accent;
             app.apps.draw(&mut g, accent, &app.sys);
         }
-        if let Some(sel) = app.cc {
-            draw_cc(&mut g, &mut app, sel);
+        if app.cc.is_some() {
+            control::draw(&mut g, &mut app);
         }
         if let Some(w) = app.apps.watcher.as_ref() {
             w.draw_alert(&mut g);

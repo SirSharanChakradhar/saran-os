@@ -91,6 +91,8 @@ pub mod color {
     pub const NO_ART: u32 = 0xff2a2440;
     /// The lock screen's wallpaper is calmer at the top and bottom, behind the words.
     pub const NOTHING: u32 = 0x00000000;
+    /// Noir: what is behind Control Centre fades nearly to black.
+    pub const NOIR_VEIL: u32 = 0xfa000000;
     pub const CALM_TOP: u32 = 0x66000000;
     pub const CALM_LOW: u32 = 0x80000000;
 }

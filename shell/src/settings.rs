@@ -1005,7 +1005,7 @@ fn focused<'a>(groups: &'a [Group], ui: &SetUi) -> Option<&'a SRow> {
 
 // ---------------------------------------------------------------- changing things
 
-fn toggle(app: &mut App, key: &str) {
+pub fn toggle(app: &mut App, key: &str) {
     match key {
         "wifi" | "bluetooth" => {
             let st = saranpod_hw::load();
