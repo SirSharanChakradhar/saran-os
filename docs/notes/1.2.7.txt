@@ -1,0 +1,6 @@
+Sleep timer: Clock › Timer, press Y, and the music stops when the timer ends
+Photos widget: press START on a photo in Gallery to put it there; a new one every hour
+Panchang at sunrise: the day's tithi, nakshatra and Rahu Kalam as a notification (Settings › Apps)
+Find my Brick: write #findmybrick in Memos on your phone and the Brick rings (Settings › Apps)
+Deep sleep: Wi-Fi and Bluetooth go off first, against restarts while asleep
+SSH: only Saran's own server runs now, with keys only; the firmware's, with its factory password, is stopped

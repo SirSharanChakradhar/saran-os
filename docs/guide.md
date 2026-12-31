@@ -49,10 +49,9 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 ## Find my Brick
 
 Lost it in the sofa? Write a memo with `#findmybrick` in Memos on your phone, and the Brick rings
-loudly until you press a button. Turn it on in Settings › Apps › Find my Brick. *While awake* looks
-every minute; *Also asleep* wakes the Brick for a few seconds every 15 minutes, which uses a little
-battery. (With Home mode on the Brick never sleeps that
-deeply, so it always answers within a minute.) It needs a Wi-Fi network it knows, and can't ring when it is switched off.
+loudly until you press a button. Turn it on in Settings › Apps › Find my Brick. It looks every
+minute while the Brick is awake; with Home mode on it never sleeps deeply, so it always answers.
+In deep sleep, or switched off, it can't ring. It needs Memos and a Wi-Fi network it knows.
 
 ## Leaving an app open
 

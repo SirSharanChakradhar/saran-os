@@ -83,8 +83,9 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 17] = [
 /// Weather units and Calculator decimals: (config value, shown as).
 const WX_UNITS: [(&str, &str); 2] = [("c", "Celsius (°C)"), ("f", "Fahrenheit (°F)")];
 const ALARM_VOL: [(&str, &str); 3] = [("low", "Low"), ("", "Medium"), ("high", "High")];
-/// Find my Brick: off, looking for a call while awake, or also from deep sleep.
-const FIND: [(&str, &str); 3] = [("0", "Off"), ("1", "While awake"), ("2", "Also asleep")];
+/// Find my Brick: off, or looking for a call while awake. ("2", also waking from deep sleep to
+/// look, works in Home but isn't offered until it has proved itself.)
+const FIND: [(&str, &str); 2] = [("0", "Off"), ("1", "While awake")];
 const CALC_DEC: [(&str, &str); 4] = [("", "As needed"), ("0", "None"), ("2", "2 places"), ("4", "4 places")];
 
 /// Music streaming quality: (config value, shown as).
@@ -1451,7 +1452,7 @@ fn choose(app: &mut App, key: &str, i: usize) {
         "find" => {
             if let Some(f) = FIND.get(i) {
                 cfg_set(APPS_CFG, "find", f.0);
-                app.toast(["Find my Brick is off", "Looks for a call every minute, while awake", "Asleep, it looks every 15 minutes"][i]);
+                app.toast(["Find my Brick is off", "Looks for a call every minute, while awake"][i]);
             }
         }
         "calc-dec" => {
