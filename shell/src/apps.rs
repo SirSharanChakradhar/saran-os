@@ -364,7 +364,7 @@ impl Apps {
     pub fn button(&mut self, b: u8) {
         let Some(k) = self.open else { return };
         if crate::stock::is_stock(k) {
-            if b == B_START {
+            if b == B_START && !(k == "gallery" && self.stock.gallery.viewing()) {
                 self.open = None;
                 self.want_settings = true;
                 return;

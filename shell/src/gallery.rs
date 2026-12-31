@@ -350,8 +350,32 @@ impl Gallery {
     }
 
     /// true: close the app
+    /// One photo is open.
+    pub fn viewing(&self) -> bool {
+        self.view
+    }
+
+    /// START on an open photo: on the Photos widget, or off it.
+    fn to_widget(&mut self) {
+        let of = self.photo_id();
+        let note = match &self.full {
+            _ if self.tab == IMMICH => self.cloud.full(&of).map(|p| crate::photo::toggle(&of, &p)),
+            Some((p, Some(img))) if p.to_string_lossy() == of => Some(crate::photo::toggle(&of, img)),
+            _ => None,
+        };
+        self.note = Some((note.unwrap_or_else(|| "Still loading: try again".into()), Instant::now()));
+    }
+
+    /// The open photo's path, or its Immich id.
+    fn photo_id(&self) -> String {
+        if self.tab == IMMICH {
+            return self.cloud.at(self.sel).map(|a| a.id).unwrap_or_default();
+        }
+        self.shown().get(self.sel).map(|p| p.path.to_string_lossy().to_string()).unwrap_or_default()
+    }
+
     pub fn button(&mut self, b: u8) -> bool {
-        use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_X, B_Y};
+        use crate::{B_A, B_B, B_L1, B_MENU, B_R1, B_START, B_X, B_Y};
         let n = self.count();
         match b {
             B_MENU => return true,
@@ -365,6 +389,7 @@ impl Gallery {
             B_A if self.view && self.video().is_some() => {
                 self.play = self.video().map(|a| format!("/usr/saranpod/bin/saran-play '{}' '{}'", a.id, when_text(a.when)));
             }
+            B_START if self.view && self.tab != BIN && self.video().is_none() => self.to_widget(),
             B_A if self.view => self.chrome = !self.chrome,
             B_A if self.tab == IMMICH && n == 0 => self.cloud.open(), // try again
             B_A if n > 0 => {
@@ -721,10 +746,11 @@ impl Gallery {
             return;
         }
         // what the buttons do, at the top between the time and the status icons
-        let keys: &[(&str, &str)] = if video { &[("A", "Play"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else if cloud { &[("Y", "Wallpaper"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else { match (self.tab == BIN, self.confirm.is_some()) {
+        let start = ("START", if crate::photo::has(&self.photo_id()) { "Off widget" } else { "To widget" });
+        let keys: &[(&str, &str)] = if video { &[("A", "Play"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else if cloud { &[start, ("Y", "Wallpaper"), ("X", if self.confirm.is_some() { "Again" } else { "Delete" })] } else { match (self.tab == BIN, self.confirm.is_some()) {
             (true, true) => &[("Y", "Put Back"), ("X", "Again")],
             (true, false) => &[("Y", "Put Back"), ("X", "Delete")],
-            _ => &[("Y", "Wallpaper"), ("X", "Delete")],
+            _ => &[start, ("Y", "Wallpaper"), ("X", "Delete")],
         } };
         hints_center(g, 44.0, keys);
         // date and place on a soft dark band at the bottom, like Photos

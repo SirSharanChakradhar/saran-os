@@ -7,6 +7,7 @@ mod apps;
 mod cuscon;
 mod firstrun;
 mod hello;
+mod photo;
 mod logs;
 mod owner;
 mod settings;
@@ -151,7 +152,7 @@ impl Cfg {
 // ---------------------------------------------------------------- widgets
 
 /// (key, name) of every widget; the Widgets page shows them all.
-pub const WIDGETS: [(&str, &str); 23] = [
+pub const WIDGETS: [(&str, &str); 24] = [
     ("status", "Status"),
     ("clock", "Clock"),
     ("world", "World Clock"),
@@ -175,12 +176,14 @@ pub const WIDGETS: [(&str, &str); 23] = [
     ("torch", "Flashlight"),
     ("water", "Water"),
     ("rounds", "Rounds"),
+    ("photo", "Photos"),
 ];
 const NW: usize = WIDGETS.len();
 /// Widgets page grid: 4 square cells a row; small widgets take 1 cell, medium ones 2 (like iOS).
 const WCOLS: usize = 3; // the Widgets page: small widgets three across, as on Home
-const WLAYOUT: [(&str, usize); 23] = [
+const WLAYOUT: [(&str, usize); 24] = [
     ("rounds", 1),
+    ("photo", 2),
     ("water", 2),
     ("weather", 2),
     ("panchang", 2),
@@ -2978,10 +2981,14 @@ pub fn draw_widget(g: &mut Gfx, app: &mut App, kind: &str, x: f32, y: f32, w: f3
         analog_face(g, x, y, w, h);
         return;
     }
+    if kind == "photo" && photo::draw(g, x, y, w, h, rr) {
+        return;
+    }
     widget_bg(g, app, kind, x, y, w, h, rr);
     let cx = x + w / 2.0;
     let st = app.stats.clone();
     match kind {
+        "photo" => photo::draw_empty(g, x, y, w, h),
         "battery" => {
             let (pct, chg) = app.sys.battery();
             // small: only the ring, in the middle (no room for a name under it)
@@ -3376,6 +3383,7 @@ fn facts_now(app: &App, shown: &[String]) -> String {
             "storage" | "sd" => write!(f, "{:.1} {:.1}", st.sd_free, st.int_free),
             "alarm" | "clockapp" => write!(f, "{:?}", saranpod_hw::alarm::next()),
             "rounds" => write!(f, "{:.1} {:?}", st.sd_free, saranpod_hw::alarm::next()),
+            "photo" => write!(f, "{:?}", photo::now()),
             "notes" => write!(f, "{:?}", stock.notes.list.first().map(|m| (m.created, &m.content))),
             "memos" => write!(f, "{:?}", app.apps.memos.list.first().map(|m| (m.created, &m.content))),
             _ => Ok(()),

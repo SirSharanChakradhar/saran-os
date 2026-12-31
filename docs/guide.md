@@ -43,6 +43,8 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 - **Rounds** are small circles with one fact each: battery, weather, the date, the moon, UV,
   humidity, the SD card or your next alarm. Y › Rounds adds one; it stands in an icon's place, so it
   goes anywhere too, and A opens its app. There is also a widget with four of them (eight when big).
+- **Photos widget**: open a photo in Gallery (also an Immich one) and press START to put it on the
+  widget, or take it off. It shows another one every hour, up to 24. A on the widget opens Gallery.
 
 ## Leaving an app open
 

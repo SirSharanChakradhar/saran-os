@@ -1274,7 +1274,7 @@ fn first_fit(g: &mut Gfx, f: F, size: f32, options: &[String], room: f32) -> Str
 
 /// Widgets Home's row can show: every widget on the Widgets page (Y on Home goes through them
 /// in this order; the Widgets page's A puts one in the row).
-pub const WIDGET_CHOICES: [&str; 23] = ["rounds", "panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch", "water"];
+pub const WIDGET_CHOICES: [&str; 24] = ["rounds", "photo", "panchang", "calendar", "weather", "battery", "world", "analog", "clock", "glass", "notes", "clockapp", "calc", "storage", "status", "system", "wifi", "speed", "lan", "memos", "tv", "claude", "torch", "water"];
 
 pub fn widget_name(k: &str) -> String {
     crate::WIDGETS.iter().find(|w| w.0 == k).map(|w| w.1.to_string()).unwrap_or_else(|| k.to_string())
@@ -1294,6 +1294,7 @@ pub fn widget_app(k: &str) -> Option<&'static str> {
         "torch" => "torch",
         "tv" => "tv",
         "water" => "water",
+        "photo" => "gallery",
         _ => return None,
     })
 }

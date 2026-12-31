@@ -39,6 +39,7 @@ shell/src/immich.rs 0 0
 shell/src/logs.rs 6 0
 shell/src/main.rs 103 0
 shell/src/owner.rs 0 0
+shell/src/photo.rs 0 0
 shell/src/settings.rs 28 0
 shell/src/spotlight.rs 26 0
 shell/src/stock.rs 103 22
