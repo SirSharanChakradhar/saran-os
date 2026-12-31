@@ -858,8 +858,7 @@ impl Gfx {
         let (lx, ly) = (-bx * 1.2, -by * 1.2);
         let taper = w.max(h) * 0.7;
         let (ldx, ldy) = (-0.45f32 / 1.0062, -0.90f32 / 1.0062);
-        let out = self.px.data_mut();
-        for row in 0..rh {
+        let line = |row: usize, out: &mut [u8]| {
             let py = (y0 as usize + row) as f32 + 0.5 - cy;
             for colm in 0..rw {
                 let px = (x0 as usize + colm) as f32 + 0.5 - cx;
@@ -947,13 +946,28 @@ impl Gfx {
                 }
                 // ~1 px soft silhouette over what is there
                 let mask = 1.0 - smooth(-0.5, 0.5, d);
-                let o = (((y0 as usize + row) * W as usize) + x0 as usize + colm) * 4;
+                let o = (x0 as usize + colm) * 4;
                 for k in 0..3 {
                     let v = c[k].min(255.0) * mask + out[o + k] as f32 * (1.0 - mask);
                     out[o + k] = v as u8;
                 }
             }
+        };
+        // every row stands alone, so the processor's cores share them out
+        let stride = W as usize * 4;
+        let rows = &mut self.px.data_mut()[y0 as usize * stride..y1 as usize * stride];
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+        if rh < 64 || cores == 1 {
+            rows.chunks_exact_mut(stride).enumerate().for_each(|(i, out)| line(i, out));
+            return;
         }
+        let each = rh.div_ceil(cores);
+        std::thread::scope(|sc| {
+            for (n, part) in rows.chunks_mut(each * stride).enumerate() {
+                let line = &line;
+                sc.spawn(move || part.chunks_exact_mut(stride).enumerate().for_each(|(i, out)| line(n * each + i, out)));
+            }
+        });
     }
 
     /// Image scaled to fill the rect with rounded corners (aspect: cover). Drawn at whole
@@ -971,7 +985,7 @@ impl Gfx {
             let t = self.tick;
             let e = self.scaled.get_mut(&key).unwrap();
             e.1 = t;
-            self.px.draw_pixmap(x.round() as i32, y.round() as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            lay(&mut self.px, &e.0, x.round() as i32, y.round() as i32);
             return;
         }
         Self::image_into(&mut self.px, img, x, y, w, h, r, alpha);
@@ -1015,7 +1029,7 @@ impl Gfx {
         let t = self.tick;
         let e = self.scaled.get_mut(&key).unwrap();
         e.1 = t;
-        self.px.draw_pixmap(ox as i32, oy as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        lay(&mut self.px, &e.0, ox as i32, oy as i32);
     }
 
     /// Keep a scaled picture, dropping the least recently used ones past the budget.
@@ -1085,6 +1099,23 @@ impl Gfx {
         e.1 = t;
         self.layer = Some(key);
         self.px.data_mut().copy_from_slice(e.0.data());
+    }
+
+    /// Which wallpaper the picture stands on (glass and names look at it).
+    pub fn stands_on(&self) -> Option<(u64, u32, u32, u32)> {
+        self.layer
+    }
+
+    /// The picture is put back from a copy: it stands on this again. False: the wallpaper is no
+    /// longer kept, so draw it anew.
+    pub fn stand_on(&mut self, key: Option<(u64, u32, u32, u32)>) -> bool {
+        self.tick += 1;
+        let t = self.tick;
+        let there = key.is_none_or(|k| self.scaled.get_mut(&k).map(|e| e.1 = t).is_some());
+        if there {
+            self.layer = key;
+        }
+        there
     }
 
     /// The wallpaper as Home shows it: full brightness, colours a little richer, and only as
@@ -1170,7 +1201,7 @@ impl Gfx {
     }
 
     pub fn blit(&mut self, img: &Pixmap) {
-        self.px.draw_pixmap(0, 0, img.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        lay(&mut self.px, img, 0, 0);
     }
 
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, argb: u32) {
@@ -1379,7 +1410,7 @@ impl Gfx {
             let t = self.tick;
             let e = self.scaled.get_mut(&key).unwrap();
             e.1 = t;
-            self.px.draw_pixmap(x.round() as i32, y.round() as i32, e.0.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            lay(&mut self.px, &e.0, x.round() as i32, y.round() as i32);
             return;
         }
         let Some(mut card) = Pixmap::new(cw, ch) else { return };
@@ -1414,7 +1445,7 @@ impl Gfx {
         Self::image_into(&mut card, img, ax, ay, side, side, 20.0, 1.0);
         let Some(mut out) = Pixmap::new(cw, ch) else { return };
         Self::image_into(&mut out, &card, 0.0, 0.0, cw as f32, ch as f32, r, 1.0);
-        self.px.draw_pixmap(x.round() as i32, y.round() as i32, out.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        lay(&mut self.px, &out, x.round() as i32, y.round() as i32);
         self.cache_put(key, out);
     }
 
@@ -1777,7 +1808,7 @@ impl Gfx {
                     if let Some(path) = PathBuilder::from_circle(o + s * 0.2, o - s * 0.16, s * 0.3) {
                         pm.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
                     }
-                    self.px.draw_pixmap((cx - o) as i32, (cy - o) as i32, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                    lay(&mut self.px, &pm, (cx - o) as i32, (cy - o) as i32);
                 }
             }
             "earbuds" => {
@@ -2251,7 +2282,7 @@ impl Gfx {
         let z = col(0x00ffffff);
         fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(s, 0.0), vec![GradientStop::new(0.0, o), GradientStop::new(1.0 - fr, o), GradientStop::new(1.0, z)]);
         fade(&mut tmp, Point::from_xy(0.0, 0.0), Point::from_xy(0.0, s), vec![GradientStop::new(0.0, z), GradientStop::new(ft, o), GradientStop::new(1.0 - fb, o), GradientStop::new(1.0, z)]);
-        self.px.draw_pixmap(x as i32, y as i32, tmp.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        lay(&mut self.px, &tmp, x as i32, y as i32);
     }
 
     /// The new Apple Music style app icon: pink→red squircle, glassy sheen, white notes.
@@ -2566,6 +2597,37 @@ pub const VIVID_MAX: i32 = 15;
 pub const VIVID: i32 = 8;
 static VIVID_NOW: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
+/// Lay see-through pixels (premultiplied) over others: a plain "over" per pixel, skipping the
+/// empty ones, many times quicker than a general draw.
+pub fn over(src: &[u8], dst: &mut [u8]) {
+    for (sp, dp) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        match sp[3] as u32 {
+            0 => {}
+            255 => dp.copy_from_slice(sp),
+            a => {
+                let k = 255 - a;
+                for i in 0..4 {
+                    dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Lay a picture over another, at whole pixels; what falls outside is left off.
+fn lay(to: &mut Pixmap, pic: &Pixmap, x: i32, y: i32) {
+    let (tw, th, pw, ph) = (to.width() as i32, to.height() as i32, pic.width() as i32, pic.height() as i32);
+    let (x0, x1) = (x.max(0), (x + pw).min(tw));
+    if x1 <= x0 {
+        return;
+    }
+    let n = (x1 - x0) as usize * 4;
+    for row in y.max(0)..(y + ph).min(th) {
+        let (s, d) = ((((row - y) * pw + x0 - x) * 4) as usize, ((row * tw + x0) * 4) as usize);
+        over(&pic.data()[s..s + n], &mut to.data_mut()[d..d + n]);
+    }
+}
+
 pub fn vivid() -> i32 {
     use std::sync::atomic::Ordering::Relaxed;
     if VIVID_NOW.load(Relaxed) < 0 {
@@ -2578,4 +2640,36 @@ pub fn set_vivid(v: i32) {
     let v = v.clamp(0, VIVID_MAX);
     VIVID_NOW.store(v, std::sync::atomic::Ordering::Relaxed);
     let _ = crate::conf::write(crate::conf::VIVID, &v.to_string());
+}
+
+#[cfg(test)]
+mod lay_tests {
+    use super::*;
+
+    /// The quick way comes out as the general one does, inside the screen and over every edge,
+    /// and leaves the rest alone.
+    #[test]
+    fn as_the_general_one() {
+        let mut pic = Pixmap::new(60, 40).unwrap();
+        for (i, p) in pic.data_mut().chunks_exact_mut(4).enumerate() {
+            let a = [0, 255, 90, 200][i % 4] as u32;
+            p.copy_from_slice(&[(a * 7 / 9) as u8, (a / 3) as u8, (a * (i as u32 % 11) / 11) as u8, a as u8]);
+        }
+        for (x, y) in [(10, 10), (-20, -10), (80, 50), (0, 0), (-60, 0), (100, 0), (0, -40), (5, 60), (-500, 9)] {
+            let mut a = Pixmap::new(100, 60).unwrap();
+            a.data_mut().chunks_exact_mut(4).enumerate().for_each(|(i, p)| p.copy_from_slice(&[i as u8, (i * 3) as u8, 77, 255]));
+            let before = a.clone();
+            let mut b = a.clone();
+            lay(&mut a, &pic, x, y);
+            b.draw_pixmap(x, y, pic.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            // (the general one paints a column too many past a picture that starts off the left)
+            for i in 0..100 * 60 {
+                let (px, py) = (i as i32 % 100 - x, i as i32 / 100 - y);
+                let inside = (0..60).contains(&px) && (0..40).contains(&py);
+                let want = if inside { &b } else { &before };
+                let same = (i * 4..i * 4 + 4).all(|k| a.data()[k].abs_diff(want.data()[k]) <= if inside { 2 } else { 0 });
+                assert!(same, "at {x},{y}: pixel {px},{py}");
+            }
+        }
+    }
 }

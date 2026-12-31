@@ -2704,7 +2704,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 // iOS folder: 3 big icons, and the 4th corner holds a mini 2×2 of the rest
                 let k = w / WIDGET;
                 let (pad, gap) = (PAD * k, PAD * 0.7 * k);
-                let isz = (w - 2.0 * pad - gap) / 2.0;
+                let isz = ((w - 2.0 * pad - gap) / 2.0).floor(); // whole pixels: scaled once, then kept
                 let slot = |n: usize| (x + pad + (n % 2) as f32 * (isz + gap), y + pad + (n / 2) as f32 * (isz + gap));
                 let big = if list.len() > 4 { 3 } else { list.len() };
                 for n in 0..big {
@@ -2713,7 +2713,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
                 }
                 if list.len() > 4 {
                     let (ix, iy) = slot(3);
-                    let m = (isz - 8.0) / 2.0;
+                    let m = ((isz - 8.0) / 2.0).floor();
                     for (j, e) in list.iter().skip(3).take(4).enumerate() {
                         draw_launch_icon(g, app, &e.1, ix + (j % 2) as f32 * (m + 8.0), iy + (j / 2) as f32 * (m + 8.0), m);
                     }

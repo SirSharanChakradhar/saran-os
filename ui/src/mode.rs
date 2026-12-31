@@ -124,8 +124,11 @@ pub fn flip(c: u32) -> u32 {
 
 pub const CELL: usize = 32;
 
+/// Cells in a row, and how bright each cell is.
+pub type Behind = Option<(usize, Vec<u8>)>;
+
 thread_local! {
-    static BEHIND: RefCell<Option<(usize, Vec<u8>)>> = const { RefCell::new(None) };
+    static BEHIND: RefCell<Behind> = const { RefCell::new(None) };
 }
 
 /// Remember how bright this picture is, cell by cell. Returns a word that changes when the ink
@@ -152,6 +155,15 @@ pub fn look_behind(px: &tiny_skia::Pixmap) -> u64 {
     }
     BEHIND.with(|b| *b.borrow_mut() = Some((cols, map)));
     key
+}
+
+/// The same picture as before is under the layer: its brightness, as `behind_now` gave it.
+pub fn set_behind(b: Behind) {
+    BEHIND.with(|x| *x.borrow_mut() = b);
+}
+
+pub fn behind_now() -> Behind {
+    BEHIND.with(|b| b.borrow().clone())
 }
 
 pub fn forget_behind() {

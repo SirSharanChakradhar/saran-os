@@ -685,13 +685,11 @@ fn rich(r: u32, g: u32, b: u32) -> u32 {
 
 
 /// The wallpaper, as on the Widgets page and in the App Library.
-fn backdrop(g: &mut Gfx, app: &mut App) {
+fn tick_anim() {
     let mut anim = ANIM.lock().unwrap();
     let a = anim.get_or_insert_with(|| Anim { key: (9, 0), prev: (9, 0), since: Instant::now(), last: Instant::now(), drawn_min: 0 });
     a.last = Instant::now();
     a.drawn_min = minute_now();
-    let wp = crate::wallpaper(app, None);
-    wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
 }
 
 /// A part of the screen in whole pixels: x0, y0, x1, y1.
@@ -706,25 +704,11 @@ fn rows(p: Part) -> impl Iterator<Item = std::ops::Range<usize>> {
     (p[1]..p[3]).map(move |y| (y * W as usize + p[0]) * 4..(y * W as usize + p[2]) * 4)
 }
 
-/// Lay a see-through layer (premultiplied, the same size as the screen) over part of it: a
-/// plain "over" per pixel, skipping the empty ones, many times quicker than a general draw.
+/// Lay a see-through layer (the same size as the screen) over part of it.
 fn over(g: &mut Gfx, layer: &Pixmap, p: Part) {
     let (s, d) = (layer.data(), g.px.data_mut());
     for r in rows(p) {
-        for (sp, dp) in s[r.clone()].chunks_exact(4).zip(d[r].chunks_exact_mut(4)) {
-            let a = sp[3] as u32;
-            if a == 0 {
-                continue;
-            }
-            if a == 255 {
-                dp.copy_from_slice(sp);
-                continue;
-            }
-            let k = 255 - a;
-            for i in 0..4 {
-                dp[i] = (sp[i] as u32 + (dp[i] as u32 * k + 127) / 255) as u8;
-            }
-        }
+        gfx::over(&s[r.clone()], &mut d[r]);
     }
 }
 
@@ -758,21 +742,28 @@ const ALL: Part = [0, 0, W as usize, H as usize];
 
 /// The wallpaper with the glass of every widget and app on it, drawn once: real glass (it bends
 /// what is behind it) takes long, and nothing about it changes while focus moves.
-static PLATES: Mutex<Option<(String, Pixmap)>> = Mutex::new(None);
+struct Under {
+    key: String,
+    _wp: Option<saranpod_ui::theme::Pic>, // held, so that its address (in the key) stays its own
+    px: Pixmap,
+    plates: bool, // the glass is on it (not in Noir: its cards are black)
+    picture: u64,
+    stands: Stands,
+    look: u64,
+    behind: saranpod_ui::mode::Behind,
+}
+type Stands = Option<(u64, u32, u32, u32)>;
+static UNDER: Mutex<Option<Under>> = Mutex::new(None);
 
 /// Which picture is on the screen now: one pixel in 61.
 fn picture(g: &Gfx) -> u64 {
     g.px.data().chunks_exact(4).step_by(61).fold(0xcbf2_9ce4_8422_2325u64, |k, p| (k ^ u32::from_le_bytes([p[0], p[1], p[2], p[3]]) as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The real glass of the Widgets page and the App Library. False in Noir: its cards are black.
-fn plates(g: &mut Gfx, app: &App) -> bool {
-    if gfx::noir() {
-        return false;
-    }
-    // (x, y, width, height, corner asked for)
+/// Where Home has glass: (x, y, width, height, corner asked for).
+fn plates(app: &App) -> Vec<(f32, f32, f32, f32, f32)> {
     let kinds = widgets_of(&app.cfg);
-    let mut boxes: Vec<(f32, f32, f32, f32, f32)> = vec![];
+    let mut boxes = vec![];
     for l in widget_layout(&app.cfg) {
         if kinds[l.0].k == "rounds" {
             let d = design::ROUND;
@@ -788,31 +779,52 @@ fn plates(g: &mut Gfx, app: &App) -> bool {
             boxes.push((x, y, IS, IS, 0.0));
         }
     }
-    let word = picture(g);
-    let key = format!("{word}{boxes:?}{}{}{:?}", gfx::look(), saranpod_ui::mode::key(), gfx::shape_steps());
-    let mut p = PLATES.lock().unwrap();
-    match p.as_ref() {
-        Some((k, px)) if *k == key => g.px.data_mut().copy_from_slice(px.data()),
-        _ => {
-            for (x, y, w, h, r) in boxes {
-                design::glass(g, x, y, w, h, r, design::NONE);
-            }
-            *p = Some((key, g.px.clone()));
+    boxes
+}
+
+/// What everything on Home stands on. Kept until something in its key changes, so a press
+/// doesn't draw, copy or look over a whole screen that is the same as before.
+fn under(g: &mut Gfx, app: &mut App) -> Under {
+    let wp = crate::wallpaper(app, None);
+    let boxes = plates(app);
+    let key = format!(
+        "{:?}{:x}{boxes:?}{}{}{:?}{}{}",
+        wp.as_ref().map(std::sync::Arc::as_ptr),
+        app.theme.accent,
+        gfx::look(),
+        saranpod_ui::mode::key(),
+        gfx::shape_steps(),
+        gfx::vivid(),
+        gfx::noir()
+    );
+    if let Some(u) = UNDER.lock().unwrap().take().filter(|u| u.key == key && g.stand_on(u.stands)) {
+        saranpod_ui::mode::set_behind(u.behind.clone());
+        return u;
+    }
+    wd::home_backdrop(g, wp.as_deref(), app.theme.accent);
+    let plates = !gfx::noir();
+    if plates {
+        for (x, y, w, h, r) in boxes {
+            design::glass(g, x, y, w, h, r, design::NONE);
         }
     }
-    true
+    let look = saranpod_ui::mode::look_behind(&g.px);
+    Under { key, _wp: wp, px: g.px.clone(), plates, picture: picture(g), stands: g.stands_on(), look, behind: saranpod_ui::mode::behind_now() }
 }
 
 pub fn draw(g: &mut Gfx, app: &mut App) {
-    backdrop(g, app);
-    let on_plates = plates(g, app);
+    let mut pt = (Instant::now(), String::new());
+    tick_anim();
+    let under = under(g, app);
+    let on_plates = under.plates;
+    crate::pmark(&mut pt, "under");
     step_lift(app);
     let minute = minute_now();
     let lifts = *LIFTS.lock().unwrap();
     let song = app.music.song.as_ref().map(|s| format!("{}\t{}\t{}{}", s.title, s.artist, s.starred, s.plays)).unwrap_or_default();
-    let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", saranpod_ui::mode::look_behind(&g.px) ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, (&app.cfg.home_more, &app.cfg.home_rows));
+    let mut key = format!("{on_plates}|{song}|{}|{minute}|{}|{}|{}{:?}", app.art.is_some(), app.cfg.pins.join(";"), app.cfg.home_apps.join(";"), app.home_edit, app.carry) + &format!("{}{:?}{}{}{:?}", under.look ^ saranpod_ui::mode::key() as u64, app.cfg.home_row, app.wcarry, app.cfg.page, (&app.cfg.home_more, &app.cfg.home_rows));
     // the picture under it all, and what the widgets and icons are drawn from
-    key += &format!("{}{:?}{:x}{}{}{}{:?}{}", picture(g), app.sys.battery(), app.theme.accent, gfx::text_size(), gfx::font_in_use(), app.art_path, app.apps.stock.weather.now, crate::cuscon_index().len());
+    key += &format!("{}{:?}{:x}{}{}{}{:?}{}", under.picture, app.sys.battery(), app.theme.accent, gfx::text_size(), gfx::font_in_use(), app.art_path, app.apps.stock.weather.now, crate::cuscon_index().len());
     if widgets_of(&app.cfg).iter().any(|s| s.k == "claude") {
         key += &format!("{:?}", app.apps.claude_now());
     }
@@ -825,7 +837,8 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         Some(s) if s.0 == key => s,
         old => {
             let (mut still, mut layer) = old.map(|o| (o.1, o.2)).unwrap_or_else(|| (Pixmap::new(W, H).expect("pixmap"), Pixmap::new(W, H).expect("pixmap")));
-            still.data_mut().copy_from_slice(g.px.data()); // the wallpaper and its glass, kept a moment
+            still.data_mut().copy_from_slice(under.px.data()); // the wallpaper and its glass
+            g.px.data_mut().copy_from_slice(under.px.data());
             layer.fill(tiny_skia::Color::TRANSPARENT);
             *LIFTS.lock().unwrap() = (NOWHERE, NOWHERE, 1.0);
             std::mem::swap(&mut g.px, &mut layer); // draw into the layer by lending it to the drawing code
@@ -838,14 +851,16 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
             (String::new(), still, layer)
         }
     };
+    crate::pmark(&mut pt, "still");
     // the two that move: the one focus left, then the one it reached (over the other's glow)
     let moving: Vec<((u8, usize), Part)> = [lifts.1, lifts.0].into_iter().filter(|k| lift(*k) > 0.0).filter_map(|k| Some((k, place(app, k)?))).collect();
     // the still picture, but bare wallpaper and glass in their places
-    let bare: Vec<Vec<u8>> = moving.iter().map(|m| rows(m.1).flat_map(|r| g.px.data()[r].iter().copied()).collect()).collect();
+    let bare: Vec<Vec<u8>> = moving.iter().map(|m| rows(m.1).flat_map(|r| under.px.data()[r].iter().copied()).collect()).collect();
     g.px.data_mut().copy_from_slice(still.data());
     for ((_, p), b) in moving.iter().zip(&bare) {
         rows(*p).zip(b.chunks_exact((p[2] - p[0]) * 4)).for_each(|(r, b)| g.px.data_mut()[r].copy_from_slice(b));
     }
+    crate::pmark(&mut pt, "copy");
     for (k, p) in &moving {
         let glow = [p[0].saturating_sub(GLOW), p[1].saturating_sub(GLOW), (p[2] + GLOW).min(W as usize), (p[3] + GLOW).min(H as usize)];
         std::mem::swap(&mut g.px, &mut layer);
@@ -854,13 +869,19 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
         over(g, &layer, glow);
         rows(glow).for_each(|r| layer.data_mut()[r].fill(0));
     }
+    crate::pmark(&mut pt, "items");
     *STILL.lock().unwrap() = Some((key, still, layer));
+    *UNDER.lock().unwrap() = Some(under);
     saranpod_ui::mode::forget_behind();
     music_bars(g, app);
     live_icons(g, app);
     // (while Home is arranged, the line at the top says what the buttons do)
     if !app.home_edit {
         wd::status_bar(g, &app.sys, M, W as f32 - M, true);
+    }
+    crate::pmark(&mut pt, "live");
+    if !pt.1.is_empty() {
+        crate::log(&format!("home ms:{}", pt.1));
     }
 }
 
