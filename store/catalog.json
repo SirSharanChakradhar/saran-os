@@ -29,6 +29,19 @@
       "version": "1.0.5"
     },
     {
+      "category": "Utilities",
+      "developer": "Saran",
+      "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/coach-voice.png",
+      "id": "coach-voice",
+      "name": "Coach Voice",
+      "permissions": [],
+      "sha256": "1e3d256cb87b087c2bbb48da72747eb10e00c62da91f31608d24897b42ea5840",
+      "size": 52831814,
+      "summary": "The spoken coach for Fitness: every move explained, and your reps counted in English or Telugu. Needs Saran OS 1.2.4 or newer.",
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/coach-voice-1.0.0.tar.gz",
+      "version": "1.0.0"
+    },
+    {
       "category": "Developer",
       "developer": "Saran",
       "icon": "https://raw.githubusercontent.com/SirSharanChakradhar/saran-os/master/store/icons/github.png",
@@ -100,11 +113,11 @@
       "id": "radio",
       "name": "Radio",
       "permissions": [],
-      "sha256": "5d74b0b7cfbf54880385fc27020a5028e013aa4680a2c757699c1c071bd7981f",
-      "size": 1604485,
+      "sha256": "6199ba2bcc84b8695a2aba8b09b57dbe2b910efd88b341775c2ef16023a17690",
+      "size": 1611914,
       "summary": "Internet radio from the free Radio Browser directory: top stations, your languages and genres, and recent ones. Plays in Saran Music's background player. Set country= and languages= in Saran/Data/radio.cfg.",
-      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.5.tar.gz",
-      "version": "1.0.5"
+      "url": "https://github.com/SirSharanChakradhar/saran-os/releases/download/store/radio-1.0.6.tar.gz",
+      "version": "1.0.6"
     },
     {
       "category": "Music & Media",
