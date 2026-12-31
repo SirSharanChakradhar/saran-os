@@ -151,7 +151,7 @@ fn for_body(m: &mut Move, v: &Value) {
     m.focus = v["focus"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let cam = &v["cam"];
     let n = |k: &str| cam[k].as_f64().map(|x| x as f32);
-    m.shot = Shot { yaw: n("yaw"), pitch: n("pitch"), wall: v["prop"] == "wall", mat: v["prop"] == "mat" };
+    m.shot = Shot { yaw: n("yaw"), pitch: n("pitch"), from: n("from"), wall: v["prop"] == "wall", mat: v["prop"] == "mat" };
     let own = &m.frames;
     let base = |i: usize| own.get(i.min(own.len().saturating_sub(1))).copied().unwrap_or(STAND);
     let all = |p: Pose| over(p, &v["all"]);

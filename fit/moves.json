@@ -459,6 +459,254 @@
    ]
   },
   {
+   "id": "lymph_hops",
+   "cat": "lymph",
+   "name": "Lymphatic Hops",
+   "view": "side",
+   "beats": 1,
+   "tempo": 0.7,
+   "met": 4,
+   "muscles": "Calves · whole body",
+   "steps": [
+    "Stand tall with soft knees and loose arms.",
+    "Make tiny hops. Your toes barely leave the floor.",
+    "Land softly, heels down each time."
+   ],
+   "cue": "Tiny, springy hops. Let everything stay loose.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "body_waves",
+   "cat": "lymph",
+   "name": "Body Waves",
+   "view": "side",
+   "beats": 1,
+   "tempo": 4,
+   "met": 2.5,
+   "muscles": "Spine · hips · belly",
+   "steps": [
+    "Keep your knees soft and your chest up.",
+    "Let your hips lead, then roll the wave up your spine.",
+    "Stay small and smooth. Skip this one if your back is sore."
+   ],
+   "cue": "Hips first, then belly, then chest. Slow, like a wave.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "trunk_twists",
+   "cat": "lymph",
+   "name": "Trunk Twists",
+   "view": "side",
+   "beats": 2,
+   "tempo": 2.4,
+   "met": 3,
+   "muscles": "Waist · back",
+   "steps": [
+    "Feet wide, hands in front of your chest.",
+    "Turn your chest to one side, then the other.",
+    "Keep your hips quiet and your knees soft."
+   ],
+   "cue": "Turn from the ribs, side to side. Keep breathing.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "chi_squats",
+   "cat": "lymph",
+   "name": "Chi Squats",
+   "view": "side",
+   "beats": 1,
+   "tempo": 5,
+   "met": 3,
+   "muscles": "Thighs · hips · breath",
+   "steps": [
+    "Feet wide, arms loose by your sides.",
+    "Sink slowly as your arms float up in front.",
+    "Rise slowly as your arms float down. Only go as low as feels good."
+   ],
+   "cue": "Sink as the arms float up. Rise as they float down.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "arm_waves",
+   "cat": "lymph",
+   "name": "Twisting Arm Waves",
+   "view": "side",
+   "beats": 2,
+   "tempo": 3.2,
+   "met": 2.5,
+   "muscles": "Shoulders · waist",
+   "steps": [
+    "Feet wide, arms long and loose.",
+    "Turn a little to one side as one arm waves up and the other waves down.",
+    "Change sides in one smooth swing."
+   ],
+   "cue": "One arm up, one arm down, and turn. Keep it flowing.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "dead_arms",
+   "cat": "lymph",
+   "name": "Dead Arms",
+   "view": "side",
+   "beats": 2,
+   "tempo": 2.2,
+   "met": 2.5,
+   "muscles": "Shoulders · waist · back",
+   "steps": [
+    "Let your arms hang like empty sleeves.",
+    "Turn side to side and let them swing around you.",
+    "Your body does the work. The arms just follow."
+   ],
+   "cue": "Heavy, floppy arms. Turn, and let them swing.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "lunge_circles",
+   "cat": "lymph",
+   "name": "Front Lunge with Arm Circles",
+   "view": "side",
+   "beats": 1,
+   "tempo": 4,
+   "met": 3.5,
+   "sided": true,
+   "muscles": "Thighs · hips · shoulders",
+   "steps": [
+    "Step one foot forward and bend both knees.",
+    "Sweep your arms up in front and over your head.",
+    "Step back as your arms circle down. Hold a chair if you wobble."
+   ],
+   "cue": "Step in as the arms go up. Step back as they circle down.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "around_world",
+   "cat": "lymph",
+   "name": "Around the Worlds",
+   "view": "side",
+   "beats": 1,
+   "tempo": 6,
+   "met": 3,
+   "muscles": "Waist · shoulders · back",
+   "steps": [
+    "Feet wide, hands together, knees soft.",
+    "Draw the biggest circle you can: down, out to the side, up, and round.",
+    "After a few circles, go the other way. Keep it easy on your back."
+   ],
+   "cue": "One big slow circle with your hands. Reach all the way round.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "hip_arm",
+   "cat": "lymph",
+   "name": "Hip Circles with Arm Twists",
+   "view": "side",
+   "beats": 1,
+   "tempo": 4,
+   "met": 2.5,
+   "muscles": "Hips · forearms · shoulders",
+   "steps": [
+    "Feet wide, arms out to the sides.",
+    "Circle your hips slowly.",
+    "At the same time, turn your palms up, then down. Change direction half way."
+   ],
+   "cue": "Circle the hips and roll the palms, up and down.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "horse_reach",
+   "cat": "lymph",
+   "name": "Horse Stance Reaches",
+   "view": "side",
+   "beats": 2,
+   "tempo": 4.4,
+   "met": 3.5,
+   "muscles": "Thighs · hips · waist",
+   "steps": [
+    "Step wide, turn your toes out and sit down a little.",
+    "Reach one arm up and over to the side.",
+    "Come back to the middle and reach the other way."
+   ],
+   "cue": "Sit into the stance and reach long, up and over.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "body_taps",
+   "cat": "lymph",
+   "name": "Full Body Fascia Slaps",
+   "view": "side",
+   "beats": 1,
+   "tempo": 6,
+   "met": 2.5,
+   "muscles": "Whole body",
+   "steps": [
+    "Pat your chest and belly lightly with open hands.",
+    "Move down your thighs and shins, bending your knees.",
+    "Come back up the same way. Light and quick, never sore."
+   ],
+   "cue": "Light open hands, from your chest to your legs and back.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "twist_hops",
+   "cat": "lymph",
+   "name": "Twisting Lymph Hops",
+   "view": "side",
+   "beats": 2,
+   "tempo": 1.6,
+   "met": 4.5,
+   "muscles": "Calves · waist",
+   "steps": [
+    "Start with tiny hops, knees soft.",
+    "Turn your hips a little each time you land.",
+    "Let your arms swing the other way."
+   ],
+   "cue": "Hop and twist, small and light.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "face_taps",
+   "cat": "lymph",
+   "name": "EFT Face Tapping",
+   "view": "side",
+   "beats": 1,
+   "tempo": 6,
+   "met": 1.3,
+   "muscles": "Face · calm breathing",
+   "steps": [
+    "Use two fingertips and tap gently, about seven times on each point.",
+    "Start at your eyebrows, then beside your eyes, then under your eyes.",
+    "Then under your nose, and your chin. Breathe slowly."
+   ],
+   "cue": "Soft fingertips. Eyebrows, beside the eyes, under the eyes, nose, chin.",
+   "frames": [
+    {}
+   ]
+  },
+  {
    "id": "jacks",
    "cat": "warm",
    "name": "Step Jacks",
@@ -1302,6 +1550,84 @@
     {
      "move": "breath",
      "secs": 40
+    }
+   ]
+  },
+  {
+   "id": "lymph_14",
+   "name": "Full Lymph Flow",
+   "cat": "lymph",
+   "tagline": "Fourteen moves, one minute each",
+   "steps": [
+    {
+     "move": "lymph_hops",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "body_waves",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "trunk_twists",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "chi_squats",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "arm_waves",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "dead_arms",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "march",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "lunge_circles",
+     "secs": 30,
+     "rest": 8
+    },
+    {
+     "move": "around_world",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "hip_arm",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "horse_reach",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "body_taps",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "twist_hops",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "face_taps",
+     "secs": 60,
+     "rest": 8
     }
    ]
   },

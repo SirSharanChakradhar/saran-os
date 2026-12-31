@@ -501,7 +501,7 @@ fn draw_move(g: &mut Gfx, lib: &Library, mv: usize, side: u8, fit: &Fit, t: f32,
             (fit.x + x, fit.y + y)
         };
         let k = p.key.map(see);
-        figure::flow(g, &[&[k[2], k[4], k[8]], &[k[3], k[5], k[8]], &[k[8], k[6], k[7]], &[k[0], k[7]], &[k[1], k[7]]], &[k[7], k[8]], clock, c);
+        figure::flow(g, &[&[k[2], k[4], k[8]], &[k[3], k[5], k[8]], &[k[8], k[6], k[7]], &[k[0], k[7]], &[k[1], k[7]]], &[k[7], k[8]], fit.y + fit.h as f32 - 6.0, clock, c);
     }
 }
 

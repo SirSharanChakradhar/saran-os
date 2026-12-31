@@ -802,6 +802,10 @@ pub fn camera(b: &Body, frames: &[Pose], view: View, bell: Bell, holds: usize, s
             pts.extend([[0.1, 0.0, 0.0], [-0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.0, -0.1, 0.0]].map(|o| add(b, o, 1.0)));
         }
     }
+    // (a close view: only what is above `from` has to fit)
+    if let Some(y) = shot.from {
+        pts.retain(|p| p[1] >= y);
+    }
     let mat = shot.mat.then(|| [(lo[0] - 0.1).min(-0.36), (hi[0] + 0.1).max(0.36), lo[2] - 0.12, hi[2] + 0.12]);
     if let Some([x0, x1, z0, z1]) = mat {
         pts.extend([[x0, 0.0, z0], [x0, 0.0, z1], [x1, 0.0, z0], [x1, 0.0, z1]]);
@@ -834,6 +838,7 @@ pub fn camera(b: &Body, frames: &[Pose], view: View, bell: Bell, holds: usize, s
 pub struct Shot {
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
+    pub from: Option<f32>, // a close view: her from this height up
     pub wall: bool,
     pub mat: bool,
 }

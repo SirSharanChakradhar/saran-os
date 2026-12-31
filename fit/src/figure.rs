@@ -186,8 +186,9 @@ pub fn at(frames: &[Pose], t: f32) -> Pose {
     Pose::mix(&frames[i], &frames[(i + 1) % frames.len()], e)
 }
 
-/// Lymph: glowing nodes, and drops flowing along `routes` towards them.
-pub fn flow(g: &mut Gfx, routes: &[&[(f32, f32)]], nodes: &[(f32, f32)], clock: f32, c: u32) {
+/// Lymph: glowing nodes, and drops flowing along `routes` towards them;
+/// none below `floor` (a close view cuts her off there).
+pub fn flow(g: &mut Gfx, routes: &[&[(f32, f32)]], nodes: &[(f32, f32)], floor: f32, clock: f32, c: u32) {
     let _keep = saranpod_ui::mode::as_is(); // light on her clothes, in light mode too
     let fade = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 0x00ffffff);
     for (ri, r) in routes.iter().enumerate() {
@@ -201,8 +202,10 @@ pub fn flow(g: &mut Gfx, routes: &[&[(f32, f32)]], nodes: &[(f32, f32)], clock: 
                     let k = (s - gone) / l.max(0.01);
                     let (x, y) = (w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k);
                     let a = (s / total * std::f32::consts::PI).sin();
-                    g.circle(x, y, 7.0, fade(c, 0.3 * a));
-                    g.circle(x, y, 3.6, fade(color::WHITE, 0.85 * a));
+                    if y < floor {
+                        g.circle(x, y, 7.0, fade(c, 0.3 * a));
+                        g.circle(x, y, 3.6, fade(color::WHITE, 0.85 * a));
+                    }
                     break;
                 }
                 gone += l;
@@ -210,7 +213,7 @@ pub fn flow(g: &mut Gfx, routes: &[&[(f32, f32)]], nodes: &[(f32, f32)], clock: 
         }
     }
     let pulse = (clock * 2.4).sin() * 0.5 + 0.5;
-    for (x, y) in nodes {
+    for (x, y) in nodes.iter().filter(|n| n.1 < floor) {
         g.circle(*x, *y, 10.0 + 5.0 * pulse, fade(c, 0.22));
         g.circle(*x, *y, 5.0, fade(c, 0.95));
     }
