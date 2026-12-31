@@ -37,7 +37,7 @@ shell/src/hello.rs 0 0
 shell/src/homeapp.rs 13 1
 shell/src/immich.rs 0 0
 shell/src/logs.rs 6 0
-shell/src/main.rs 103 0
+shell/src/main.rs 102 0
 shell/src/owner.rs 0 0
 shell/src/photo.rs 0 0
 shell/src/settings.rs 28 0
@@ -54,6 +54,7 @@ ui/src/claude.rs 6 0
 ui/src/consoles.rs 0 0
 ui/src/filter.rs 0 0
 ui/src/gfx.rs 42 1
+ui/src/hud.rs 0 0
 ui/src/ipc.rs 0 0
 ui/src/island.rs 3 0
 ui/src/keyboard.rs 4 3

@@ -1839,7 +1839,7 @@ fn main() {
         if !toast_live {
             app.toast = None;
         }
-        let period = if app.state.song.is_some() { 500 } else { 5000 };
+        let period = if app.state.song.is_some() { 500 } else if saranpod_ui::hud::on() { 1000 } else { 5000 };
         if Gfx::shot_pending() {
             dirty = true;
         }
@@ -1894,11 +1894,13 @@ fn main() {
         if let Some(p) = pad.as_ref() {
             p.draw(&mut g, app.wall.as_ref(), saranpod_ui::theme::accent(), &app.state);
         }
+        saranpod_ui::hud::draw(&mut g);
         g.maybe_shot();
         saranpod_ui::motion::end_frame();
         saranpod_ui::filter::through(g.px.data(), |px| tex.update(None, px, (W * 4) as usize).ok());
         canvas.copy(&tex, None, None).ok();
         canvas.present();
+        saranpod_ui::hud::frame(last_draw.elapsed().as_secs_f32() * 1000.0);
     }
     app.sys.backlight(true);
     log("SaranPod Music exit");

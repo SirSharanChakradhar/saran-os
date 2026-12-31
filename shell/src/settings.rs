@@ -83,6 +83,8 @@ const FIELDS: [(&str, &str, &str, &str, bool, usize); 17] = [
 /// Weather units and Calculator decimals: (config value, shown as).
 const WX_UNITS: [(&str, &str); 2] = [("c", "Celsius (°C)"), ("f", "Fahrenheit (°F)")];
 const ALARM_VOL: [(&str, &str); 3] = [("low", "Low"), ("", "Medium"), ("high", "High")];
+/// The readout's switches, in the order of hud::ITEMS.
+const HUD_KEYS: [&str; 7] = ["hud-fps", "hud-frame", "hud-cpu", "hud-mem", "hud-temp", "hud-batt", "hud-wifi"];
 /// Find my Brick: off, or looking for a call while awake. ("2", also waking from deep sleep to
 /// look, works in Home but isn't offered until it has proved itself.)
 const FIND: [(&str, &str); 2] = [("0", "Off"), ("1", "While awake")];
@@ -911,11 +913,17 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
             let journal = saranpod_hw::journal::today();
             let (days, bytes) = std::fs::read_dir(saranpod_hw::journal::DIR).map(|d| d.flatten().fold((0, 0), |(n, sz), e| (n + 1, sz + e.metadata().map(|m| m.len()).unwrap_or(0)))).unwrap_or((0, 0));
             let ip = if app.stats.ip.is_empty() { "not on Wi-Fi".to_string() } else { format!("ssh root@{}", app.stats.ip) };
+            let hud = saranpod_ui::hud::get();
+            let mut readout = vec![row("dev-hud", "Show on every screen", Ctl::Toggle(hud.on))];
+            if hud.on {
+                readout.push(row("dev-hud-place", "Corner", Ctl::Popup(hud.place, saranpod_ui::hud::PLACES.to_vec(), vec![])));
+                readout.extend(saranpod_ui::hud::ITEMS.iter().zip(HUD_KEYS).zip(&hud.show).map(|((it, key), on)| row(key, it.1, Ctl::Toggle(*on))));
+            }
             vec![
+                Group { title: "Performance readout", rows: readout },
                 Group {
                     title: "See what's happening",
                     rows: vec![
-                        row("dev-hud", "Performance overlay", Ctl::Toggle(crate::DEV_HUD.load(std::sync::atomic::Ordering::Relaxed))),
                         row("dev-prof", "Frame times in the Home log", Ctl::Toggle(std::path::Path::new("/tmp/saranpod-prof").exists())),
                         row(log_key(&journal), "Today's journal", Ctl::Button("Open".into())),
                         info("Journal kept", format!("{days} days · {} KB", bytes / 1024)),
@@ -1029,10 +1037,18 @@ pub fn toggle(app: &mut App, key: &str) {
             let _ = conf::write("airplay", if on { "0" } else { "1" });
         }
         "dev-hud" => {
-            let on = !crate::DEV_HUD.load(std::sync::atomic::Ordering::Relaxed);
-            crate::DEV_HUD.store(on, std::sync::atomic::Ordering::Relaxed);
-            let f = conf::settings("dev-hud");
-            let _ = if on { std::fs::write(&f, "1") } else { std::fs::remove_file(&f) };
+            let mut h = saranpod_ui::hud::get();
+            h.on = !h.on;
+            if !h.show.contains(&true) {
+                h.show.fill(true); // (on, with nothing to show, would look broken)
+            }
+            saranpod_ui::hud::set(h);
+        }
+        k if HUD_KEYS.contains(&k) => {
+            let mut h = saranpod_ui::hud::get();
+            let i = HUD_KEYS.iter().position(|x| *x == k).unwrap();
+            h.show[i] = !h.show[i];
+            saranpod_ui::hud::set(h);
         }
         "dev-prof" => {
             let f = "/tmp/saranpod-prof";
@@ -1270,8 +1286,7 @@ fn press(app: &mut App, key: &str) {
         crate::owner::turn_off(app);
     } else if key == "dev-off" {
         let _ = std::fs::remove_file(conf::settings("developer"));
-        crate::DEV_HUD.store(false, Relaxed);
-        let _ = std::fs::remove_file(conf::settings("dev-hud"));
+        saranpod_ui::hud::set(saranpod_ui::hud::Hud { on: false, ..saranpod_ui::hud::get() });
         app.toast("Developer mode is off");
         if let Some(u) = app.set.as_mut() {
             u.cat = 0;
@@ -1460,6 +1475,7 @@ fn choose(app: &mut App, key: &str, i: usize) {
                 cfg_set(APPS_CFG, "calc_decimals", u.0);
             }
         }
+        "dev-hud-place" => saranpod_ui::hud::set(saranpod_ui::hud::Hud { place: i, ..saranpod_ui::hud::get() }),
         "dev-cpu" => {
             sysd(&["cpu", ["auto", "performance", "powersave"][i.min(2)]]);
         }

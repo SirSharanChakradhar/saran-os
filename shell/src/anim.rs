@@ -240,6 +240,7 @@ fn steps(long: Duration, name: &str, canvas: &mut Canvas<Window>, events: &sdl2:
             continue;
         }
         canvas.present();
+        saranpod_ui::hud::tick();
         n += 1;
         t = (t0.elapsed().as_secs_f32() + 0.016) / long.as_secs_f32();
     }

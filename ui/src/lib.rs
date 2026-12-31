@@ -10,6 +10,7 @@ pub mod filter;
 pub mod gfx;
 pub mod ipc;
 pub mod island;
+pub mod hud;
 pub mod lock;
 pub mod keyboard;
 pub mod media;

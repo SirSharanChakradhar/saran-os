@@ -102,6 +102,7 @@ are used once, in place of these defaults.
 | `music-app` | `Saran Music` | App that opens for Music |
 | `hidden-apps` | *(none)* | Apps hidden from the App Library, one per line |
 | `bt-icons` | *(none)* | Icon chosen per Bluetooth device, `address=icon` |
+| `dev-hud` | *(absent)* | Developer mode's readout: `on=1`, `place=` 0–3 (top left, top right, bottom left, bottom right), `show=fps,frame,cpu,mem,temp,batt,wifi` |
 | `ssh-off` | *(absent)* | Present: Saran's SSH server stays off |
 
 ### `alarms.cfg` — alarms (Clock › Alarm)

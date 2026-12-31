@@ -127,6 +127,7 @@ pub struct Ui {
     pub wp: Option<Pixmap>,
     held: Option<(K, Instant)>,
     last_rep: Instant,
+    began: Instant, // the work on this frame
     /// The app is told of Menu (and a ringing alarm) and calls `leave` itself: a player first
     /// lets go of the speaker.
     pub own_menu: bool,
@@ -152,7 +153,7 @@ impl Ui {
         let pump = sdl.event_pump().expect("events");
         let font_dir = std::env::var("SARANPOD_FONTS").unwrap_or_else(|_| "/usr/saranpod/SaranPod.pak/res/fonts".into());
         let g = Gfx::new(gfx::Fonts::load(&font_dir));
-        Ui { _sdl: sdl, canvas, tex, pump, _sticks: sticks, g, accent: theme.accent, sys: Sys::new(), wp, held: None, last_rep: Instant::now(), own_menu: false }
+        Ui { _sdl: sdl, canvas, tex, pump, _sticks: sticks, g, accent: theme.accent, sys: Sys::new(), wp, held: None, last_rep: Instant::now(), began: Instant::now(), own_menu: false }
     }
 
     /// SDL, for an app that also needs sound (`sdl().audio()`).
@@ -161,10 +162,20 @@ impl Ui {
     }
 
     pub fn present(&mut self) {
+        // (over the picture only for now: an app may draw on it again, or change just a part)
+        let under = crate::hud::on().then(|| self.g.px.clone());
+        if under.is_some() {
+            crate::hud::draw(&mut self.g);
+        }
         self.g.maybe_shot();
         crate::filter::through(self.g.px.data(), |px| self.tex.update(None, px, (W * 4) as usize).ok());
         self.canvas.copy(&self.tex, None, None).ok();
         self.canvas.present();
+        if let Some(p) = under {
+            self.g.px = p;
+            crate::hud::frame(self.began.elapsed().as_secs_f32() * 1000.0);
+        }
+        self.began = Instant::now();
     }
 
     /// Key presses, waiting up to `wait` for the first one. Holding the d-pad repeats.
@@ -179,6 +190,7 @@ impl Ui {
             };
             crate::sys::input_wait(w.as_millis().max(1) as i32);
         }
+        self.began = Instant::now();
         evs.extend(self.pump.poll_iter());
         for e in evs {
             match e {
