@@ -312,7 +312,7 @@ fn page_of(id: &str) -> Option<&'static str> {
     })
 }
 
-fn open_page(app: &mut App, page: &str) {
+pub(crate) fn open_page(app: &mut App, page: &str) {
     app.cc = None;
     app.set = Some(settings::SetUi::at(page));
 }

@@ -6,6 +6,7 @@ mod adb;
 mod apps;
 mod cuscon;
 mod firstrun;
+mod hello;
 mod logs;
 mod owner;
 mod settings;
@@ -1145,6 +1146,7 @@ struct App {
     sleep_req: bool,
     standby: bool,        // the StandBy bedside screen is showing
     last_move: Option<((Zone, usize), (Zone, usize), i32, i32)>, // Home's last d-pad move: from, to, which way
+    hello: Option<hello::Hello>, // a new Brick: the welcome is on the screen
     pad: Option<(saranpod_ui::lock::Pad, owner::Then)>, // the passcode is asked for, and what comes after
     standby_since: Instant, // when StandBy came on (its screen-off timer)
     pub refresh: Option<Instant>, // clearing screen ghosting: a colour cycle runs since then
@@ -3782,6 +3784,7 @@ fn main() {
         sleep_req: false,
         standby: false,
         last_move: None,
+        hello: hello::first(),
         pad: None,
         standby_since: Instant::now(),
         refresh: None,
@@ -4028,7 +4031,7 @@ fn main() {
             (held, key_held) = (None, None);
             dirty = true;
         }
-        dirty |= owner::tick(&mut app);
+        dirty |= owner::tick(&mut app) | hello::tick(&mut app);
         for e in evs {
             if let Some((_, since)) = rings.as_ref().filter(|_| screen_on) {
                 use saranpod_ui::alarm;
@@ -4053,6 +4056,11 @@ fn main() {
                 if !matches!(e, Event::Quit { .. }) {
                     continue;
                 }
+            }
+            if screen_on && !app.standby && app.hello.is_some() && hello::event(&mut app, &e) {
+                app.last_input = Instant::now();
+                dirty = true;
+                continue;
             }
             if screen_on && !app.standby && app.pad.is_some() && owner::event(&mut app, &e) {
                 app.last_input = Instant::now();
@@ -5044,7 +5052,7 @@ fn main() {
         let hud = DEV_HUD.load(std::sync::atomic::Ordering::Relaxed) && last_draw.elapsed() > Duration::from_secs(1);
         let full = dirty || animating || alive_busy || toast_live || marquee || island_live || hud || saranpod_ui::widgets::rail_busy() || last_draw.elapsed() > Duration::from_millis(period);
         // a moving album cover, and nothing else to draw: only the cover changes
-        if !full && cover_moving && screen_on && !app.standby && app.pad.is_none() {
+        if !full && cover_moving && screen_on && !app.standby && app.pad.is_none() && app.hello.is_none() {
             if let Some((x, y, w, h)) = saranpod_ui::motion::step(&mut g) {
                 let (x0, y0) = (x.clamp(0, W as i32 - 1), y.clamp(0, H as i32 - 1));
                 let (w, h) = (w.min(W - x0 as u32), h.min(H - y0 as u32));
@@ -5100,7 +5108,7 @@ fn main() {
             screen
         };
         // another place than last time: the way there is played once it's drawn
-        let place = if rings.is_some() || app.pad.is_some() || matches!(screen, "standby" | "refresh") {
+        let place = if rings.is_some() || app.pad.is_some() || app.hello.is_some() || matches!(screen, "standby" | "refresh") {
             anim::Place::Still
         } else {
             match (screen, app.apps.open) {
@@ -5182,6 +5190,9 @@ fn main() {
         }
         island.draw(&mut g);
         dynamic.draw(&mut g);
+        if app.hello.is_some() && !app.standby {
+            hello::draw(&mut g, &mut app);
+        }
         // over everything: nothing of yours shows behind it
         if app.pad.is_some() && !app.standby {
             owner::draw(&mut g, &mut app);
