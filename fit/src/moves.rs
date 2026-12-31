@@ -1,13 +1,13 @@
 //! The exercise library (moves.json, built in): moves with their key poses, and routines.
 use saranpod_ui::design::color;
-use crate::figure::{Anchor, Bell, Pose, STAND, View};
+use crate::body::{PLACES, Shot};
+use crate::figure::{Bell, Free, Pose, STAND, View};
 use serde_json::Value;
 
 pub struct Cat {
     pub id: String,
     pub name: String,
     pub color: u32,
-    pub about: String,
 }
 
 pub struct Move {
@@ -16,7 +16,6 @@ pub struct Move {
     pub name: String,
     pub view: View,
     pub bell: Bell,
-    pub anchor: Anchor,
     pub tempo: f32, // seconds for one turn of the animation
     pub beats: u32, // reps counted in one turn (marching: 2 steps)
     pub breath: bool,
@@ -27,6 +26,9 @@ pub struct Move {
     pub steps: Vec<String>,
     pub cue: String,
     pub frames: Vec<Pose>,
+    pub body: Vec<Pose>, // the same for the person: more exact, and on the floor
+    pub focus: Vec<String>,
+    pub shot: Shot,
 }
 
 impl Move {
@@ -39,7 +41,8 @@ impl Move {
     }
     /// The frames for one side: side 2 is the mirror image.
     pub fn frames_for(&self, side: u8) -> Vec<Pose> {
-        if side == 2 { self.frames.iter().map(|p| p.swapped(self.view)).collect() } else { self.frames.clone() }
+        let frames = if self.body.is_empty() { &self.frames } else { &self.body };
+        if side == 2 { frames.iter().map(|p| p.swapped(self.view)).collect() } else { frames.clone() }
     }
 }
 
@@ -53,7 +56,6 @@ pub struct Step {
 }
 
 pub struct Routine {
-    pub id: String,
     pub name: String,
     pub cat: usize,
     pub tagline: String,
@@ -79,8 +81,8 @@ fn pair(v: &Value) -> Option<(f32, f32)> {
     Some((f(a.first()?), f(a.get(1)?)))
 }
 
-fn pose(v: &Value) -> Pose {
-    let mut p = STAND;
+/// A pose with what `v` names changed.
+fn over(mut p: Pose, v: &Value) -> Pose {
     let Some(o) = v.as_object() else { return p };
     for (k, val) in o {
         match k.as_str() {
@@ -119,10 +121,51 @@ fn pose(v: &Value) -> Pose {
                     p = p.leg1(t, s);
                 }
             }
+            "belly" => p.belly = f(val),
+            "roll" => p.roll = f(val),
+            "grip" => p.grip = f(val),
+            "hands" => p.ha = std::array::from_fn(|i| val[i].as_str().and_then(|n| PLACES.iter().position(|x| *x == n)).map(|n| n as i8).unwrap_or(-1)),
+            "off0" => p.ho[0] = xyz(val),
+            "off1" => p.ho[1] = xyz(val),
+            "floor" => p.free = Some(free(val)),
             _ => {}
         }
     }
     p
+}
+
+fn xyz(v: &Value) -> [f32; 3] {
+    std::array::from_fn(|i| f(&v[i]))
+}
+
+fn free(v: &Value) -> Free {
+    let two = |k: &str| [xyz(&v[format!("{k}0")]), xyz(&v[format!("{k}1")])];
+    let num = |k: &str, none: f32| std::array::from_fn(|i| v[format!("{k}{i}")].as_f64().map(|x| x as f32).unwrap_or(none));
+    let chest = xyz(&v["chest"]);
+    Free { hip: xyz(&v["hip"]), pel: xyz(&v["pel"]), chest, face: if v["face"].is_array() { xyz(&v["face"]) } else { chest }, foot: two("foot"), knee: two("knee"), hand: two("hand"), elbow: two("elbow"), flat: num("flat", f32::NAN), point: num("point", 0.0), palm: num("palm", f32::NAN) }
+}
+
+/// What moves3d.json says of a move, for the person: `keys` (each starts from the move's own
+/// frame `from`), `all` (put on every one), `focus`, `cam`.
+fn for_body(m: &mut Move, v: &Value) {
+    m.focus = v["focus"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let cam = &v["cam"];
+    let n = |k: &str| cam[k].as_f64().map(|x| x as f32);
+    m.shot = Shot { yaw: n("yaw"), pitch: n("pitch"), wall: v["prop"] == "wall", mat: v["prop"] == "mat" };
+    let own = &m.frames;
+    let base = |i: usize| own.get(i.min(own.len().saturating_sub(1))).copied().unwrap_or(STAND);
+    let all = |p: Pose| over(p, &v["all"]);
+    m.body = match v["keys"].as_array() {
+        Some(k) => k.iter().enumerate().map(|(i, k)| both_then_one(all(base(k["from"].as_u64().map(|x| x as usize).unwrap_or(i))), k)).collect(),
+        None => own.iter().map(|p| all(*p)).collect(),
+    };
+}
+
+/// Keys for both sides first, then those for one, whatever order the file keeps.
+fn both_then_one(p: Pose, v: &Value) -> Pose {
+    let Some(o) = v.as_object() else { return p };
+    let part = |one: bool| Value::Object(o.iter().filter(|(k, _)| (k.ends_with('0') || k.ends_with('1')) == one).map(|(k, v)| (k.clone(), v.clone())).collect());
+    over(over(p, &part(false)), &part(true))
 }
 
 impl Library {
@@ -132,10 +175,10 @@ impl Library {
             .as_array()
             .unwrap()
             .iter()
-            .map(|c| Cat { id: c["id"].as_str().unwrap_or("").into(), name: c["name"].as_str().unwrap_or("").into(), color: hex(c["color"].as_str().unwrap_or("#ffffff")), about: c["about"].as_str().unwrap_or("").into() })
+            .map(|c| Cat { id: c["id"].as_str().unwrap_or("").into(), name: c["name"].as_str().unwrap_or("").into(), color: hex(c["color"].as_str().unwrap_or("#ffffff")) })
             .collect();
         let cat_ix = |id: &str| cats.iter().position(|c| c.id == id).unwrap_or(0);
-        let moves: Vec<Move> = v["moves"]
+        let mut moves: Vec<Move> = v["moves"]
             .as_array()
             .unwrap()
             .iter()
@@ -149,7 +192,6 @@ impl Library {
                     Some("one") => Bell::One,
                     _ => Bell::None,
                 },
-                anchor: if m["anchor"] == "hip" || m["view"] == "front" { Anchor::Hip } else { Anchor::Foot },
                 tempo: m["tempo"].as_f64().unwrap_or(2.0) as f32,
                 beats: m["beats"].as_u64().unwrap_or(1) as u32,
                 breath: m["breath"].as_bool().unwrap_or(false),
@@ -159,16 +201,20 @@ impl Library {
                 muscles: m["muscles"].as_str().unwrap_or("").into(),
                 steps: m["steps"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
                 cue: m["cue"].as_str().unwrap_or("").into(),
-                frames: m["frames"].as_array().map(|a| a.iter().map(pose_ordered).collect()).unwrap_or_default(),
+                frames: m["frames"].as_array().map(|a| a.iter().map(|v| both_then_one(STAND, v)).collect()).unwrap_or_default(),
+                body: vec![],
+                focus: vec![],
+                shot: Shot::default(),
             })
             .collect();
+        let v3: Value = serde_json::from_str(include_str!("../moves3d.json")).expect("moves3d.json");
+        moves.iter_mut().for_each(|m| for_body(m, &v3[&m.id]));
         let mv_ix = |id: &str| moves.iter().position(|m| m.id == id);
         let routines = v["routines"]
             .as_array()
             .unwrap()
             .iter()
             .map(|r| Routine {
-                id: r["id"].as_str().unwrap_or("").into(),
                 name: r["name"].as_str().unwrap_or("").into(),
                 cat: cat_ix(r["cat"].as_str().unwrap_or("")),
                 tagline: r["tagline"].as_str().unwrap_or("").into(),
@@ -203,36 +249,4 @@ impl Library {
             })
             .sum()
     }
-}
-
-/// A pose with both-sides keys applied before one-side keys, whatever order the map keeps.
-fn pose_ordered(v: &Value) -> Pose {
-    let Some(o) = v.as_object() else { return STAND };
-    let mut both = serde_json::Map::new();
-    let mut one = serde_json::Map::new();
-    for (k, val) in o {
-        if k.ends_with('0') || k.ends_with('1') { one.insert(k.clone(), val.clone()) } else { both.insert(k.clone(), val.clone()) };
-    }
-    let mut p = pose(&Value::Object(both));
-    let o = pose(&Value::Object(one));
-    // one-side keys: copy only the limbs they name
-    if let Some(m) = v.as_object() {
-        if m.contains_key("arm0") {
-            p.ua[0] = o.ua[0];
-            p.fa[0] = o.fa[0];
-        }
-        if m.contains_key("arm1") {
-            p.ua[1] = o.ua[1];
-            p.fa[1] = o.fa[1];
-        }
-        if m.contains_key("leg0") {
-            p.th[0] = o.th[0];
-            p.sh[0] = o.sh[0];
-        }
-        if m.contains_key("leg1") {
-            p.th[1] = o.th[1];
-            p.sh[1] = o.sh[1];
-        }
-    }
-    p
 }

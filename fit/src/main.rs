@@ -3,13 +3,13 @@
 //!
 //! Screens: Home (Workouts · Moves · Activity), a routine's page, the workout player, the
 //! finish card and Settings. The exercise library is moves.json.
+mod body;
 mod coach;
 mod figure;
 mod moves;
 
-use saranpod_ui::design::color;
+use saranpod_ui::design::{color, size};
 use coach::{Coach, DATA, Lang};
-use figure::{Fit, Look};
 use moves::{Library, Step};
 use saranpod_ui::app::{K, Ui};
 use saranpod_ui::gfx::{Align, F, Gfx, H, W};
@@ -21,6 +21,10 @@ use tiny_skia::Pixmap;
 const GREY: u32 = color::GRAY;
 const DIM: u32 = color::TEXT2;
 const CARD: u32 = 0x14ffffff;
+/// The person's place on every page with a list: x, y, width, height. Her words go under it.
+const STAGE: (f32, f32, f32, f32) = (32.0, 140.0, 440.0, 380.0);
+/// The list beside her: x, y, width.
+const LIST: (f32, f32, f32) = (496.0, 160.0, CW - 48.0 - 496.0);
 const TABS: [&str; 3] = ["Workouts", "Moves", "Activity"];
 
 fn alpha(c: u32, a: f32) -> u32 {
@@ -451,34 +455,103 @@ struct App {
     toast: Option<(String, Instant)>,
     warming: Vec<(String, Lang)>,
     done_at: Option<Instant>,
+    turn: f32,   // how far she is turned round (◀ ▶), degrees
+    turned: f32, // and how far she has got
 }
 
-/// A move's figure, drawn at `t`, in its look.
+/// The person every screen shares, read once.
+fn coach() -> &'static body::Body {
+    static BODY: std::sync::OnceLock<body::Body> = std::sync::OnceLock::new();
+    BODY.get_or_init(body::Body::load)
+}
+
+/// Where a move is drawn, and the camera that keeps all of it in sight.
+#[derive(Clone)]
+struct Fit {
+    x: f32,
+    y: f32,
+    w: usize,
+    h: usize,
+    cam: body::Cam,
+}
+
+/// The hand that holds a one-hand bell.
+fn holds(side: u8) -> usize {
+    (side == 2) as usize
+}
+
+/// A move's person, drawn at `t` (0..1 of a rep).
 #[allow(clippy::too_many_arguments)]
-fn draw_move(g: &mut Gfx, lib: &Library, mv: usize, side: u8, fit: Fit, t: f32, clock: f32, dim: f32, full: bool) {
+fn draw_move(g: &mut Gfx, lib: &Library, mv: usize, side: u8, fit: &Fit, t: f32, clock: f32, dim: f32, full: bool) {
     let m = &lib.moves[mv];
     let c = lib.cats[m.cat].color;
-    let look = Look {
-        body: alpha(color::WHITE, 0.96 * dim),
-        glow: alpha(c, dim),
-        far: alpha(color::WHITE, 0.38 * dim),
-        floor: true,
-        trail: full,
-        bell_path: full,
-        lymph: full && m.lymph(),
-    };
-    figure::draw(g, &m.frames_for(side), m.view, m.bell, m.anchor, fit, t, m.tempo, clock, &look);
+    let p = coach().pose(&figure::at(&m.frames_for(side), t), m.view, m.bell, holds(side), &m.focus);
+    let glow = if full { 0.7 + 0.25 * (clock * 3.0).sin() } else { 0.6 };
+    let mut pic = coach().draw(&p, &fit.cam, fit.w, fit.h, c, glow);
+    if dim < 1.0 {
+        // resting: she steps back a little
+        let k = (dim * 256.0) as u32;
+        pic.px.iter_mut().for_each(|b| *b = (*b as u32 * k >> 8) as u8);
+    }
+    let img = Pixmap::from_vec(pic.px, tiny_skia::IntSize::from_wh(pic.w as u32, pic.h as u32).unwrap()).unwrap();
+    g.image_live(&img, fit.x, fit.y, fit.w as f32, fit.h as f32, 0.0);
+    if full && m.lymph() {
+        let see = |k: [f32; 3]| {
+            let (x, y) = body::Body::see(&fit.cam, fit.w, fit.h, k);
+            (fit.x + x, fit.y + y)
+        };
+        let k = p.key.map(see);
+        figure::flow(g, &[&[k[2], k[4], k[8]], &[k[3], k[5], k[8]], &[k[8], k[6], k[7]], &[k[0], k[7]], &[k[1], k[7]]], &[k[7], k[8]], clock, c);
+    }
 }
 
+/// The box and camera for a move, worked out once for each size it is drawn at.
 fn move_fit(lib: &Library, mv: usize, side: u8, x: f32, y: f32, w: f32, h: f32) -> Fit {
+    thread_local!(static CAMS: std::cell::RefCell<std::collections::HashMap<(usize, u8, usize, usize), body::Cam>> = Default::default());
     let m = &lib.moves[mv];
-    figure::fit(&m.frames_for(side), m.view, m.bell, m.anchor, x, y, w, h)
+    let (iw, ih) = (w.round() as usize, h.round() as usize);
+    let cam = CAMS.with(|c| *c.borrow_mut().entry((mv, side, iw, ih)).or_insert_with(|| body::camera(coach(), &m.frames_for(side), m.view, m.bell, holds(side), &m.shot, side, w / h)));
+    Fit { x: x.round(), y: y.round(), w: iw, h: ih, cam }
 }
 
-/// The move a routine shows on its card: the first that isn't just breathing.
+impl Fit {
+    /// Seen from further round, and from a little further away, so all of her stays in sight.
+    fn round(mut self, deg: f32) -> Fit {
+        let off = (deg + 180.0).rem_euclid(360.0) - 180.0;
+        self.cam.yaw += deg;
+        self.cam.size *= 1.0 + 0.2 * (off.abs() / 45.0).min(1.0);
+        self
+    }
+}
+
+/// `saran-fit --picture FILE W H MOVE SIDE T YAW`: one picture of the person, for checking poses.
+fn picture(a: &[String]) {
+    let lib = Library::load();
+    let i = lib.moves.iter().position(|m| m.id == a[3]).expect("no such move");
+    let n = |i: usize| a[i].parse::<f32>().unwrap();
+    let side = n(4) as u8;
+    let mut fit = move_fit(&lib, i, side, 0.0, 0.0, n(1), n(2));
+    if a[6] != "-" {
+        fit.cam.yaw = n(6);
+    }
+    let m = &lib.moves[i];
+    let t0 = Instant::now();
+    let p = coach().pose(&figure::at(&m.frames_for(side), n(5)), m.view, m.bell, holds(side), &m.focus);
+    let t1 = Instant::now();
+    let pic = coach().draw(&p, &fit.cam, fit.w, fit.h, lib.cats[m.cat].color, 0.6);
+    eprintln!("{} pose {:?} draw {:?}", m.id, t1 - t0, t1.elapsed());
+    let mut img = Pixmap::new(fit.w as u32, fit.h as u32).unwrap();
+    img.fill(tiny_skia::Color::from_rgba8(28, 30, 38, 255));
+    let top = Pixmap::from_vec(pic.px, tiny_skia::IntSize::from_wh(pic.w as u32, pic.h as u32).unwrap()).unwrap();
+    img.draw_pixmap(0, 0, top.as_ref(), &Default::default(), tiny_skia::Transform::identity(), None);
+    image::save_buffer(&a[0], img.data(), img.width(), img.height(), image::ColorType::Rgba8).unwrap();
+}
+
+/// The move that stands for a routine: the first of its own kind that isn't just breathing.
 fn signature(lib: &Library, r: usize) -> usize {
     let rt = &lib.routines[r];
-    rt.steps.iter().map(|s| s.mv).find(|&m| !lib.moves[m].breath && lib.moves[m].id != "neck").unwrap_or(rt.steps[0].mv)
+    let own = |s: &&Step| !lib.moves[s.mv].breath && lib.moves[s.mv].cat == rt.cat;
+    rt.steps.iter().find(own).or(rt.steps.first()).map(|s| s.mv).unwrap_or(0)
 }
 
 /// Moves in library order, grouped by category: (category, move) rows.
@@ -504,9 +577,9 @@ fn backdrop(g: &mut Gfx, color: u32) {
 }
 
 fn chip(g: &mut Gfx, x: f32, y: f32, text: &str, fill: u32, ink: u32) -> f32 {
-    let w = g.fonts.width(F::Bold, 16.0, text) + 28.0;
-    g.pill(x, y, w, 32.0, 16.0, fill);
-    g.text(F::Bold, 16.0, text, x + w / 2.0, y + 22.0, ink, Align::Center);
+    let w = g.fonts.width(F::Bold, size::CAPTION, text) + 32.0;
+    g.pill(x, y, w, 44.0, 22.0, fill);
+    g.text(F::Bold, size::CAPTION, text, x + w / 2.0, y + 31.0, ink, Align::Center);
     w
 }
 
@@ -551,6 +624,9 @@ impl App {
     // ---- input
 
     fn key(&mut self, k: K) -> bool {
+        if !matches!(k, K::Left | K::Right | K::A | K::X | K::Y) {
+            self.turn = 0.0; // another move: from its own best side
+        }
         match &mut self.screen {
             Screen::Home => return self.home_key(k),
             Screen::Routine { r, sel } => {
@@ -568,12 +644,16 @@ impl App {
                         let t = format!("{}. {}", m.name, m.steps.join(" "));
                         self.coach.say(&t, Lang::En);
                     }
+                    K::Left => self.turn -= 45.0,
+                    K::Right => self.turn += 45.0,
                     K::B => self.screen = Screen::Home,
                     _ => {}
                 }
             }
             Screen::Play(p) => {
                 match k {
+                    K::Left => self.turn -= 45.0,
+                    K::Right => self.turn += 45.0,
                     K::A => p.pause(),
                     K::R1 => {
                         if p.skip(&self.lib, &mut self.coach, &self.cfg) {
@@ -654,10 +734,10 @@ impl App {
                     let n = self.lib.routines.len();
                     let s = &mut self.sel[0];
                     match k {
-                        K::Left => *s = s.saturating_sub(1),
-                        K::Right => *s = (*s + 1).min(n - 1),
-                        K::Up if *s >= 3 => *s -= 3,
-                        K::Down if *s + 3 < n => *s += 3,
+                        K::Up => *s = s.saturating_sub(1),
+                        K::Down => *s = (*s + 1).min(n - 1),
+                        K::Left => self.turn -= 45.0,
+                        K::Right => self.turn += 45.0,
                         K::A => {
                             let r = *s;
                             self.warm_routine(r);
@@ -684,8 +764,8 @@ impl App {
                     match k {
                         K::Up => go(-1),
                         K::Down => go(1),
-                        K::Left => (0..6).for_each(|_| go(-1)),
-                        K::Right => (0..6).for_each(|_| go(1)),
+                        K::Left => self.turn -= 45.0,
+                        K::Right => self.turn += 45.0,
                         K::A => {
                             if let Some(mv) = rows[*s].1 {
                                 let m = &self.lib.moves[mv];
@@ -746,6 +826,7 @@ impl App {
 
     fn draw(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys) {
         let clock = self.clock.elapsed().as_secs_f32();
+        self.turned += (self.turn - self.turned) * 0.3;
         match &self.screen {
             Screen::Home => self.draw_home(g, sys, clock),
             Screen::Routine { r, sel } => {
@@ -770,33 +851,28 @@ impl App {
 
     fn header(&self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys, title: &str, sub: &str) {
         wd::status(g, sys, 48.0, W as f32 - 48.0);
-        g.glass_text(F::Bold, 50.0, title, 48.0, 112.0, color::WHITE, Align::Left);
+        g.text(F::Bold, size::TITLE1, title, 48.0, 112.0, color::WHITE, Align::Left);
         if !sub.is_empty() {
-            g.text(F::Semi, 19.0, sub, 50.0, 144.0, DIM, Align::Left);
+            g.text(F::Semi, size::CAPTION, sub, 50.0, 146.0, DIM, Align::Left);
         }
     }
 
     fn draw_home(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys, clock: f32) {
-        let key = format!("home{}:{:?}", self.tab, self.sel);
+        let key = format!("home{}:{:?}:{}", self.tab, self.sel, self.step_now(clock));
         let color = self.color();
         self.static_layer(g, key, |a, g| {
             backdrop(g, color);
             let st = streak(&a.hist);
             let week: u32 = a.hist.iter().filter(|s| day_of(s.when) > day_of(unix()) - 7).map(|s| s.secs).sum::<u32>() / 60;
-            let sub = if a.hist.is_empty() {
-                "Your first workout is one button away".to_string()
-            } else {
-                format!("{} day streak · {} min this week", st, week)
-            };
-            a.header(g, sys, "Fitness", &sub);
+            a.header(g, sys, "Fitness", &if a.hist.is_empty() { String::new() } else { format!("{st} day streak · {week} min") });
             // tabs
             let mut x = CW - 48.0;
             for (i, t) in TABS.iter().enumerate().rev() {
-                let w = g.fonts.width(F::Bold, 18.0, t) + 36.0;
+                let w = g.fonts.width(F::Bold, size::CAPTION, t) + 36.0;
                 x -= w;
                 let on = i == a.tab;
-                g.pill(x, 84.0, w, 40.0, 20.0, if on { color::WHITE } else { 0x1fffffff });
-                g.text(F::Bold, 18.0, t, x + w / 2.0, 110.0, if on { color::BLACK } else { 0xddffffff }, Align::Center);
+                g.pill(x, 80.0, w, 48.0, 24.0, if on { color::WHITE } else { 0x1fffffff });
+                g.text(F::Bold, size::CAPTION, t, x + w / 2.0, 113.0, if on { color::BLACK } else { 0xddffffff }, Align::Center);
                 x -= 10.0;
             }
             match a.tab {
@@ -805,105 +881,96 @@ impl App {
                 _ => a.activity_static(g),
             }
             let hints: Vec<(&str, &str)> = match a.tab {
-                0 => vec![("A", "Open"), ("START", "Settings")],
-                1 => vec![("A", "Try it"), ("Y", "Hear how")],
+                0 => vec![("A", "Open"), ("◀ ▶", "Turn"), ("START", "Settings")],
+                1 => vec![("A", "Try it"), ("Y", "Hear how"), ("◀ ▶", "Turn")],
                 _ => vec![("START", "Settings")],
             };
             hint_row(g, &[("B", "Close"), ("L1", "‹"), ("R1", "›")], &hints);
         });
-        // the moving parts
-        match self.tab {
-            0 => {
-                let i = self.sel[0];
-                let (x, y, w, _) = card_rect(i);
-                let mv = signature(&self.lib, i);
-                let fit = move_fit(&self.lib, mv, 1, x + 20.0, y + 14.0, w - 40.0, 150.0);
-                let m = &self.lib.moves[mv];
-                draw_move(g, &self.lib, mv, 1, fit, clock / m.tempo, clock, 1.0, false);
-            }
-            1 => {
-                let rows = move_rows(&self.lib);
-                if let Some(mv) = rows.get(self.sel[1]).and_then(|r| r.1) {
-                    let fit = move_fit(&self.lib, mv, 1, 520.0, 180.0, 440.0, 290.0);
-                    let m = &self.lib.moves[mv];
-                    draw_move(g, &self.lib, mv, 1, fit, clock / m.tempo, clock, 1.0, true);
-                }
-            }
-            _ => {}
+        // the person, moving
+        let mv = match self.tab {
+            0 => Some(signature(&self.lib, self.sel[0])),
+            1 => move_rows(&self.lib).get(self.sel[1]).and_then(|r| r.1),
+            _ => None,
+        };
+        if let Some(mv) = mv {
+            self.on_stage(g, mv, clock, self.tab == 1);
+        }
+    }
+
+    /// Which of a move's instructions stands under it: they take turns.
+    fn step_now(&self, clock: f32) -> usize {
+        if self.tab == 0 && matches!(self.screen, Screen::Home) { 0 } else { (clock / 4.0) as usize }
+    }
+
+    fn on_stage(&self, g: &mut Gfx, mv: usize, clock: f32, full: bool) {
+        let (x, y, w, h) = STAGE;
+        let fit = move_fit(&self.lib, mv, 1, x, y, w, h).round(self.turned);
+        draw_move(g, &self.lib, mv, 1, &fit, clock / self.lib.moves[mv].tempo, clock, 1.0, full);
+    }
+
+    /// The words under the person: a name, a line in the workout's colour, and what to do.
+    fn words(&self, g: &mut Gfx, name: &str, line: &str, about: &str, c: u32) {
+        let (x, y, w, h) = STAGE;
+        let (x, w, y) = (x + 16.0, w - 16.0, y + h);
+        let n = g.fit(F::Bold, size::TITLE3, name, w);
+        g.text(F::Bold, size::TITLE3, &n, x, y + 34.0, color::WHITE, Align::Left);
+        let l = g.fit(F::Semi, size::CAPTION, line, w);
+        g.text(F::Semi, size::CAPTION, &l, x, y + 70.0, c, Align::Left);
+        for (j, t) in wd::wrap(g, F::Med, size::CAPTION, about, w, 3).iter().enumerate() {
+            g.text(F::Med, size::CAPTION, t, x, y + 108.0 + j as f32 * 31.0, 0xddffffff, Align::Left);
         }
     }
 
     fn workouts_static(&self, g: &mut Gfx) {
-        for (i, rt) in self.lib.routines.iter().enumerate() {
-            let (x, y, w, h) = card_rect(i);
+        let (lx, ly, lw) = LIST;
+        let (n, sel, rh) = (self.lib.routines.len(), self.sel[0], 88.0);
+        let visible = 6usize;
+        let top = sel.saturating_sub(visible / 2).min(n.saturating_sub(visible));
+        for (i, rt) in self.lib.routines.iter().enumerate().skip(top).take(visible) {
+            let y = ly + (i - top) as f32 * rh;
             let c = self.lib.cats[rt.cat].color;
-            g.pill(x, y, w, h, 26.0, CARD);
-            g.vgradient(x + 1.0, y + 1.0, w - 2.0, 170.0, alpha(c, 0.18), alpha(c, 0.0));
-            if i == self.sel[0] {
-                g.focus(x, y, w, h, 26.0);
-            } else {
-                // resting cards: the move stands still
-                let mv = signature(&self.lib, i);
-                let fit = move_fit(&self.lib, mv, 1, x + 20.0, y + 14.0, w - 40.0, 150.0);
-                draw_move(g, &self.lib, mv, 1, fit, 0.3, 0.0, 0.55, false);
+            if i == sel {
+                g.pill(lx, y + 3.0, lw, rh - 6.0, 24.0, 0x24ffffff);
             }
+            g.circle(lx + 30.0, y + rh / 2.0, 7.0, c);
+            let name = g.fit(F::Semi, size::BODY, &rt.name, lw - 80.0);
+            g.text(F::Semi, size::BODY, &name, lx + 56.0, y + 39.0, color::WHITE, Align::Left);
             let mins = (self.lib.routine_secs(rt) as f32 / 60.0).round() as u32;
-            g.text(F::Bold, 23.0, &g.fit(F::Bold, 23.0, &rt.name, w - 36.0), x + 18.0, y + h - 58.0, color::WHITE, Align::Left);
-            g.text(F::Med, 15.0, &g.fit(F::Med, 15.0, &rt.tagline, w - 36.0), x + 18.0, y + h - 34.0, GREY, Align::Left);
-            let tag = format!("{} min · {} moves", mins, rt.steps.len());
-            g.text(F::Bold, 14.0, &tag.to_uppercase(), x + 18.0, y + h - 12.0, c, Align::Left);
-            let cat = &self.lib.cats[rt.cat].name;
-            let cw = g.fonts.width(F::Bold, 12.0, &cat.to_uppercase()) + 20.0;
-            g.pill(x + w - cw - 14.0, y + 14.0, cw, 24.0, 12.0, alpha(c, 0.22));
-            g.text(F::Bold, 12.0, &cat.to_uppercase(), x + w - cw / 2.0 - 14.0, y + 31.0, c, Align::Center);
+            g.text(F::Med, size::CAPTION, &format!("{mins} min · {} moves", rt.steps.len()), lx + 56.0, y + 72.0, GREY, Align::Left);
         }
+        let rt = &self.lib.routines[sel];
+        let cat = &self.lib.cats[rt.cat];
+        self.words(g, &rt.name, &cat.name, &rt.tagline, cat.color);
     }
 
     fn moves_static(&self, g: &mut Gfx) {
         let rows = move_rows(&self.lib);
-        let (lx, ly, lw, rh) = (48.0, 168.0, 430.0, 44.0);
-        let visible = 12usize;
-        let sel = self.sel[1];
+        let (lx, ly, lw) = LIST;
+        let (sel, rh, visible) = (self.sel[1], 58.0, 9usize);
         let top = sel.saturating_sub(visible / 2).min(rows.len().saturating_sub(visible));
-        g.pill(lx, ly - 8.0, lw, visible as f32 * rh + 16.0, 24.0, CARD);
         for (k, (c, mv)) in rows.iter().enumerate().skip(top).take(visible) {
             let y = ly + (k - top) as f32 * rh;
             let col = self.lib.cats[*c].color;
-            match mv {
-                None => {
-                    g.text(F::Bold, 14.0, &self.lib.cats[*c].name.to_uppercase(), lx + 22.0, y + 30.0, col, Align::Left);
-                }
-                Some(m) => {
-                    let m = &self.lib.moves[*m];
-                    if k == sel {
-                        g.pill(lx + 8.0, y + 2.0, lw - 16.0, rh - 4.0, 14.0, 0x24ffffff);
-                    }
-                    g.circle(lx + 30.0, y + rh / 2.0, 5.0, col);
-                    g.text(F::Semi, 19.0, &m.name, lx + 48.0, y + 29.0, color::WHITE, Align::Left);
-                    if m.bell != figure::Bell::None {
-                        g.text(F::Med, 13.0, if m.hard { "ADVANCED" } else { "BELL" }, lx + lw - 22.0, y + 28.0, if m.hard { color::RED } else { GREY }, Align::Right);
-                    }
-                }
+            let Some(m) = mv else {
+                g.text(F::Bold, size::CAPTION, &self.lib.cats[*c].name, lx + 20.0, y + 40.0, col, Align::Left);
+                continue;
+            };
+            let m = &self.lib.moves[*m];
+            if k == sel {
+                g.pill(lx, y + 2.0, lw, rh - 4.0, 20.0, 0x24ffffff);
+            }
+            let room = if m.hard { 130.0 } else { 0.0 };
+            let name = g.fit(F::Semi, size::BODY, &m.name, lw - 44.0 - room);
+            g.text(F::Semi, size::BODY, &name, lx + 20.0, y + 40.0, color::WHITE, Align::Left);
+            if m.hard {
+                g.text(F::Med, size::CAPTION, "Harder", lx + lw - 20.0, y + 39.0, GREY, Align::Right);
             }
         }
-        // the panel on the right
-        let (px, py, pw, ph) = (500.0, 160.0, CW - 548.0, 540.0);
-        g.pill(px, py, pw, ph, 28.0, CARD);
         if let Some(mv) = rows.get(sel).and_then(|r| r.1) {
             let m = &self.lib.moves[mv];
-            let col = self.lib.cats[m.cat].color;
-            let y0 = py + 330.0;
-            g.text(F::Bold, 28.0, &m.name, px + 24.0, y0 + 10.0, color::WHITE, Align::Left);
-            g.text(F::Semi, 16.0, &m.muscles, px + 24.0, y0 + 36.0, col, Align::Left);
-            let mut y = y0 + 70.0;
-            for (n, s) in m.steps.iter().enumerate() {
-                g.circle(px + 36.0, y - 6.0, 12.0, alpha(col, 0.22));
-                g.text(F::Bold, 14.0, &(n + 1).to_string(), px + 36.0, y - 1.0, col, Align::Center);
-                for (j, line) in wd::wrap(g, F::Med, 17.0, s, pw - 84.0, 2).iter().enumerate() {
-                    g.text(F::Med, 17.0, line, px + 58.0, y + j as f32 * 21.0, 0xddffffff, Align::Left);
-                }
-                y += 46.0;
-            }
+            let step = m.steps.get(self.step_now(self.clock.elapsed().as_secs_f32()) % m.steps.len().max(1)).cloned().unwrap_or_default();
+            self.words(g, &m.name, &m.muscles, &step, self.lib.cats[m.cat].color);
         }
     }
 
@@ -917,8 +984,7 @@ impl App {
         g.circle(x + 150.0, y + 104.0, 70.0, alpha(color::ORANGE, 0.12));
         g.arc(x + 150.0, y + 104.0, 70.0, -1.5708, -1.5708 + std::f32::consts::TAU * (st.min(7) as f32 / 7.0).max(0.01), 10.0, color::ORANGE);
         g.text(F::Bold, 64.0, &st.to_string(), x + 150.0, y + 126.0, color::WHITE, Align::Center);
-        g.text(F::Bold, 18.0, if st == 1 { "day streak" } else { "day streak" }, x + 150.0, y + 210.0, color::ORANGE, Align::Center);
-        g.text(F::Med, 14.0, "a week fills the ring", x + 150.0, y + 234.0, GREY, Align::Center);
+        g.text(F::Bold, size::CAPTION, "day streak", x + 150.0, y + 210.0, color::ORANGE, Align::Center);
         // totals
         let mins: u32 = h.iter().map(|s| s.secs).sum::<u32>() / 60;
         let kcal: u32 = h.iter().map(|s| s.kcal).sum();
@@ -927,110 +993,97 @@ impl App {
         for (i, (v, l)) in tiles.iter().enumerate() {
             let (tx, ty) = (x + (i % 2) as f32 * 155.0, y + 266.0 + (i / 2) as f32 * 112.0);
             g.pill(tx, ty, 145.0, 100.0, 24.0, CARD);
-            g.text(F::Bold, 34.0, v, tx + 18.0, ty + 52.0, color::WHITE, Align::Left);
-            g.text(F::Semi, 15.0, l, tx + 18.0, ty + 80.0, GREY, Align::Left);
+            g.text(F::Bold, 34.0, v, tx + 18.0, ty + 46.0, color::WHITE, Align::Left);
+            g.text(F::Semi, size::CAPTION, l, tx + 18.0, ty + 82.0, GREY, Align::Left);
         }
         // the last 7 days
         let (bx, by, bw, bh) = (372.0, 168.0, CW - 420.0, 250.0);
         g.pill(bx, by, bw, bh, 28.0, CARD);
-        g.text(F::Bold, 20.0, "Last 7 days", bx + 24.0, by + 38.0, color::WHITE, Align::Left);
+        g.text(F::Bold, size::CAPTION, "Last 7 days", bx + 24.0, by + 38.0, color::WHITE, Align::Left);
         let per: Vec<u32> = (0..7).map(|k| h.iter().filter(|s| day_of(s.when) == today - 6 + k).map(|s| s.secs).sum::<u32>() / 60).collect();
         let most = per.iter().copied().max().unwrap_or(0).max(10) as f32;
         let names = ["S", "M", "T", "W", "T", "F", "S"];
         for (k, m) in per.iter().enumerate() {
             let cx = bx + 50.0 + k as f32 * (bw - 100.0) / 6.0;
-            let full = 140.0;
+            let full = 128.0;
             let hgt = (*m as f32 / most * full).max(6.0);
             g.pill(cx - 14.0, by + 66.0, 28.0, full, 14.0, 0x14ffffff);
             g.pill(cx - 14.0, by + 66.0 + full - hgt, 28.0, hgt, 14.0, if *m > 0 { color::GREEN } else { color::FILL });
             let wd_ix = ((today - 6 + k as i64 + 4).rem_euclid(7)) as usize; // 1970-01-01 was a Thursday
-            g.text(F::Bold, 14.0, names[wd_ix], cx, by + 232.0, if k == 6 { color::WHITE } else { GREY }, Align::Center);
+            g.text(F::Bold, size::CAPTION, names[wd_ix], cx, by + 234.0, if k == 6 { color::WHITE } else { GREY }, Align::Center);
         }
         // recent sessions
         let (rx, ry, rw) = (372.0, 434.0, CW - 420.0);
         g.pill(rx, ry, rw, 266.0, 28.0, CARD);
-        g.text(F::Bold, 20.0, "Recent", rx + 24.0, ry + 38.0, color::WHITE, Align::Left);
+        g.text(F::Bold, size::CAPTION, "Recent", rx + 24.0, ry + 38.0, color::WHITE, Align::Left);
         if h.is_empty() {
-            g.text(F::Med, 17.0, "Finished workouts show up here.", rx + 24.0, ry + 80.0, GREY, Align::Left);
+            g.text(F::Med, size::CAPTION, "Finished workouts show up here.", rx + 24.0, ry + 80.0, GREY, Align::Left);
         }
-        for (k, s) in h.iter().rev().take(4).enumerate() {
-            let y = ry + 80.0 + k as f32 * 46.0;
+        for (k, s) in h.iter().rev().take(3).enumerate() {
+            let y = ry + 84.0 + k as f32 * 66.0;
             let ago = today - day_of(s.when);
             let when = match ago {
                 0 => "Today".to_string(),
                 1 => "Yesterday".to_string(),
                 n => format!("{n} days ago"),
             };
-            g.text(F::Semi, 18.0, &g.fit(F::Semi, 18.0, &s.name, rw - 260.0), rx + 24.0, y, color::WHITE, Align::Left);
-            g.text(F::Med, 14.0, &when, rx + 24.0, y + 20.0, GREY, Align::Left);
-            g.text(F::Semi, 16.0, &format!("{} min · {} kcal", (s.secs + 30) / 60, s.kcal), rx + rw - 24.0, y + 8.0, DIM, Align::Right);
+            g.text(F::Semi, size::CAPTION, &g.fit(F::Semi, size::CAPTION, &s.name, rw - 48.0), rx + 24.0, y, color::WHITE, Align::Left);
+            g.text(F::Med, size::CAPTION, &when, rx + 24.0, y + 30.0, GREY, Align::Left);
+            g.text(F::Semi, size::CAPTION, &format!("{} min · {} kcal", (s.secs + 30) / 60, s.kcal), rx + rw - 24.0, y + 30.0, DIM, Align::Right);
         }
     }
 
     fn draw_routine(&mut self, g: &mut Gfx, sys: &saranpod_ui::sys::Sys, r: usize, sel: usize, clock: f32) {
         let ready = self.coach.ready_count(&self.warming);
-        let key = format!("rt{r}:{sel}:{}", ready * 10 / self.warming.len().max(1));
+        let step = self.step_now(clock);
+        let key = format!("rt{r}:{sel}:{step}:{}", ready * 10 / self.warming.len().max(1));
         let color = self.color();
         self.static_layer(g, key, |a, g| {
             backdrop(g, color);
             let rt = &a.lib.routines[r];
+            a.header(g, sys, &rt.name, "");
             let mins = (a.lib.routine_secs(rt) as f32 / 60.0).round();
-            a.header(g, sys, &rt.name, &format!("{} · about {} min", rt.tagline, mins));
-            // the figure card (left)
-            let (fx, fy, fw, fh) = (48.0, 168.0, 420.0, 532.0);
-            g.pill(fx, fy, fw, fh, 28.0, CARD);
+            g.text(F::Semi, size::CAPTION, &format!("About {mins} min"), CW - 48.0, 112.0, DIM, Align::Right);
             let m = &a.lib.moves[rt.steps[sel].mv];
             let c = a.lib.cats[m.cat].color;
-            g.text(F::Bold, 26.0, &g.fit(F::Bold, 26.0, &m.name, fw - 48.0), fx + 24.0, fy + 392.0, color::WHITE, Align::Left);
-            g.text(F::Semi, 15.0, &m.muscles, fx + 24.0, fy + 418.0, c, Align::Left);
-            for (j, line) in wd::wrap(g, F::Med, 17.0, &m.cue, fw - 48.0, 4).iter().enumerate() {
-                g.text(F::Med, 17.0, line, fx + 24.0, fy + 452.0 + j as f32 * 22.0, 0xccffffff, Align::Left);
-            }
-            // the steps (right)
-            let (lx, ly, lw) = (488.0, 168.0, CW - 536.0);
-            let rh = 46.0;
-            let n = rt.steps.len();
-            let visible = 9usize;
+            a.words(g, &m.name, &m.muscles, m.steps.get(step % m.steps.len().max(1)).map(String::as_str).unwrap_or(""), c);
+            // the steps
+            let (lx, ly, lw) = LIST;
+            let (rh, visible, n) = (54.0, 7usize, rt.steps.len());
             let top = sel.saturating_sub(visible / 2).min(n.saturating_sub(visible));
-            g.pill(lx, ly, lw, visible.min(n) as f32 * rh + 20.0, 28.0, CARD);
             for (k, s) in rt.steps.iter().enumerate().skip(top).take(visible) {
-                let y = ly + 10.0 + (k - top) as f32 * rh;
+                let y = ly + (k - top) as f32 * rh;
                 let mv = &a.lib.moves[s.mv];
                 if k == sel {
-                    g.pill(lx + 8.0, y + 2.0, lw - 16.0, rh - 4.0, 16.0, 0x24ffffff);
+                    g.pill(lx, y + 2.0, lw, rh - 4.0, 20.0, 0x24ffffff);
                 }
-                g.text(F::Bold, 15.0, &format!("{}", k + 1), lx + 32.0, y + 29.0, GREY, Align::Center);
-                g.text(F::Semi, 19.0, &g.fit(F::Semi, 19.0, &mv.name, lw - 200.0), lx + 56.0, y + 30.0, color::WHITE, Align::Left);
-                let amt = if s.reps > 0 {
-                    let each = if mv.sided { "/side" } else { "" };
-                    if s.sets > 1 { format!("{} × {}{each}", s.sets, s.reps) } else { format!("{}{each}", s.reps) }
-                } else {
-                    mmss(s.secs as f32)
+                let amt = match (s.reps, s.sets) {
+                    (0, _) => mmss(s.secs as f32),
+                    (n, 1) => format!("{n}{}", if mv.sided { " a side" } else { "" }),
+                    (n, sets) => format!("{sets} × {n}{}", if mv.sided { " a side" } else { "" }),
                 };
-                g.text(F::Bold, 17.0, &amt, lx + lw - 24.0, y + 30.0, a.lib.cats[mv.cat].color, Align::Right);
+                let aw = g.fonts.width(F::Semi, size::CAPTION, &amt);
+                let name = g.fit(F::Semi, size::CAPTION, &mv.name, lw - 56.0 - aw);
+                g.text(F::Semi, size::CAPTION, &name, lx + 20.0, y + 37.0, color::WHITE, Align::Left);
+                g.text(F::Semi, size::CAPTION, &amt, lx + lw - 20.0, y + 37.0, a.lib.cats[mv.cat].color, Align::Right);
             }
-            // the start button and the voice getting ready
-            let by = ly + visible.min(n) as f32 * rh + 40.0;
-            g.pill(lx, by, lw, 64.0, 32.0, c);
-            g.play(lx + 44.0, by + 32.0, 22.0, color::BLACK);
-            g.text(F::Bold, 24.0, "Start workout", lx + lw / 2.0 + 14.0, by + 41.0, color::BLACK, Align::Center);
+            // the start button, and whether the voice is ready
+            let by = ly + visible as f32 * rh + 18.0;
+            g.pill(lx, by, lw, 72.0, 36.0, color);
+            g.play(lx + 48.0, by + 36.0, 24.0, color::BLACK);
+            g.text(F::Bold, size::BODY, "Start workout", lx + lw / 2.0 + 14.0, by + 47.0, color::BLACK, Align::Center);
             let total = a.warming.len().max(1);
-            let note = if !a.coach.has_voice() {
-                "No coach voice on this card: beeps will count for you".to_string()
+            let note = if !a.coach.has_voice() || ready < total {
+                "Beeps count where the voice can't".to_string()
             } else if !a.cfg.voice {
-                "Coach voice is off (Settings)".to_string()
-            } else if ready < total {
-                format!("The voice pack is missing {} of this workout's phrases: beeps fill in", total - ready)
+                "Coach voice is off".to_string()
             } else {
                 "Coach voice ready".to_string()
             };
-            g.text(F::Med, 15.0, &note, lx + lw / 2.0, by + 92.0, GREY, Align::Center);
-            hint_row(g, &[("B", "Back")], &[("A", "Start"), ("Y", "Hear how")]);
+            g.text(F::Med, size::CAPTION, &note, lx + lw / 2.0, by + 110.0, GREY, Align::Center);
+            hint_row(g, &[("B", "Back")], &[("A", "Start"), ("Y", "Hear how"), ("◀ ▶", "Turn")]);
         });
-        let mv = self.lib.routines[r].steps[sel].mv;
-        let fit = move_fit(&self.lib, mv, 1, 68.0, 180.0, 380.0, 340.0);
-        let m = &self.lib.moves[mv];
-        draw_move(g, &self.lib, mv, 1, fit, clock / m.tempo, clock, 1.0, true);
+        self.on_stage(g, self.lib.routines[r].steps[sel].mv, clock, true);
     }
 
     fn draw_play(&mut self, g: &mut Gfx, clock: f32) {
@@ -1051,10 +1104,10 @@ impl App {
         // the figure: the move being done, or the next one while resting
         let side = b.side.max(1);
         let need = (b.mv, side);
-        if p.fit.map(|f| (f.0, f.1)) != Some(need) {
-            p.fit = Some((b.mv, side, move_fit(lib, b.mv, side, 30.0, 90.0, 520.0, 570.0)));
+        if p.fit.as_ref().map(|f| (f.0, f.1)) != Some(need) {
+            p.fit = Some((b.mv, side, move_fit(lib, b.mv, side, 24.0, 40.0, 550.0, 630.0)));
         }
-        let fit = p.fit.unwrap().2;
+        let fit = &p.fit.as_ref().unwrap().2.clone().round(self.turned);
         let t = match p.phase {
             Phase::Work if p.paused.is_none() => e / m.tempo,
             Phase::Work => e / m.tempo,
@@ -1066,13 +1119,13 @@ impl App {
         // right side
         let rx = 590.0;
         let (label, lc) = match p.phase {
-            Phase::Ready => ("GET READY", color::YELLOW),
-            Phase::Work => ("WORK", col),
-            Phase::Rest => ("REST · NEXT UP", color::GRAY),
+            Phase::Ready => ("Get ready", color::YELLOW),
+            Phase::Work => ("Go", col),
+            Phase::Rest => ("Rest · next up", color::GRAY),
         };
-        chip(g, rx, 64.0, label, alpha(lc, 0.22), lc);
-        let name = g.fit(F::Bold, 40.0, &m.name, CW - rx - 40.0);
-        g.text(F::Bold, 40.0, &name, rx, 148.0, color::WHITE, Align::Left);
+        chip(g, rx, 50.0, label, alpha(lc, 0.22), lc);
+        let name = g.fit(F::Bold, size::TITLE2, &m.name, CW - rx - 40.0);
+        g.text(F::Bold, size::TITLE2, &name, rx, 148.0, color::WHITE, Align::Left);
         let mut sub = vec![];
         if b.sets > 1 {
             sub.push(format!("Set {} of {}", b.set, b.sets));
@@ -1081,7 +1134,7 @@ impl App {
             sub.push(if b.side == 1 { "First side".into() } else { "Second side".into() });
         }
         sub.push(amount_text(&b, lib).replace(" each side", ""));
-        g.text(F::Semi, 20.0, &sub.join(" · "), rx, 182.0, DIM, Align::Left);
+        g.text(F::Semi, size::CAPTION, &sub.join(" · "), rx, 186.0, DIM, Align::Left);
 
         // the ring
         let (cx, cy, r) = (rx + 190.0, 364.0, 128.0);
@@ -1097,7 +1150,7 @@ impl App {
                 g.circle(cx, cy, r * (0.62 + 0.38 * s), alpha(col, 0.22));
                 g.ring(cx, cy, r * (0.62 + 0.38 * s), 3.0, col);
                 g.text(F::Bold, 44.0, if ph < 0.5 { "In" } else { "Out" }, cx, cy + 4.0, color::WHITE, Align::Center);
-                g.text(F::Semi, 18.0, &format!("{} left", mmss(len - e)), cx, cy + 40.0, DIM, Align::Center);
+                g.text(F::Semi, size::CAPTION, &format!("{} left", mmss(len - e)), cx, cy + 40.0, DIM, Align::Center);
             }
             Phase::Work if !b.timed => {
                 g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 20.0, 0x1fffffff);
@@ -1110,7 +1163,7 @@ impl App {
                     g.circle(cx + (r + 26.0) * a.cos(), cy + (r + 26.0) * a.sin(), 3.0, if k < p.count { col } else { color::FILL });
                 }
                 g.text(F::Bold, 104.0, &p.count.to_string(), cx, cy + 34.0, color::WHITE, Align::Center);
-                g.text(F::Semi, 20.0, &format!("of {}", b.amount), cx, cy + 70.0, DIM, Align::Center);
+                g.text(F::Semi, size::CAPTION, &format!("of {}", b.amount), cx, cy + 70.0, DIM, Align::Center);
             }
             _ => {
                 g.arc(cx, cy, r, 0.0, std::f32::consts::TAU, 20.0, 0x1fffffff);
@@ -1124,27 +1177,28 @@ impl App {
                     Phase::Ready => "starting in",
                     Phase::Rest => "rest",
                 };
-                g.text(F::Semi, 20.0, small, cx, cy + 70.0, DIM, Align::Center);
+                g.text(F::Semi, size::CAPTION, small, cx, cy + 70.0, DIM, Align::Center);
             }
         }
 
         // the tip, and what comes next
         let tip = if p.phase == Phase::Work { m.steps.get(1).cloned().unwrap_or_default() } else { m.cue.clone() };
-        for (j, line) in wd::wrap(g, F::Med, 19.0, &tip, CW - rx - 48.0, 3).iter().enumerate() {
-            g.text(F::Med, 19.0, line, rx, 556.0 + j as f32 * 25.0, 0xccffffff, Align::Left);
+        for (j, line) in wd::wrap(g, F::Med, size::CAPTION, &tip, CW - rx - 40.0, 3).iter().enumerate() {
+            g.text(F::Med, size::CAPTION, line, rx, 554.0 + j as f32 * 31.0, 0xccffffff, Align::Left);
         }
         if p.phase == Phase::Work {
             if let Some(nb) = p.blocks.get(p.i + 1) {
                 let nm = &lib.moves[nb.mv];
-                let t = if nb.mv == b.mv { format!("Next · {} (rest {} s)", if nb.side == 2 { "other side" } else { "next set" }, b.rest) } else { format!("Next · {}", nm.name) };
-                g.text(F::Semi, 17.0, &t, rx, 652.0, GREY, Align::Left);
+                let t = if nb.mv == b.mv { format!("Next · {}", if nb.side == 2 { "other side" } else { "next set" }) } else { format!("Next · {}", nm.name) };
+                let t = g.fit(F::Semi, size::CAPTION, &t, CW - rx - 40.0);
+                g.text(F::Semi, size::CAPTION, &t, rx, 660.0, GREY, Align::Left);
             } else {
-                g.text(F::Semi, 17.0, "Last one. Finish strong!", rx, 652.0, color::GREEN, Align::Left);
+                g.text(F::Semi, size::CAPTION, "Last one. Finish strong!", rx, 660.0, color::GREEN, Align::Left);
             }
         }
 
         // the whole workout: a bar of blocks, time gone and time left
-        let (bx, by, bw) = (48.0, 690.0, CW - 96.0);
+        let (bx, by, bw) = (48.0, 692.0, CW - 96.0);
         let n = p.blocks.len() as f32;
         let gap = 3.0;
         let seg = (bw - gap * (n - 1.0)) / n;
@@ -1153,14 +1207,14 @@ impl App {
             let c = if k < p.i { col } else if k == p.i { color::WHITE } else { color::FILL2 };
             g.pill(x, by, seg.max(2.0), 6.0, 3.0, c);
         }
-        g.text(F::Semi, 16.0, &format!("{}  ·  {}", p.name, mmss(p.total_secs())), bx, by + 32.0, DIM, Align::Left);
-        g.text(F::Semi, 16.0, &format!("about {} left", mmss((p.left_secs(lib) / 10.0).round() * 10.0)), bx + bw, by + 32.0, DIM, Align::Right);
+        g.text(F::Semi, size::CAPTION, &format!("{}  ·  {}", p.name, mmss(p.total_secs())), bx, by + 40.0, DIM, Align::Left);
+        g.text(F::Semi, size::CAPTION, &format!("about {} left", mmss((p.left_secs(lib) / 10.0).round() * 10.0)), bx + bw, by + 40.0, DIM, Align::Right);
 
         // overlays
         if p.paused.is_some() {
             g.rect(0.0, 0.0, W as f32, H as f32, 0xb0000000);
             g.text(F::Bold, 64.0, "Paused", W as f32 / 2.0, 340.0, color::WHITE, Align::Center);
-            g.text(F::Med, 20.0, "Take your time. Water, breathe, then carry on.", W as f32 / 2.0, 384.0, DIM, Align::Center);
+            g.text(F::Med, size::CAPTION, "Take your time. Water, breathe, then carry on.", W as f32 / 2.0, 384.0, DIM, Align::Center);
             hint_row(g, &[("B", "End")], &[("L1", "Again"), ("R1", "Skip"), ("A", "Resume")]);
         } else if p.quit.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
             wd::toast(g, "Press B again to end the workout");
@@ -1192,14 +1246,14 @@ impl App {
         }
         g.text(F::Bold, 44.0, if complete { "Workout complete" } else { "Good effort" }, cx, cy + 190.0, color::WHITE, Align::Center);
         let line = if streak > 1 { format!("{} · {streak} day streak", s.name) } else { s.name.clone() };
-        g.text(F::Semi, 20.0, &line, cx, cy + 224.0, DIM, Align::Center);
+        g.text(F::Semi, size::CAPTION, &line, cx, cy + 224.0, DIM, Align::Center);
         let tiles = [(mmss(s.secs as f32), "time"), (s.reps.to_string(), "reps"), (s.kcal.to_string(), "kcal")];
         let tw = 200.0;
         for (i, (v, l)) in tiles.iter().enumerate() {
             let x = cx - 1.5 * tw - 20.0 + i as f32 * (tw + 20.0);
             g.pill(x, cy + 260.0, tw, 104.0, 26.0, CARD);
             g.text(F::Bold, 38.0, v, x + tw / 2.0, cy + 316.0, color::WHITE, Align::Center);
-            g.text(F::Semi, 15.0, l, x + tw / 2.0, cy + 344.0, GREY, Align::Center);
+            g.text(F::Semi, size::CAPTION, l, x + tw / 2.0, cy + 344.0, GREY, Align::Center);
         }
         hint_row(g, &[("B", "Home")], &[("A", "See activity")]);
     }
@@ -1215,7 +1269,7 @@ impl App {
         let key = format!("set{sel}:{}:{}:{}:{}:{}:{}", self.cfg.voice, self.cfg.telugu, self.cfg.beeps, self.cfg.bell, self.cfg.weight, ready);
         self.static_layer(g, key, |a, g| {
             backdrop(g, color::GRAY);
-            a.header(g, sys, "Settings", "Fitness");
+            a.header(g, sys, "Settings", "");
             let rows: [(&str, String, &str); 6] = [
                 ("Coach voice", if a.cfg.voice { "On".into() } else { "Off".into() }, "Says each move and counts your reps"),
                 ("Count in", if a.cfg.telugu { "Telugu".into() } else { "English".into() }, "The language for counting reps"),
@@ -1225,22 +1279,25 @@ impl App {
                 (
                     "Voice pack",
                     format!("{ready} of {total}"),
-                    "The coach's phrases, made with Saran's voices",
+                    "Phrases the coach can say",
                 ),
             ];
-            let (x, y0, w, rh) = (48.0, 170.0, CW - 96.0, 78.0);
+            let (x, y0, w, rh) = (48.0, 160.0, CW - 96.0, 72.0);
             g.pill(x, y0, w, rows.len() as f32 * rh + 16.0, 28.0, CARD);
             for (i, (name, val, about)) in rows.iter().enumerate() {
                 let y = y0 + 8.0 + i as f32 * rh;
                 if i == sel {
                     g.pill(x + 8.0, y + 2.0, w - 16.0, rh - 4.0, 20.0, 0x24ffffff);
                 }
-                g.text(F::Semi, 22.0, name, x + 30.0, y + 36.0, color::WHITE, Align::Left);
-                g.text(F::Med, 15.0, about, x + 30.0, y + 60.0, GREY, Align::Left);
-                g.text(F::Bold, 20.0, val, x + w - 60.0, y + 46.0, color::WHITE, Align::Right);
+                g.text(F::Semi, size::CAPTION, name, x + 30.0, y + 32.0, color::WHITE, Align::Left);
+                g.text(F::Med, size::CAPTION, about, x + 30.0, y + 61.0, GREY, Align::Left);
+                g.text(F::Bold, size::CAPTION, val, x + w - 60.0, y + 45.0, color::WHITE, Align::Right);
                 g.chevron(x + w - 36.0, y + rh / 2.0, 0x88ffffff);
             }
-            g.text(F::Med, 15.0, "Gentle lymph moves are safe for most people. If you have swelling, heart or kidney trouble, ask your doctor first.", W as f32 / 2.0, 680.0, GREY, Align::Center);
+            let safe = "Go gently. With swelling, heart or kidney trouble, or a new hip or knee, ask your doctor first.";
+            for (j, t) in wd::wrap(g, F::Med, size::CAPTION, safe, w - 20.0, 2).iter().enumerate() {
+                g.text(F::Med, size::CAPTION, t, x + 10.0, 646.0 + j as f32 * 31.0, GREY, Align::Left);
+            }
             hint_row(g, &[("B", "Done")], &[("◀ ▶", "Change")]);
         });
     }
@@ -1254,14 +1311,6 @@ fn try_steps(lib: &Library, mv: usize) -> Vec<Step> {
     s.sets = if m.breath || s.reps == 0 { 1 } else { 2 };
     s.rest = s.rest.max(20);
     vec![s]
-}
-
-fn card_rect(i: usize) -> (f32, f32, f32, f32) {
-    let gap = 20.0;
-    let (w, h) = (((wd::RAIL_EDGE - 48.0 - 2.0 * gap) / 3.0).floor(), 252.0); // three beside the rail
-    let x = 48.0 + (i % 3) as f32 * (w + gap);
-    let y = 170.0 + (i / 3) as f32 * (h + gap);
-    (x, y, w, h)
 }
 
 /// Every phrase the coach can say: (language, text). `saran-fit --phrases` prints them for
@@ -1298,12 +1347,12 @@ fn selftest() {
         for side in [1u8, 2] {
             say(&format!("move {} side {side}: fit", m.id));
             let fit = move_fit(&lib, i, side, 30.0, 96.0, 520.0, 590.0);
-            say(&format!("  k={} ox={} oy={}", fit.k, fit.ox, fit.oy));
+            say(&format!("  {:?}", fit.cam));
             for k in 0..12 {
                 let t = k as f32 / 12.0;
                 let p = figure::at(&m.frames_for(side), t);
                 say(&format!("  t={t:.2} {:?}", p));
-                draw_move(&mut g, &lib, i, side, fit, t, t * 3.0, 1.0, true);
+                draw_move(&mut g, &lib, i, side, &fit, t, t * 3.0, 1.0, true);
             }
         }
     }
@@ -1317,7 +1366,12 @@ fn main() {
         }
         return;
     }
-    if std::env::args().any(|a| a == "--selftest") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--picture") {
+        picture(&args[2..]);
+        return;
+    }
+    if args.iter().any(|a| a == "--selftest") {
         selftest();
         return;
     }
@@ -1338,6 +1392,8 @@ fn main() {
         toast: None,
         warming: vec![],
         done_at: None,
+        turn: 0.0,
+        turned: 0.0,
     };
     // the counts, made early so the first workout already has them
     loop {

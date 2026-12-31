@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 for L in en te; do
 	M=$VOICES/en_US-lessac-medium.onnx
 	[ $L = te ] && M=$VOICES/te_IN-padmavathi-medium.onnx
-	awk -F'\t' -v L=$L -v O="$OUT" '$2==L {t=$3; gsub(/\\/,"\\\\",t); gsub(/"/,"\\\"",t); printf "{\"text\": \"%s\", \"output_file\": \"%s/%s.wav\"}\n", t, O, $1}' "$LIST" |
+	awk -F'\t' -v L=$L -v O="$OUT" '$2==L {t=$3; gsub(/90\/90/,"ninety ninety",t); gsub(/\\/,"\\\\",t); gsub(/"/,"\\\"",t); printf "{\"text\": \"%s\", \"output_file\": \"%s/%s.wav\"}\n", t, O, $1}' "$LIST" |
 		"$PIPER" -m "$M" --json-input --length_scale 0.92 --sentence_silence 0.15 >/dev/null 2>&1
 done
 ls "$OUT" | wc -l

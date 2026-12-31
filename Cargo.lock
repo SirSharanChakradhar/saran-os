@@ -2476,6 +2476,7 @@ dependencies = [
 name = "saran-fit"
 version = "1.0.0"
 dependencies = [
+ "image",
  "libc",
  "saranpod-ui",
  "serde_json",
