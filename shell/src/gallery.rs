@@ -9,7 +9,7 @@
 //! The Immich tab is the photo library on your own server (immich.rs): to look at, and to
 //! take a wallpaper from. X and Y go a year back and on. X (twice) on an open photo moves it to
 //! Immich's trash, when the key allows it.
-use saranpod_ui::design::size;
+use saranpod_ui::design::{self, size};
 use saranpod_ui::design::color;
 use saranpod_ui::widgets::hints_center;
 use saranpod_ui::gfx::{self, Align, F, Gfx, H, W};
@@ -155,6 +155,17 @@ fn when_text(secs: u64) -> String {
     let (.., h, mi) = civil(secs);
     let (h12, ap) = (if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" });
     format!("{} · {h12}:{mi:02} {ap}", day_text(secs))
+}
+
+/// A photo's day as a round: "DEC" over "24" (over the year, for one of another year).
+fn day_round(g: &mut Gfx, x: f32, y: f32, d: f32, when: u64) {
+    let (_, y0, m, day, ..) = civil(when);
+    let month = MON[(m - 1) as usize][..3].to_uppercase();
+    let c = if gfx::noir() { color::WHITE } else { saranpod_ui::theme::accent() };
+    g.circle(x + d / 2.0, y + d / 2.0, d / 2.0, color::FILL2);
+    let this_year = y0 == civil(now_secs()).1;
+    let over = if this_year { month } else { format!("{month} {:02}", y0 % 100) };
+    design::round_in(g, x, y, d, &design::Round::Over(&over, c, &day.to_string()));
 }
 
 /// Where a photo goes in the Bin.
@@ -617,16 +628,21 @@ impl Gallery {
             (Some((n, _)), _) => n.clone(),
             _ if cloud && count > 0 => {
                 let d = match (self.cloud.at(self.sel), self.cloud.month(self.sel)) {
-                    (Some(a), _) => day_text(a.when),
+                    (Some(_), _) => String::new(), // (its day is in the round)
                     (None, Some((y, m))) => format!("{} {y}", MON[(m.max(1) - 1).min(11)]),
                     _ => String::new(),
                 };
-                format!("{d} · {} of {count}", self.sel + 1)
+                format!("{d}{}{} of {count}", if d.is_empty() { "" } else { " · " }, self.sel + 1)
             }
-            (None, Some(p)) => format!("{} · {} of {}", day_text(p.when), self.sel + 1, shown.len()),
+            (None, Some(_)) => format!("{} of {}", self.sel + 1, shown.len()),
             (None, None) => String::new(),
         };
         g.text(F::Med, size::CAPTION, &sub, x0 + tw + 24.0, 136.0, 0xa6ffffff, Align::Left);
+        // the day of the photo in focus, at a glance
+        if let Some(when) = if cloud { self.cloud.at(self.sel).map(|a| a.when) } else { shown.get(self.sel).map(|p| p.when) } {
+            const D: f32 = 110.0; // (it ends above the tabs)
+            day_round(g, right - D, 57.0, D, when);
+        }
         // tabs: L1 / R1
         let mut tx = x0;
         for (i, t) in TABS.iter().enumerate() {
@@ -718,11 +734,14 @@ impl Gallery {
             None => p.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
         };
         let place = ["", "", "Screenshots", "Pictures", "Wallpapers", "Deleted"][p.tab];
-        g.text(F::Semi, size::BODY, &when_text(p.when), 44.0, H as f32 - 76.0, color::WHITE, Align::Left);
+        const D: f32 = 118.0;
+        day_round(g, 44.0, H as f32 - 30.0 - D, D, p.when);
+        let tx = 44.0 + D + 24.0;
+        g.text(F::Semi, size::BODY, &when_text(p.when), tx, H as f32 - 76.0, color::WHITE, Align::Left);
         let info = if cloud { format!("Immich · {} of {count}", self.sel + 1) } else { format!("{place} · {} of {count} · {:.1} MB", self.sel + 1, p.bytes as f32 / 1_048_576.0) };
-        g.text(F::Med, size::CAPTION, &info, 44.0, H as f32 - 42.0, 0xb3ffffff, Align::Left);
+        g.text(F::Med, size::CAPTION, &info, tx, H as f32 - 42.0, 0xb3ffffff, Align::Left);
         let nm = g.fit(F::Med, size::CAPTION, &name, 600.0);
-        g.text(F::Med, size::CAPTION, &nm, 44.0, H as f32 - 112.0, color::ON_ART2, Align::Left);
+        g.text(F::Med, size::CAPTION, &nm, tx, H as f32 - 112.0, color::ON_ART2, Align::Left);
         let ask = match (self.confirm.is_some(), cloud) {
             (false, _) => None,
             (true, true) => Some("Press X again to move it to Immich's trash"),

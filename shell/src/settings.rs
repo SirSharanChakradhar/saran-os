@@ -1876,6 +1876,55 @@ fn popup_button(g: &mut Gfx, rx: f32, cy: f32, text: &str, dot: Option<u32>, on:
 }
 
 /// The section list on the left.
+/// What a page is about, at a glance: rounds beside its title. They follow the sliders.
+fn facts(app: &App, name: &str) -> Vec<Fact> {
+    let st = saranpod_hw::load();
+    let ink = |c: u32| if gfx::noir() { color::WHITE } else { c };
+    let accent = ink(app.theme.accent);
+    let onoff = |glyph, on: bool| Fact::Mark(glyph, if on { accent } else { color::TEXT2 }, if on { "On" } else { "Off" }.into());
+    match name {
+        "Wi-Fi" => vec![onoff("wifi", st.wifi)],
+        "Bluetooth" => vec![onoff("bluetooth", st.bluetooth)],
+        "Sound" => vec![Fact::Gauge(st.volume() as f32 / saranpod_hw::VOLUME_MAX as f32, accent, "VOL", if st.mute { "Mute".into() } else { st.volume().to_string() })],
+        "Display" => vec![Fact::Gauge(st.brightness as f32 / saranpod_hw::BRIGHTNESS_MAX as f32, accent, "LIGHT", st.brightness.to_string())],
+        "Battery" => {
+            let (b, chg) = app.sys.battery();
+            let mut v = vec![Fact::Gauge(b as f32 / 100.0, ink(if chg || b > 20 { color::GREEN } else { color::RED }), "", b.to_string())];
+            if let Some(t) = bat("temp") {
+                v.insert(0, Fact::Over("TEMP", color::TEXT2, format!("{}°", t / 10)));
+            }
+            v
+        }
+        "About" if app.stats.sd_total > 0.0 => {
+            let used = (1.0 - app.stats.sd_free / app.stats.sd_total) as f32;
+            vec![Fact::Gauge(used, accent, "CARD", format!("{:.0}%", used * 100.0))]
+        }
+        _ => vec![],
+    }
+}
+
+enum Fact {
+    Gauge(f32, u32, &'static str, String),
+    Over(&'static str, u32, String),
+    Mark(&'static str, u32, String),
+}
+
+/// A round on a Settings page, and how much higher the title's band is with them.
+const FACT: f32 = 118.0;
+const FACT_BAND: f32 = FACT + 22.0;
+
+fn draw_facts(g: &mut Gfx, facts: &[Fact], right: f32, y: f32) {
+    use saranpod_ui::design::{round, Round, WGAP};
+    for (i, f) in facts.iter().rev().enumerate() {
+        let x = right - FACT - i as f32 * (FACT + WGAP);
+        round(g, x, y, FACT, &match f {
+            Fact::Gauge(p, c, over, t) => Round::Gauge(*p, *c, over, t),
+            Fact::Over(over, c, t) => Round::Over(over, *c, t),
+            Fact::Mark(gl, c, t) => Round::Mark(gl, *c, t),
+        });
+    }
+}
+
 fn sidebar(g: &mut Gfx, sx: f32, sy: f32, sw: f32, sh: f32, cat: usize, right: bool, accent: u32) {
     g.glass(sx, sy, sw, sh, 30.0);
     g.text(F::Bold, size::TITLE3, "Settings", sx + 24.0, sy + 50.0, color::WHITE, Align::Left);
@@ -1987,7 +2036,10 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let (ptop, pbot) = (sy, sy + sh);
     let rh = 64.0;
     // lay out, then scroll so the focused row stays in view
-    let mut y = 52.0;
+    let name = cats().get(cat).map(|c| c.0).unwrap_or("");
+    let rounds = facts(app, name);
+    let band = if rounds.is_empty() { 52.0 } else { FACT_BAND };
+    let mut y = band;
     let mut pos = vec![]; // (group y, group h, title y)
     for gr in &groups {
         let ty = y;
@@ -2011,7 +2063,9 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let oy = ptop - scroll;
     // scrolled up: what has left the top is not drawn (it would cover the status bar)
     if oy >= ptop - 2.0 {
-        g.text(F::Bold, size::TITLE2, cats().get(cat).map(|c| c.0).unwrap_or(""), px + 6.0, oy + 34.0, color::WHITE, Align::Left);
+        let (sz, base) = if rounds.is_empty() { (size::TITLE2, 34.0) } else { (size::TITLE1, FACT / 2.0 + 16.0) };
+        g.text(F::Bold, sz, name, px + 6.0, oy + base, color::WHITE, Align::Left);
+        draw_facts(g, &rounds, px + pw, oy);
     }
     let mut popup_at = None;
     for (gi, gr) in groups.iter().enumerate() {

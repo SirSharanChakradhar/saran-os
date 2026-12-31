@@ -255,6 +255,8 @@ fn header(g: &mut Gfx, app: &App) {
 
 /// Where the shelf's covers sit: size, gap, how many show.
 const SHELF_S: f32 = 176.0;
+/// Play and Shuffle on the album card.
+const HERO_D: f32 = 118.0;
 const SHELF_GAP: f32 = 22.0;
 
 pub fn draw_shelf(g: &mut Gfx, app: &mut App) {
@@ -270,37 +272,42 @@ pub fn draw_shelf(g: &mut Gfx, app: &mut App) {
         let img = app.cover(&h.cover, 300);
         let base = img.as_deref().map(gfx::avg_color).unwrap_or(color::NO_ART);
         // the card follows the Look (Liquid / Glass / Noir), tinted with the album's colour
-        let tint = color::tint(gfx::shade(base, 0.55));
+        // (light mode: a pale one, for its dark text)
+        let tint = color::tint(if saranpod_ui::mode::light() { gfx::lighten(base, 205) } else { gfx::shade(base, 0.55) });
         g.shadow(hx, hy, hw, hh, 28.0, 0.8);
         design::glass(g, hx, hy, hw, hh, 28.0, tint);
         let cs = hh - 44.0;
         g.shadow(hx + 22.0, hy + 22.0, cs, cs, 18.0, 1.0);
         cover(g, app, &h.cover, hx + 22.0, hy + 22.0, cs, 18.0, "album");
         let tx = hx + 22.0 + cs + 34.0;
-        let tw = hx + hw - 28.0 - tx;
+        let tw = hx + hw - 30.0 - 2.0 * HERO_D - 24.0 - 28.0 - tx;
         let playing = hero_playing(app);
-        g.text(F::Bold, size::CAPTION, if playing { "PLAYING" } else { "JUMP BACK IN" }, tx, hy + 58.0, color::ON_ART2, Align::Left);
+        g.text(F::Bold, size::CAPTION, if playing { "PLAYING" } else { "JUMP BACK IN" }, tx, hy + 60.0, color::ON_ART2, Align::Left);
         let t = clean(&h.title);
-        let tf = g.fit(F::Bold, size::TITLE1, &t, tw);
-        g.text(F::Bold, size::TITLE1, &tf, tx, hy + 118.0, color::WHITE, Align::Left);
-        let sf = g.fit(F::Med, size::BODY, &h.sub, tw);
-        g.text(F::Med, size::BODY, &sf, tx, hy + 160.0, color::GLYPH_DIM, Align::Left);
-        // Play and Shuffle
-        let by = hy + hh - 84.0;
+        // (a long name takes two lines)
+        let lines = wd::wrap(g, F::Bold, size::TITLE2, &t, tw, 2);
+        for (i, l) in lines.iter().enumerate() {
+            let l = g.fit(F::Bold, size::TITLE2, l, tw);
+            g.text(F::Bold, size::TITLE2, &l, tx, hy + 112.0 + i as f32 * 46.0, color::WHITE, Align::Left);
+        }
+        let sf = g.fit(F::Med, size::CAPTION, &h.sub, tw);
+        g.text(F::Med, size::CAPTION, &sf, tx, hy + 112.0 + (lines.len() - 1) as f32 * 46.0 + 42.0, color::GLYPH_DIM, Align::Left);
+        // Play and Shuffle: rounds at the card's right edge, their names under them
         // (it plays already: the button goes to it, instead of starting it over)
-        let (word, pw) = if playing { ("Now Playing", 260.0) } else { ("Play", 170.0) };
-        let sw = 200.0;
-        g.pill(tx, by, pw, 58.0, 29.0, color::SELECTED);
-        g.play(tx + 40.0, by + 29.0, 18.0, color::ON_SELECTED);
-        g.text(F::Semi, size::BODY, word, tx + 66.0, by + 40.0, color::ON_SELECTED, Align::Left);
-        design::glass(g, tx + pw + 16.0, by, sw, 58.0, 29.0, design::NONE);
-        g.glyph("shuffle", tx + pw + 50.0, by + 29.0, 28.0, color::WHITE);
-        g.text(F::Semi, size::BODY, "Shuffle", tx + pw + 74.0, by + 40.0, color::WHITE, Align::Left);
-        if app.top {
-        } else if sel == 0 {
-            design::focus(g, tx, by, pw, 58.0, 29.0);
-        } else if sel == 1 {
-            design::focus(g, tx + pw + 16.0, by, sw, 58.0, 29.0);
+        for (i, (glyph, word)) in [(if playing { "note" } else { "play" }, if playing { "Playing" } else { "Play" }), ("shuffle", "Shuffle")].into_iter().enumerate() {
+            let (x, y) = (hx + hw - 30.0 - (2 - i) as f32 * HERO_D - (1 - i) as f32 * 24.0, hy + 52.0);
+            let (cx, cy) = (x + HERO_D / 2.0, y + HERO_D / 2.0);
+            g.circle(cx, cy, HERO_D / 2.0, if i == 0 { color::SELECTED } else { color::FILL2 });
+            let ink = if i == 0 { color::ON_SELECTED } else { color::WHITE };
+            if glyph == "play" {
+                g.play(cx + 3.0, cy, 42.0, ink);
+            } else {
+                g.glyph(glyph, cx, cy, 48.0, ink);
+            }
+            g.text(F::Semi, size::CAPTION, word, cx, y + HERO_D + 38.0, color::WHITE, Align::Center);
+            if sel == i && !app.top {
+                design::focus(g, x, y, HERO_D, HERO_D, HERO_D / 2.0);
+            }
         }
     } else {
         design::glass(g, hx, hy, hw, hh, 28.0, design::NONE);
