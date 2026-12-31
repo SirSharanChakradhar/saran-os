@@ -1750,7 +1750,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "batteryapp" => (0xff2fbf55, "bolt"),
         "files" => (0xff1a8cff, ""),
         "storeapp" => (0xff0a6cff, "apps"),
-        "fitapp" => (color::GREEN, "bolt"),
+        "fitapp" => (color::RED, ""),
         "notifs" => (0xffff3b30, "bell"),
         "homeapp" => (0xff18bcf2, "house"),
         "gallery" => (0xffff6b5e, "photo"),
@@ -1761,6 +1761,14 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
     g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, base);
     g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.47, r, 0x1affffff); // sheen
     match key {
+        "fitapp" => {
+            // a dumbbell
+            g.pill(cx - s * 0.2, cy - s * 0.035, s * 0.4, s * 0.07, s * 0.02, color::WHITE);
+            for side in [-1.0, 1.0] {
+                g.pill(cx + side * s * 0.17 - s * 0.045, cy - s * 0.2, s * 0.09, s * 0.4, s * 0.04, color::WHITE);
+                g.pill(cx + side * s * 0.275 - s * 0.04, cy - s * 0.13, s * 0.08, s * 0.26, s * 0.035, color::WHITE);
+            }
+        }
         "clockapp" => {
             g.circle(cx, cy, s * 0.36, color::WHITE);
             for k in 0..12 {

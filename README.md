@@ -89,7 +89,7 @@ Measured on a real Brick in December 2026. Saran draws only when something chang
 ## Install
 
 > [!NOTE]
-> Version 1.2.1 is out for Bricks that already run Saran OS: open **Store › Updates**. The installer for a new Brick isn't out yet; until then you can [build it yourself](docs/building.md) and follow the steps below.
+> Version 1.2.4 is out for Bricks that already run Saran OS: open **Store › Updates**. The installer for a new Brick isn't out yet; until then you can [build it yourself](docs/building.md) and follow the steps below.
 
 1. **Back up** your SD card.
 2. **Get** `saran-os-<version>.zip`: for now, from your own build.
