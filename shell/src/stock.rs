@@ -71,6 +71,7 @@ pub struct Clock {
     t_set: u64, // seconds
     t_end: Option<Instant>,
     t_left: Option<Duration>, // paused with this much left
+    t_sleep: bool,            // at its end the music stops (else it rings)
 }
 
 /// Setting an alarm: which one (none = new), as it is now, and the part being changed
@@ -331,7 +332,7 @@ impl Stock {
         let c = &self.clock;
         let now = now_ms();
         let v = json!({
-            "tab": c.tab, "set": c.t_set,
+            "tab": c.tab, "set": c.t_set, "sleep": c.t_sleep,
             "end": c.t_end.map(|e| now + e.saturating_duration_since(Instant::now()).as_millis() as u64),
             "left": c.t_left.map(|d| d.as_millis() as u64),
             "sw": c.sw_start.map(|s| now - s.elapsed().as_millis() as u64),
@@ -348,6 +349,7 @@ impl Stock {
         Clock {
             tab: ms("tab").unwrap_or(0).min(TIMER as u64) as usize,
             t_set: ms("set").unwrap_or(300),
+            t_sleep: v["sleep"].as_bool().unwrap_or(false),
             t_end: ms("end").filter(|&e| e > now).map(|e| at + Duration::from_millis(e.saturating_sub(now))),
             t_left: ms("left").map(Duration::from_millis),
             sw_start: ms("sw").and_then(|s| at.checked_sub(Duration::from_millis(now.saturating_sub(s)))),
@@ -500,7 +502,7 @@ impl Stock {
                     }
                     WATCH if c.sw_start.is_some() => vec![("L1/R1", "Tabs"), ("X", "Lap")],
                     WATCH => vec![("L1/R1", "Tabs"), ("X", "Reset")],
-                    TIMER => vec![("L1/R1", "Tabs"), ("X", "Reset")],
+                    TIMER => vec![("L1/R1", "Tabs"), ("X", "Reset"), ("Y", if c.t_sleep { "Ring" } else { "Stop music" })],
                     _ => vec![("L1/R1", "Tabs")],
                 };
                 (left, right)
@@ -650,6 +652,7 @@ impl Stock {
                     }
                 },
             },
+            B_Y if c.tab == TIMER => c.t_sleep = !c.t_sleep,
             B_Y if c.tab == ALARM => {
                 if let Some(a) = c.alarms.get(c.asel) {
                     c.edit = Some(Edit { which: Some(c.asel), alarm: *a, at: 0 });
@@ -694,7 +697,7 @@ impl Stock {
         }
         if c.tab == TIMER {
             // sysd rings it at that time, whatever is open then
-            alarm::set_timer(c.t_end.map(|e| now_ms() + e.saturating_duration_since(Instant::now()).as_millis() as u64));
+            alarm::set_timer(c.t_end.map(|e| now_ms() + e.saturating_duration_since(Instant::now()).as_millis() as u64), c.t_sleep);
         }
         false
     }
@@ -1507,7 +1510,7 @@ pub fn draw_ringing(g: &mut Gfx, what: &alarm::What) {
     let cx = W as f32 / 2.0;
     let (head, glyph) = match what {
         alarm::What::Alarm(_) => ("Alarm", "bell"),
-        alarm::What::Timer => ("Timer done", "bolt"),
+        _ => ("Timer done", "bolt"),
     };
     g.glyph(glyph, cx, 150.0, 64.0, ORANGE);
     g.text(F::Semi, size::TITLE2, head, cx, 240.0, ORANGE, Align::Center);
@@ -1663,7 +1666,7 @@ impl Stock {
                 g.text(F::Bold, if s >= 3600 { size::CLOCK_S } else { size::CLOCK_M }, &txt, cx, cy + 40.0, color::WHITE, Align::Center);
                 if set {
                     g.glyph("up", cx, cy - 116.0, 34.0, GREY_TXT);
-                    g.glyph("down", cx, cy + 122.0, 34.0, GREY_TXT);
+                    g.glyph("down", cx, cy + 132.0, 34.0, GREY_TXT);
                 } else if let Some(e) = c.t_end {
                     // when it will ring, in local time
                     let end = std::time::SystemTime::now() + e.saturating_duration_since(Instant::now());
@@ -1673,6 +1676,7 @@ impl Stock {
                     let (t, ap) = hm((lt / 3600) as i32, (lt / 60 % 60) as i32);
                     g.text(F::Med, size::BODY, &format!("Ends {t} {ap}").trim().to_string(), cx, cy + 92.0, GREY_TXT, Align::Center);
                 }
+                g.text(F::Med, size::BODY, if c.t_sleep { "Then music stops" } else { "Then it rings" }, cx, cy + if c.t_end.is_some() { 134.0 } else { 92.0 }, GREY_TXT, Align::Center);
                 let (rl, rf, ri) = if c.t_end.is_some() { ("Pause", 0xff3a2600, ORANGE) } else if c.t_left.is_some() { ("Resume", 0xff0b2a12, color::GREEN) } else { ("Start", 0xff0b2a12, color::GREEN) };
                 edge_button(g, 0, rf, rl, ri);
                 edge_button(g, 1, 0xff333333, "Cancel", if set { color::GRAY } else { color::WHITE });

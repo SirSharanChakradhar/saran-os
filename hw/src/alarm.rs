@@ -6,7 +6,8 @@
 //! none = the next time it is 07:30, once).
 use crate::conf;
 
-/// The timer's end (unix milliseconds) while it runs. Home writes it.
+/// The timer's end (unix milliseconds) while it runs, then " sleep" if it stops the music
+/// instead of ringing. Home writes it.
 const TIMER: &str = "/tmp/saran-timer";
 /// A snoozed alarm: unix seconds, then its time ("07:30").
 const SNOOZE: &str = "/tmp/saran-snooze";
@@ -33,6 +34,7 @@ pub struct Alarm {
 pub enum What {
     Alarm(String), // its time, "07:30"
     Timer,
+    Sleep, // the timer, set to stop what plays: nothing rings
 }
 
 pub fn now() -> i64 {
@@ -104,17 +106,22 @@ pub fn save(v: &mut [Alarm]) {
     crate::write_atomic(&conf::settings(conf::ALARMS), &v.iter().map(Alarm::line).collect::<String>());
 }
 
-/// The timer runs until `end` (unix milliseconds), or not at all.
-pub fn set_timer(end: Option<u64>) {
+/// The timer runs until `end` (unix milliseconds), or not at all. `sleep`: it stops the music.
+pub fn set_timer(end: Option<u64>, sleep: bool) {
     let _ = match end {
-        Some(e) => std::fs::write(TIMER, e.to_string()),
+        Some(e) => std::fs::write(TIMER, format!("{e}{}", if sleep { " sleep" } else { "" })),
         None => std::fs::remove_file(TIMER),
     };
 }
 
-fn timer() -> Option<i64> {
-    let ms: i64 = std::fs::read_to_string(TIMER).ok()?.trim().parse().ok()?;
-    Some((ms + 999) / 1000)
+fn timer() -> Option<(i64, What)> {
+    read_timer(&std::fs::read_to_string(TIMER).ok()?)
+}
+
+fn read_timer(t: &str) -> Option<(i64, What)> {
+    let mut w = t.split_whitespace();
+    let ms: i64 = w.next()?.parse().ok()?;
+    Some(((ms + 999) / 1000, if w.next() == Some("sleep") { What::Sleep } else { What::Timer }))
 }
 
 fn snoozed() -> Option<(i64, String)> {
@@ -124,10 +131,10 @@ fn snoozed() -> Option<(i64, String)> {
 }
 
 /// Everything set to ring after `t`: when, and what.
-fn coming(alarms: &[Alarm], snoozed: Option<(i64, String)>, timer: Option<i64>, t: i64) -> Vec<(i64, What)> {
+fn coming(alarms: &[Alarm], snoozed: Option<(i64, String)>, timer: Option<(i64, What)>, t: i64) -> Vec<(i64, What)> {
     let mut v: Vec<(i64, What)> = alarms.iter().filter_map(|a| Some((a.next(t)?, What::Alarm(a.time())))).collect();
     v.extend(snoozed.filter(|s| s.0 > t).map(|(at, time)| (at, What::Alarm(time))));
-    v.extend(timer.filter(|&at| at > t).map(|at| (at, What::Timer)));
+    v.extend(timer.filter(|x| x.0 > t));
     v.sort_by_key(|x| x.0);
     v
 }
@@ -157,8 +164,8 @@ pub fn due(last: &mut i64, t: i64) -> Option<(What, bool)> {
     if snoozed().is_some_and(|s| s.0 <= t) {
         let _ = std::fs::remove_file(SNOOZE);
     }
-    if timer().is_some_and(|e| e <= t) {
-        set_timer(None);
+    if timer().is_some_and(|e| e.0 <= t) {
+        set_timer(None, false);
     }
     Some((what, t - at > LATE_SECS))
 }
@@ -169,7 +176,7 @@ pub fn ring(w: &What) {
     let _ = std::fs::create_dir_all(crate::bus::RUN);
     let _ = std::fs::write(RINGING, match w {
         What::Alarm(t) => format!("alarm {t}"),
-        What::Timer => "timer".into(),
+        What::Timer | What::Sleep => "timer".into(),
     });
 }
 
@@ -252,8 +259,8 @@ mod tests {
     fn what_comes_first() {
         let al = [Alarm { h: 7, m: 30, days: 0, on: true }];
         let t = at(1, 7, 0);
-        let v = coming(&al, Some((t + 60, "06:50".into())), Some(t + 5), t);
-        assert_eq!(v.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), [What::Timer, What::Alarm("06:50".into()), What::Alarm("07:30".into())]);
-        assert_eq!(coming(&al, Some((t, "06:50".into())), Some(t - 1), t).len(), 1); // past ones don't come again
+        let v = coming(&al, Some((t + 60, "06:50".into())), read_timer(&format!("{} sleep", (t + 5) * 1000)), t);
+        assert_eq!(v.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), [What::Sleep, What::Alarm("06:50".into()), What::Alarm("07:30".into())]);
+        assert_eq!(coming(&al, Some((t, "06:50".into())), Some((t - 1, What::Timer)), t).len(), 1); // past ones don't come again
     }
 }

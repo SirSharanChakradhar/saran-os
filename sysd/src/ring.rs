@@ -22,6 +22,11 @@ pub fn check(last: &mut i64) {
     let name = match &what {
         What::Alarm(t) => format!("alarm {t}"),
         What::Timer => "timer".into(),
+        // the sleep timer: whatever plays is paused, and nothing rings
+        What::Sleep => {
+            log("the timer stops the music");
+            return super::media("pause");
+        }
     };
     if late {
         log(&format!("{name} missed: the Brick was asleep or off"));
@@ -55,7 +60,7 @@ pub fn menu() {
 fn missed(what: &What) {
     let (title, body) = match what {
         What::Alarm(t) => ("Missed alarm", format!("It was set for {t}")),
-        What::Timer => ("Timer done", "It ended a while ago".into()),
+        _ => ("Timer done", "It ended a while ago".into()),
     };
     // (ui/src/notify.rs has the line's format; nothing in these words needs escaping)
     use std::io::Write;

@@ -611,6 +611,11 @@ fn media_key(code: u16) {
         _ => "toggle",
     };
     eprintln!("headphone button: {cmd}");
+    media(cmd);
+}
+
+/// play, pause… for whatever plays, from any app.
+fn media(cmd: &str) {
     let _ = std::process::Command::new("/usr/saranpod/bin/saranpod-media").arg(cmd).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
 }
 const BTN_SELECT: u16 = 314;
