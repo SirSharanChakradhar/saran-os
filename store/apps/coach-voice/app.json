@@ -1,0 +1,11 @@
+{
+  "id": "coach-voice",
+  "name": "Coach Voice",
+  "version": "1.0.0",
+  "category": "Utilities",
+  "developer": "Saran",
+  "opens": "app:fitapp",
+  "folder": "target/coach-voice",
+  "summary": "The spoken coach for Fitness: every move explained, and your reps counted in English or Telugu. Needs Saran OS 1.2.4 or newer.",
+  "icon": { "from": "#ff5c7a", "to": "#c21f45", "bars": [0.18, 0.42, 0.62, 0.34, 0.16] }
+}

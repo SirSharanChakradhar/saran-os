@@ -29,9 +29,5 @@ name = "mkstore"
 path = "src/mkstore.rs"
 
 [[bin]]
-name = "mkconsoles"
-path = "src/mkconsoles.rs"
-
-[[bin]]
 name = "mkrelease"
 path = "src/mkrelease.rs"

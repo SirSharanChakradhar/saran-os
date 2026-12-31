@@ -779,7 +779,7 @@ impl App {
                                 let m = &self.lib.moves[mv];
                                 let t = format!("{}. {}", m.name, m.steps.join(" "));
                                 if !self.coach.say(&t, Lang::En) {
-                                    self.toast = Some(("That isn't in the voice pack yet".into(), Instant::now()));
+                                    self.toast = Some((if self.coach.has_voice() { "That isn't in the voice pack yet" } else { "Get Coach Voice in the Store" }.into(), Instant::now()));
                                 }
                             }
                         }
@@ -792,12 +792,18 @@ impl App {
         false
     }
 
-    fn finish(&mut self, complete: bool) {
-        let Screen::Play(p) = &self.screen else { return };
+    /// Write down the workout going on, if there is one.
+    fn keep(&self) -> Option<Session> {
+        let Screen::Play(p) = &self.screen else { return None };
         let s = Session { when: unix(), name: p.name.clone(), secs: p.total_secs() as u32, reps: p.reps, kcal: p.kcal.round() as u32 };
         if s.secs >= 30 {
             add_history(&s);
         }
+        Some(s)
+    }
+
+    fn finish(&mut self, complete: bool) {
+        let Some(s) = self.keep() else { return };
         if complete {
             self.coach.beep("done");
             self.coach.say("Workout complete. Great work!", Lang::En);
@@ -1073,7 +1079,9 @@ impl App {
             g.play(lx + 48.0, by + 36.0, 24.0, color::BLACK);
             g.text(F::Bold, size::BODY, "Start workout", lx + lw / 2.0 + 14.0, by + 47.0, color::BLACK, Align::Center);
             let total = a.warming.len().max(1);
-            let note = if !a.coach.has_voice() || ready < total {
+            let note = if !a.coach.has_voice() {
+                "Voice: Coach Voice in the Store".to_string()
+            } else if ready < total {
                 "Beeps count where the voice can't".to_string()
             } else if !a.cfg.voice {
                 "Coach voice is off".to_string()
@@ -1279,7 +1287,7 @@ impl App {
                 (
                     "Voice pack",
                     format!("{ready} of {total}"),
-                    "Phrases the coach can say",
+                    if ready == 0 { "Get Coach Voice in the Store" } else { "Phrases the coach can say" },
                 ),
             ];
             let (x, y0, w, rh) = (48.0, 160.0, CW - 96.0, 72.0);
@@ -1398,10 +1406,24 @@ fn main() {
     // the counts, made early so the first workout already has them
     loop {
         if saranpod_ui::app::signalled().is_some() {
+            app.keep(); // (the Brick is switched off in the middle of a workout)
             break;
         }
         // a moving screen: about 30 frames a second
+        saranpod_ui::park::busy(matches!(app.screen, Screen::Play(_)));
+        let left = Instant::now();
         let keys = ui.keys(Duration::from_millis(30));
+        // it was left open behind Home, or closed there: the workout stood still from that moment
+        if keys.contains(&K::Shown) {
+            if let Screen::Play(p) = &mut app.screen {
+                p.paused.get_or_insert(left);
+            }
+            app.layer = None;
+            if saranpod_ui::app::signalled().is_some() {
+                app.keep();
+                break;
+            }
+        }
         let mut quit = false;
         for k in keys {
             quit |= app.key(k);

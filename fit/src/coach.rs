@@ -4,7 +4,7 @@
 //! processor at full speed, was too much for it. Missing phrases fall back to a beep.
 //! Everything plays through Saran Music's player ("announce"), the one place sound comes
 //! from: music keeps playing underneath, quieter, while the coach talks.
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 const MUSIC: &str = "/usr/saranpod/SaranPod Music.pak/saranpod-music";
 pub const DATA: &str = "/mnt/SDCARD/Saran/Data/fitness";
+/// Where phrases are looked for: a pack of your own first, then the one from the Store.
+const PACKS: [&str; 2] = ["/mnt/SDCARD/Saran/Data/fitness/voice", "/mnt/SDCARD/Apps/coach-voice/voice"];
 const BEEPS: &str = "/tmp/saran-fit";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -34,7 +36,7 @@ pub struct Coach {
     pub voice: bool,
     pub beeps: bool,
     busy_until: Instant,
-    ready: HashSet<String>, // phrases in the voice pack
+    ready: HashMap<String, PathBuf>, // phrases in the voice packs, by key
 }
 
 /// The phrase's file name: FNV-1a of language and text (stable, so the pack made on a
@@ -46,10 +48,6 @@ pub fn key(text: &str, lang: Lang) -> String {
         h = h.wrapping_mul(0x100000001b3);
     }
     format!("{h:016x}")
-}
-
-fn cached(text: &str, lang: Lang) -> PathBuf {
-    Path::new(DATA).join("voice").join(format!("{}.wav", key(text, lang)))
 }
 
 /// Seconds of sound in a 16-bit WAV.
@@ -136,12 +134,10 @@ impl Coach {
         write_beeps();
         let (tx, rx) = channel();
         std::thread::spawn(move || worker(rx));
-        let mut ready = HashSet::new();
-        if let Ok(d) = std::fs::read_dir(Path::new(DATA).join("voice")) {
-            for e in d.flatten() {
-                if let Some(s) = e.file_name().to_str().and_then(|s| s.strip_suffix(".wav")) {
-                    ready.insert(s.to_string());
-                }
+        let mut ready = HashMap::new();
+        for e in PACKS.iter().filter_map(|p| std::fs::read_dir(p).ok()).flatten().flatten() {
+            if let Some(s) = e.file_name().to_str().and_then(|s| s.strip_suffix(".wav")) {
+                ready.entry(s.to_string()).or_insert_with(|| e.path());
             }
         }
         Coach { tx, voice, beeps, busy_until: Instant::now(), ready }
@@ -157,10 +153,10 @@ impl Coach {
 
     /// Say it, if the voice pack has it.
     pub fn say(&mut self, text: &str, lang: Lang) -> bool {
-        if !self.voice || text.is_empty() || !self.ready.contains(&key(text, lang)) {
+        if !self.voice || text.is_empty() {
             return false;
         }
-        let p = cached(text, lang);
+        let Some(p) = self.ready.get(&key(text, lang)).cloned() else { return false };
         self.busy_until = Instant::now() + Duration::from_secs_f32(wav_secs(&p) + 0.2);
         let _ = self.tx.send(p);
         true
@@ -189,6 +185,6 @@ impl Coach {
 
     /// How many of these phrases the voice pack has.
     pub fn ready_count(&self, list: &[(String, Lang)]) -> usize {
-        list.iter().filter(|(t, l)| self.ready.contains(&key(t, *l))).count()
+        list.iter().filter(|(t, l)| self.ready.contains_key(&key(t, *l))).count()
     }
 }

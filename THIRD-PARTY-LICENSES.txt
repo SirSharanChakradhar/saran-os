@@ -12506,3 +12506,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+================================================================================
+Coach Voice (in the Store, not in Saran OS itself)
+================================================================================
+
+Coach Voice for Saran OS: speech made ahead of time with Piper (https://github.com/rhasspy/piper).
+
+English: the Piper voice en_US-kristin-medium, trained on LibriVox recordings in the public domain
+(https://librivox.org).
+
+Telugu: the Piper voice te_IN-padmavathi-medium, trained by PravalX (https://github.com/PravalX) on the
+IndicVoices-R dataset by AI4Bharat (https://huggingface.co/datasets/ai4bharat/indicvoices_r),
+licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The recordings were used to
+train the voice; the phrases here are new speech made with it.
+

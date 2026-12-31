@@ -54,6 +54,22 @@ fn icon(spec: &Value, font: &fontdue::Font) -> Pixmap {
     let stroke = tiny_skia::Stroke { width: 3.0, ..Default::default() };
     px.stroke_path(&path, &rim, &stroke, Transform::identity(), None);
 
+    // a voice: upright bars, their heights in parts of the icon
+    if let Some(bars) = spec["bars"].as_array() {
+        let (w, n) = (s * 0.075, bars.len() as f32);
+        let mut white = Paint { anti_alias: true, ..Default::default() };
+        white.set_color_rgba8(255, 255, 255, 255);
+        for (i, h) in bars.iter().enumerate() {
+            let (cx, h) = (s / 2.0 + (i as f32 - (n - 1.0) / 2.0) * s * 0.135, s * h.as_f64().unwrap_or(0.2) as f32);
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx, (s - h + w) / 2.0);
+            pb.line_to(cx, (s + h - w) / 2.0);
+            let st = tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+            px.stroke_path(&pb.finish().unwrap(), &white, &st, Transform::identity(), None);
+        }
+        return px;
+    }
+
     // text, scaled to fit
     let text = spec["text"].as_str().unwrap_or("?");
     let mut size = s * 0.46;
@@ -118,7 +134,17 @@ fn main() {
             continue;
         }
         let ver = man["version"].as_str().unwrap();
-        let exec = man["exec"].as_str().unwrap();
+        // an add-on: no program, but files for an app of Saran OS, which "opens" names
+        let addon = man["opens"].as_str();
+        let exec = man["exec"].as_str().unwrap_or("");
+        let folder = man["folder"].as_str().unwrap_or("");
+        // its files are made apart (fit/make-voice.sh); without them the published one stays
+        if addon.is_some() && !Path::new(folder).is_dir() {
+            println!("{id}: no {folder}, the published one is kept");
+            let old: Value = std::fs::read_to_string("store/catalog.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+            apps.extend(old["apps"].as_array().into_iter().flatten().find(|o| o["id"] == id.as_str()).cloned());
+            continue;
+        }
         // the rules every app follows (see apps/README.md)
         const CATS: [&str; 7] = ["Games", "Music & Media", "Reading", "Create", "Utilities", "Connect", "Developer"];
         let problems: Vec<String> = [
@@ -127,8 +153,8 @@ fn main() {
             (!CATS.contains(&man["category"].as_str().unwrap_or(""))).then(|| format!("category: one of {}", CATS.join(", "))),
             man["name"].as_str().filter(|n| !n.is_empty() && n.chars().count() <= 20).is_none().then(|| "name: 1 to 20 characters".to_string()),
             man["summary"].as_str().filter(|s| s.len() >= 20 && s.len() <= 240).is_none().then(|| "summary: 20 to 240 characters".to_string()),
-            man["icon"]["text"].as_str().is_none().then(|| "icon: needs from, to and text".to_string()),
-            (!Path::new(&format!("{rel}/{exec}")).exists()).then(|| format!("{rel}/{exec} isn't built")),
+            (man["icon"]["text"].as_str().is_none() && man["icon"]["bars"].is_null()).then(|| "icon: needs from, to, and text or bars".to_string()),
+            (addon.is_none() && (exec.is_empty() || !Path::new(&format!("{rel}/{exec}")).exists())).then(|| format!("{rel}/{exec} isn't built")),
         ]
         .into_iter()
         .flatten()
@@ -145,18 +171,30 @@ fn main() {
         let dir = stage.join(&id);
         std::fs::create_dir_all(&dir).unwrap();
         // the stock firmware's app format, with Saran's details in "saran"
-        let cfg = json!({
+        let mut cfg = json!({
             "label": man["name"], "icon": "", "icontop": "icon.png", "launch": "launch.sh", "description": man["summary"],
             "saran": { "id": id, "version": ver, "category": man["category"], "developer": man["developer"], "exec": exec }
         });
+        if let Some(a) = addon {
+            cfg["saran"]["opens"] = json!(a);
+        }
         std::fs::write(dir.join("config.json"), serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
-        std::fs::write(dir.join("launch.sh"), format!("#!/bin/sh\n# {} for Saran\ncd \"$(dirname \"$0\")\"\nexec ./{exec} \"$@\"\n", man["name"].as_str().unwrap())).unwrap();
+        let run = match addon {
+            Some(_) => "# files for an app of Saran OS: there is nothing to run here\nexit 0\n".to_string(),
+            None => format!("cd \"$(dirname \"$0\")\"\nexec ./{exec} \"$@\"\n"),
+        };
+        std::fs::write(dir.join("launch.sh"), format!("#!/bin/sh\n# {} for Saran\n{run}", man["name"].as_str().unwrap())).unwrap();
         save(&png, &dir.join("icon.png").to_string_lossy());
-        std::fs::copy(format!("{rel}/{exec}"), dir.join(exec)).expect("program not built");
+        if addon.is_some() {
+            let st = std::process::Command::new("cp").args(["-r", &format!("{folder}/.")]).arg(&dir).status().unwrap();
+            assert!(st.success(), "copying {folder}");
+        } else {
+            std::fs::copy(format!("{rel}/{exec}"), dir.join(exec)).expect("program not built");
+        }
         // runnable wherever it is unpacked (the SD card's FAT doesn't care; other places do)
         {
             use std::os::unix::fs::PermissionsExt;
-            for f in [dir.join("launch.sh"), dir.join(exec)] {
+            for f in [Some(dir.join("launch.sh")), addon.is_none().then(|| dir.join(exec))].into_iter().flatten() {
                 std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
         }
