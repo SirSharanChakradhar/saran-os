@@ -58,7 +58,12 @@ PS4='+ '
 set -x
 
 # SSH first, before anything that touches the SD card, so the Brick can always be reached
-( while :; do saranpod-sshd 22; sleep 2; done ) &
+# The firmware's own SSH server lets root in with a password every such Brick shares: it goes,
+# and Saran's takes the port (keys only; Settings > Sharing > Remote Login turns it off).
+( set +x; while :; do
+	[ -x /etc/init.d/sshd ] && pidof sshd >/dev/null && /etc/init.d/sshd stop
+	if grep -q ":0016 00000000:0000 0A" /proc/net/tcp; then sleep 30; else saranpod-sshd 22; sleep 2; fi
+done ) &
 
 # the SD card. The system mounts it a little after start-up (sometimes 10+ s), so everything
 # that needs it runs in the background, as soon as it appears (up to 2 minutes)
