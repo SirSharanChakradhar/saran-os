@@ -29,13 +29,14 @@ shell/src/alive.rs 12 1
 shell/src/anim.rs 0 0
 shell/src/apps.rs 41 1
 shell/src/behind.rs 0 0
+shell/src/control.rs 0 0
 shell/src/cuscon.rs 0 0
 shell/src/firstrun.rs 0 0
 shell/src/gallery.rs 7 1
 shell/src/homeapp.rs 13 1
 shell/src/immich.rs 0 0
 shell/src/logs.rs 6 0
-shell/src/main.rs 118 0
+shell/src/main.rs 103 0
 shell/src/owner.rs 0 0
 shell/src/settings.rs 28 0
 shell/src/spotlight.rs 26 0
@@ -48,6 +49,7 @@ shell/src/water.rs 0 0
 ui/src/app.rs 0 0
 ui/src/cast.rs 0 0
 ui/src/claude.rs 6 0
+ui/src/consoles.rs 0 0
 ui/src/filter.rs 0 0
 ui/src/gfx.rs 42 1
 ui/src/ipc.rs 0 0

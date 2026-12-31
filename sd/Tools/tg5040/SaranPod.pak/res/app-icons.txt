@@ -7,6 +7,7 @@
 Ambience = rain
 Audiobookshelf = audiobookshelf
 Mono = harmony_music
+Boombrick = boom
 Musicdisk = droidsound_e
 Rockbox = retro_music
 SideB = vinyl

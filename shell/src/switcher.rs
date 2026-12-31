@@ -116,6 +116,9 @@ fn name_in(cmd: &str) -> String {
     if cmd.starts_with("/usr/saranpod/bin/saran-play ") {
         return "Video".into();
     }
+    if cmd == saran_sandbox::FITNESS {
+        return "Fitness".into();
+    }
     let launch = cmd.split('\'').find(|p| p.ends_with("/launch.sh")).unwrap_or("");
     crate::display_name_of(&crate::pak_name(launch))
 }

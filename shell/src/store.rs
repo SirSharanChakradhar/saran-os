@@ -103,6 +103,7 @@ pub struct Store {
     sel: usize,
     icons: HashMap<String, Pixmap>,
     busy: Option<(String, f32)>, // installing: app id, 0..1
+    at: usize,                   // the row of Apps it was started from
     confirm: Option<Instant>,    // X pressed once (remove)
     msg: Option<(String, Instant)>,
     pub changed: bool, // an app was installed or removed: Home reloads its icons
@@ -122,13 +123,19 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Store {
         let (tx, rx) = channel();
-        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, confirm: None, msg: None, changed: false, launch: None, accent: color::RED, page: false, tab: Tab::Today, usel: 0, system: None, all: vec![], tsel: 0, wall: None, tx, rx }
+        Store { apps: vec![], loading: false, error: None, sel: 0, icons: HashMap::new(), busy: None, at: 0, confirm: None, msg: None, changed: false, launch: None, accent: color::RED, page: false, tab: Tab::Today, usel: 0, system: None, all: vec![], tsel: 0, wall: None, tx, rx }
     }
 }
 
 /// The installed version of an app, from its config.json.
 fn installed(id: &str) -> Option<String> {
     crate::store_manifest(id).map(|m| m["version"].as_str().unwrap_or("?").to_string())
+}
+
+/// What an add-on is for: the app of Saran OS that opens in its place ("app:fitapp").
+fn opens(id: &str) -> Option<String> {
+    let app = crate::store_manifest(id)?["opens"].as_str()?.to_string();
+    PARTS.iter().any(|p| p.2 == app).then_some(app)
 }
 
 fn agent() -> ureq::Agent {
@@ -438,13 +445,18 @@ impl Store {
                 Msg::Progress(id, p) => self.busy = Some((id, p)),
                 Msg::Done(id, r) => {
                     self.busy = None;
+                    // it moves up among the installed ones: whoever is still looking at it goes along
+                    if r.is_ok() && self.tab == Tab::Apps && self.sel == self.at {
+                        self.sel = self.order().iter().position(|&i| self.apps[i].id == id).unwrap_or(self.sel);
+                    }
+                    let place = if opens(&id).is_some() { "Open it to try it" } else { "It's in your App Library" };
                     let name = self.apps.iter().find(|e| e.id == id).map(|e| e.name.clone()).unwrap_or(id);
                     self.msg = Some((
                         match r {
                             Ok(()) => {
                                 self.changed = true;
-                                saranpod_ui::notify::post("Store", "down", &format!("{name} installed"), "It's in your App Library");
-                                format!("{name} is in your App Library")
+                                saranpod_ui::notify::post("Store", "down", &format!("{name} installed"), place);
+                                format!("{name} is installed. {place}")
                             }
                             Err(e) => e,
                         },
@@ -503,6 +515,7 @@ impl Store {
             return; // part of Saran OS: nothing to install by itself
         }
         self.busy = Some((e.id.clone(), 0.0));
+        self.at = self.sel;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let r = install(&e, &tx);
@@ -604,7 +617,7 @@ impl Store {
                     return true;
                 }
                 if installed(&e.id).as_deref() == Some(e.version.as_str()) {
-                    self.launch = Some(format!("{STORE_APPS}/{}/launch.sh", e.id));
+                    self.launch = Some(opens(&e.id).unwrap_or_else(|| format!("{STORE_APPS}/{}/launch.sh", e.id)));
                     return true;
                 }
                 self.begin(e);

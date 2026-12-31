@@ -633,7 +633,8 @@ fn apps() -> Vec<(String, String)> {
             if !e.path().join("launch.sh").exists() {
                 continue;
             }
-            if let Some(m) = store_manifest(id) {
+            // (an add-on, like the coach's voice, is for another app: no icon of its own)
+            if let Some(m) = store_manifest(id).filter(|m| m["opens"].is_null()) {
                 v.push((m["name"].as_str().unwrap_or(id).to_string(), e.path().join("launch.sh").to_string_lossy().into_owned()));
             }
         }
@@ -1657,9 +1658,7 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
             return;
         }
         // no icon pack: Saran draws its own
-        if stock_drawn(g, name, x, y, s) {
-            return;
-        }
+        return part_icon(g, name, None, x, y, s);
     }
     if kind == "ui" && name == "music" {
         g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92);
@@ -1681,11 +1680,17 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
     };
     match img {
         Some(img) => g.image(&img, x, y, s, s, 0.0, 1.0),
+        // Saran's own drawing of the console; one it doesn't know has its short name on it
+        None if kind == "sys" => {
+            let t = tag(name).unwrap_or_default();
+            g.image(&saranpod_ui::consoles::icon(&t), x, y, s, s, 0.0, 1.0);
+            if !saranpod_ui::consoles::drawn(&t) {
+                let t: String = t.chars().take(5).collect();
+                g.text(F::Bold, s * 0.17, &t, x + s / 2.0, y + s * 0.88, color::WHITE, Align::Center);
+            }
+        }
         None => {
             g.pill(x, y, s, s, s * 0.24, 0xff3a3a40);
-            if kind == "sys" {
-                return g.glyph("gamepad", x + s / 2.0, y + s / 2.0, s * 0.6, color::WHITE);
-            }
             let l: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
             g.text(F::Bold, s * 0.46, &l, x + s / 2.0, y + s * 0.66, color::WHITE, Align::Center);
         }
@@ -1741,12 +1746,12 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "weather" => (0xff2f7cf6, "sun"),
         "notes" => (0xfff7f2e3, ""),
         "panchang" => (0xffe8710a, "moon"),
-        "torch" => (0xff3a3a8c, "sparkle"),
+        "torch" => (0xff3a3a8c, "torch"),
         "batteryapp" => (0xff2fbf55, "bolt"),
         "files" => (0xff1a8cff, ""),
         "storeapp" => (0xff0a6cff, "apps"),
         "fitapp" => (color::GREEN, "bolt"),
-        "notifs" => (0xffff3b30, "info"),
+        "notifs" => (0xffff3b30, "bell"),
         "homeapp" => (0xff18bcf2, "house"),
         "gallery" => (0xffff6b5e, "photo"),
         _ => return false,

@@ -278,7 +278,7 @@ impl Apps {
     pub fn open(&mut self, key: &str) {
         let Some(&k) = APPS.iter().find(|a| **a == key) else { return };
         if k == "fitapp" {
-            self.launch = Some("/usr/saranpod/bin/saran-fit".into());
+            self.launch = Some(saran_sandbox::FITNESS.into());
             return;
         }
         self.cfg = load_cfg();

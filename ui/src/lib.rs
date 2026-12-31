@@ -5,6 +5,7 @@ pub mod park;
 pub mod app;
 pub mod cast;
 pub mod claude;
+pub mod consoles;
 pub mod filter;
 pub mod gfx;
 pub mod ipc;
