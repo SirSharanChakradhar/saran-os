@@ -1,0 +1,3 @@
+An installer for a new Brick: Saran OS is open to everyone (early version)
+A new Brick starts with widgets and apps on Home
+Fitness has its own icon, with or without the icon pack

@@ -76,9 +76,9 @@ If you use [Claude Code](https://claude.com/claude-code) on your computer, its p
 
 ## How fast is it?
 
-| **1%** | **0.1 s** | **15 MB** | **30 s** |
+| **1%** | **0.1 s** | **22 MB** | **30 s** |
 |:---:|:---:|:---:|:---:|
-| of the processor while the screen is still (it was 10%) | from a press on Home to the new picture | to download, 30 MB unpacked | to install |
+| of the processor while the screen is still (it was 10%) | from a press on Home to the new picture | to download, 40 MB unpacked | to install |
 
 Measured on a real Brick in December 2026. Saran draws only when something changes, wakes at once when you press a button, and keeps glass, blur and covers instead of drawing them again for every frame. Home is the next thing to make faster.
 
@@ -88,11 +88,13 @@ Measured on a real Brick in December 2026. Saran draws only when something chang
 
 ## Install
 
-> [!NOTE]
-> Version 1.2.4 is out for Bricks that already run Saran OS: open **Store › Updates**. The installer for a new Brick isn't out yet; until then you can [build it yourself](docs/building.md) and follow the steps below.
+> [!IMPORTANT]
+> This is an early version. Installing, starting and removing it have been tested, but not yet on a Brick that never had Saran. Keep a backup of your SD card, and please [open an issue](https://github.com/SirSharanChakradhar/saran-os/issues) if something goes wrong. Only for the TrimUI Brick.
+>
+> Already on Saran OS? Open **Store › Updates** instead.
 
 1. **Back up** your SD card.
-2. **Get** `saran-os-<version>.zip`: for now, from your own build.
+2. **Download** `saran-os-<version>.zip` from the [newest Saran OS release](https://github.com/SirSharanChakradhar/saran-os/releases).
 3. **Unzip** it onto the top level of the SD card. It adds a `SaranOS` folder and an *Install Saran OS* app.
 4. **Open** *Install Saran OS* on the Brick, in the stock menu under Apps.
 5. **Wait** about half a minute. The Brick restarts into Saran.
