@@ -54,6 +54,8 @@ while :; do
 			J "app hidden after $((t1 - t0)) s"
 		elif [ "$code" -ne 0 ]; then
 			J "app ended with code $code after $((t1 - t0)) s; its last errors:"
+			# ended by itself at once: Home says that it didn't open (shell/src/behind.rs)
+			[ $((t1 - t0)) -lt 10 ] && [ "$code" -ne 143 ] && [ ! -f /tmp/saran-closing ] && echo "$CMD" > /tmp/saran-app-failed
 			tail -n 15 /tmp/saran-app-err.txt | while IFS= read -r l; do J "  $l"; done
 		else
 			J "app closed after $((t1 - t0)) s"

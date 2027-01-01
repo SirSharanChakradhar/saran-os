@@ -135,6 +135,15 @@ The Brick stays awake for this on the charger, or while the speaker is connected
 hours; otherwise it sleeps as usual and the battery lasts. Settings in
 `homemode.cfg` (home network, quiet hours 22-7, voices, to-do hours; see [docs/settings.md](settings.md)).
 
+## When something doesn't work
+
+**Settings › System › Report a problem** writes `Saran-report.txt` onto the SD card and opens it
+to read: which device and version this is, and the crashes and failed apps of the last three
+days with their last errors. Addresses, network names, accounts, passwords and the names of
+your files are taken out. Nothing is sent by itself: read it, then add it to an
+[issue](https://github.com/SirSharanChakradhar/saran-os/issues) if you want help.
+An app that closes by itself as it opens says so on Home.
+
 ## Saran apps
 
 Built in, with a widget each and their settings in **Settings › Apps** (or START inside the app).

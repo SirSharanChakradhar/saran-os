@@ -535,6 +535,7 @@ fn page(app: &App, cat: usize) -> Vec<Group> {
                         row("led2", "Right light button", Ctl::Popup(app.cfg.led[1], crate::LED_ACTIONS.to_vec(), vec![])),
                     ],
                 },
+                Group { title: "Something not working?", rows: vec![row("report", "Report a problem", Ctl::Button("Make".into()))] },
                 Group { title: "Running · A stops an app or restarts a service", rows: running },
                 Group { title: "Logs · newest first", rows: logs },
             ];
@@ -1708,6 +1709,14 @@ pub fn button(app: &mut App, b: u8) {
                     ui.row -= 1;
                 }
             }
+            // the whole text opens at once: it is read before it is sent
+            Some(("report", false, None)) => match saranpod_hw::report::make(crate::VERSION, &app.stats.ssid) {
+                Ok(p) => {
+                    app.toast(&format!("Saved {} {}", if p.starts_with("/mnt/SDCARD") { "on the SD card:" } else { "in internal memory:" }, saranpod_hw::report::NAME));
+                    ui.viewer = Some(crate::logs::Viewer::report(&p));
+                }
+                Err(e) => app.toast(&format!("Couldn't save the report: {e}")),
+            },
             Some((k, false, None)) if k.starts_with("log:") => {
                 let path = &k[4..];
                 if let Some(l) = crate::logs::list().into_iter().find(|l| l.path == path) {

@@ -3751,6 +3751,7 @@ fn main() {
     }
     settings::nd_upgrade();
     behind::start();
+    behind::tell();
 
     // back from a game or another app that Home made room for: its last picture, still on the
     // screen, shrinks into its icon (nothing of the kind at start-up)
@@ -4796,6 +4797,7 @@ fn main() {
                 write_resume(&mut app);
                 saranpod_ui::sys::boost_end();
                 behind::run(&cmd);
+                behind::tell();
                 if behind::replaced() {
                     break; // a new Home was installed meanwhile: that one takes over
                 }

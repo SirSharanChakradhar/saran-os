@@ -11,6 +11,7 @@ pub mod conf;
 pub mod homemode;
 pub mod fb;
 pub mod journal;
+pub mod report;
 
 use std::fs;
 use std::io::Write;

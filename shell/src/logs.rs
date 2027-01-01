@@ -113,6 +113,7 @@ pub struct Viewer {
     top: usize,
     confirm_clear: bool,
     loaded: bool, // read and wrapped on the next frame
+    from_top: bool, // a report reads from its beginning, a log from its end
 }
 
 const LH: f32 = 26.0; // line height
@@ -120,7 +121,14 @@ const X0: f32 = 40.0;
 
 impl Viewer {
     pub fn open(log: &Log) -> Viewer {
-        Viewer { log: log.clone(), lines: vec![], top: 0, confirm_clear: false, loaded: false }
+        Viewer { log: log.clone(), lines: vec![], top: 0, confirm_clear: false, loaded: false, from_top: false }
+    }
+
+    /// The problem report just made.
+    pub fn report(path: &str) -> Viewer {
+        let m = std::fs::metadata(path).ok();
+        let log = Log { name: "Problem report".into(), path: path.into(), size: m.as_ref().map_or(0, |m| m.len()), modified: m.and_then(|m| m.modified().ok()) };
+        Viewer { from_top: true, ..Viewer::open(&log) }
     }
 
     fn load(&mut self, g: &mut Gfx) {
@@ -141,7 +149,7 @@ impl Viewer {
         }
         self.lines = out;
         // start at the end: the newest lines
-        self.top = self.lines.len().saturating_sub(Self::rows());
+        self.top = if self.from_top { 0 } else { self.lines.len().saturating_sub(Self::rows()) };
         self.loaded = true;
     }
 
