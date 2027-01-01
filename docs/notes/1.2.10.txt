@@ -1,0 +1,3 @@
+Something not working? Settings › System › Report a problem writes one text file with what went wrong, to read and send. Private things are taken out
+Home now says when an app didn't open, instead of just coming back
+PortMaster works, and its folders can live in the Brick's own memory, where games start much faster than from a slow card
