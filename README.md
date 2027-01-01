@@ -30,7 +30,7 @@ The iPod classic did one thing, fitted in a pocket, and the music on it was your
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/images/music-dark.webp">
-<img src="docs/images/music-light.webp" width="100%" alt="Now Playing in the Cover, Lyrics, Noir and Queue styles">
+<img src="docs/images/music-light.webp" width="100%" alt="Now Playing in the Saran, Lyrics, Noir and StandBy styles">
 </picture>
 
 Your [Navidrome](https://www.navidrome.org) library or the songs on your SD card, with synced lyrics, lossless playback and [seventeen styles](https://sirsharanchakradhar.github.io/saran-os/#music) to choose from.
@@ -133,6 +133,5 @@ Saran OS is [MIT](LICENSE). The Rust libraries it uses are listed with their lic
 - Icons: [Cuscon](https://github.com/MiepHD/cuscon) by MiepHD, CC BY-NC-ND 4.0, downloaded unchanged
 - Fonts: SIL Open Font License 1.1, with each family's `OFL.txt` in `assets/fonts`
 - BusyBox: GPL-2.0, source noted in [assets/busybox](assets/busybox)
-- Space pictures: NASA, ESA, CSA, STScI and JPL-Caltech
 
-The screens here are real, taken from Saran running with made-up songs and notes. This is a personal project, not made or endorsed by Apple, TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.
+The screens here are real, taken from Saran running with made-up songs, covers and notes. This is a personal project, not made or endorsed by Apple, TrimUI, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.
