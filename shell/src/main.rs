@@ -1524,10 +1524,10 @@ impl App {
 // ---------------------------------------------------------------- drawing
 
 /// Something that must keep running: a song (Saran Music or another player), the iPhone playing
-/// here over AirPlay, a question from Claude, Home mode's announcer.
+/// here over AirPlay, a question from Claude, Home mode while it can speak.
 fn keep_awake(app: &App) -> Option<&'static str> {
     let airplay = std::fs::read_to_string("/tmp/saran-airplay.json").is_ok_and(|t| t.contains("\"playing\":true"));
-    let homemode = std::fs::read_to_string(saranpod_ui::conf::settings("homemode.cfg")).is_ok_and(|t| t.lines().any(|l| l.trim() == "on=1"));
+    let homemode = saranpod_hw::homemode::awake(app.sys.battery().1, time_at(None).0 as u32);
     if app.music.playing {
         Some("music playing")
     } else if airplay {
@@ -2667,6 +2667,19 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
 }
 
 /// App Library: category folders (2×2 icon previews), or the icon grid of one category.
+/// The App Library and the Widgets page as they open, drawn out of sight (alive::prepare).
+pub(crate) fn prepare_library(g: &mut Gfx, app: &mut App) {
+    app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
+    draw_library(g, app);
+    app.lib = None;
+}
+
+pub(crate) fn prepare_widgets(g: &mut Gfx, app: &mut App) {
+    let at = std::mem::take(&mut app.wscroll);
+    draw_widgets_page(g, app, wslots(app.cfg.clocks)[0].0);
+    app.wscroll = at;
+}
+
 fn draw_library(g: &mut Gfx, app: &mut App) {
     let accent = app.theme.accent;
     // the grid stops at the dock's edge (saranpod_ui::design), like Home
@@ -5112,6 +5125,10 @@ fn main() {
             continue;
         }
         if !full {
+            // Home at rest: get the pages beside it ready, one at a time
+            if plain_home && screen_on && !fast && !cover_moving && app.cfg.layout == 1 && !app.home_edit && app.pad.is_none() && app.hello.is_none() {
+                dirty = alive::prepare(&mut g, &mut app);
+            }
             continue;
         }
         // only time passed (no button, nothing moving, same minute): just the music card

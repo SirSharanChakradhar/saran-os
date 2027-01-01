@@ -782,21 +782,52 @@ fn plates(app: &App) -> Vec<(f32, f32, f32, f32, f32)> {
     boxes
 }
 
-/// What everything on Home stands on. Kept until something in its key changes, so a press
-/// doesn't draw, copy or look over a whole screen that is the same as before.
-fn under(g: &mut Gfx, app: &mut App) -> Under {
-    let wp = crate::wallpaper(app, None);
-    let boxes = plates(app);
-    let key = format!(
-        "{:?}{:x}{boxes:?}{}{}{:?}{}{}",
-        wp.as_ref().map(std::sync::Arc::as_ptr),
+/// Everything that the look of wallpaper and glass comes from.
+fn look_key(app: &App, wp: Option<&saranpod_ui::theme::Pic>) -> String {
+    format!(
+        "{:?}{:x}{}{}{:?}{}{}",
+        wp.map(std::sync::Arc::as_ptr),
         app.theme.accent,
         gfx::look(),
         saranpod_ui::mode::key(),
         gfx::shape_steps(),
         gfx::vivid(),
         gfx::noir()
-    );
+    )
+}
+
+/// The pages beside Home, drawn out of sight while Home rests, so that their glass and icons are
+/// ready when they are opened: (the look they were made for, how many are done, when).
+static READY: Mutex<Option<(String, usize, Instant)>> = Mutex::new(None);
+
+/// Prepare one of them, if it is time. True: one was drawn, so Home must be drawn again.
+pub fn prepare(g: &mut Gfx, app: &mut App) -> bool {
+    if app.last_input.elapsed() < Duration::from_millis(1200) {
+        return false;
+    }
+    let wp = crate::wallpaper(app, None);
+    let key = look_key(app, wp.as_ref());
+    let mut ready = READY.lock().unwrap();
+    let done = match ready.as_ref() {
+        Some(r) if r.0 == key && (r.1 >= 2 || r.2.elapsed() < Duration::from_millis(400)) => return false,
+        Some(r) if r.0 == key => r.1,
+        _ => 0,
+    };
+    if done == 0 {
+        crate::prepare_library(g, app);
+    } else {
+        crate::prepare_widgets(g, app);
+    }
+    *ready = Some((key, done + 1, Instant::now()));
+    true
+}
+
+/// What everything on Home stands on. Kept until something in its key changes, so a press
+/// doesn't draw, copy or look over a whole screen that is the same as before.
+fn under(g: &mut Gfx, app: &mut App) -> Under {
+    let wp = crate::wallpaper(app, None);
+    let boxes = plates(app);
+    let key = format!("{}{boxes:?}", look_key(app, wp.as_ref()));
     if let Some(u) = UNDER.lock().unwrap().take().filter(|u| u.key == key && g.stand_on(u.stands)) {
         saranpod_ui::mode::set_behind(u.behind.clone());
         return u;

@@ -50,7 +50,7 @@ Hold **A** on Home (*Album Alive*) to arrange it; **B** when you are done.
 
 Lost it in the sofa? Write a memo with `#findmybrick` in Memos on your phone, and the Brick rings
 loudly until you press a button. Turn it on in Settings › Apps › Find my Brick. It looks every
-minute while the Brick is awake; with Home mode on it never sleeps deeply, so it always answers.
+minute while the Brick is awake (on the charger with Home mode on, that is always).
 In deep sleep, or switched off, it can't ring. It needs Memos and a Wi-Fi network it knows.
 
 ## Leaving an app open
@@ -126,7 +126,9 @@ Turn on **Home mode** in Control Centre and, at home with a Bluetooth speaker co
 Brick speaks: the hour in Telugu, and in English Rahu Kalam a quarter of an hour ahead, your
 [Memos](https://usememos.com) reminders (`#remind 6pm puja`, `#daily` to repeat) and your
 unticked `- [ ]` to-dos at 9 and 18. It's all on the device: [Piper](https://github.com/rhasspy/piper)
-voices in `Saran/Voice` on the card, no cloud. The music dips while it speaks. Settings in
+voices in `Saran/Voice` on the card, no cloud. The music dips while it speaks.
+The Brick stays awake for this on the charger, or while the speaker is connected outside quiet
+hours; otherwise it sleeps as usual and the battery lasts. Settings in
 `homemode.cfg` (home network, quiet hours 22-7, voices, to-do hours; see [docs/settings.md](settings.md)).
 
 ## Saran apps

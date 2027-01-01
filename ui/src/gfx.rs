@@ -2084,6 +2084,14 @@ impl Gfx {
         }
     }
 
+    /// The colours of a line of text in this box, and of its softer part, for lines drawn in
+    /// pieces that must match.
+    pub fn ink_line(&self, x: f32, y: f32, w: f32, h: f32) -> (u32, u32) {
+        let dark = (crate::mode::light() || crate::mode::clear()) && self.wants_dark(x, y, w, h);
+        let c = |c| if dark { crate::mode::flip(c) } else { c };
+        (c(color::WHITE), c(color::TEXT_SOFT))
+    }
+
     /// Is what is in this box light enough for dark ink? White is kept for longer in dark mode.
     pub fn wants_dark(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
         self.seen(x, y, w, h).is_some_and(|s| s.0 > if crate::mode::light() { DARK_INK_FROM } else if crate::mode::clear() { CLEAR_INK_FROM } else { 170 })

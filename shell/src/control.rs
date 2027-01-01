@@ -544,10 +544,15 @@ pub fn draw(g: &mut Gfx, app: &mut App) {
     let id = v[sel].id;
     let s = says(app, id, sure(app, sel));
     let title = name_of(id);
-    g.text(F::Bold, size::TITLE3, title, X0 + 6.0, 75.0, color::WHITE, Align::Left);
     let tx = X0 + 6.0 + g.fonts.width(F::Bold, size::TITLE3, title) + 18.0;
     let now = g.fit(F::Med, size::BODY, &s.now, right - 90.0 - tx);
-    g.text(F::Med, size::BODY, &now, tx, 75.0, color::TEXT_SOFT, Align::Left);
+    // one line, one ink: both parts dark or both light, whatever is behind each
+    let end = tx + g.fonts.width(F::Med, size::BODY, &now);
+    let (ink, soft) = g.ink_line(X0 + 6.0, 45.0, end - X0 - 6.0, 36.0);
+    let _keep = mode::as_is();
+    g.text(F::Bold, size::TITLE3, title, X0 + 6.0, 75.0, ink, Align::Left);
+    g.text(F::Med, size::BODY, &now, tx, 75.0, soft, Align::Left);
+    drop(_keep);
 
     let rects = glide(&v);
     if app.ctl.on {

@@ -94,20 +94,7 @@ fn at_home() -> bool {
     }
 }
 
-fn speaker_ok() -> bool {
-    let any = cfg("speaker").is_some_and(|s| s == "any");
-    any || saranpod_hw::load().sink == saranpod_hw::SINK_BLUETOOTH
-}
-
-fn quiet(h: u32) -> bool {
-    let q = cfg("quiet").unwrap_or_else(|| "22-7".into());
-    let mut it = q.split('-').filter_map(|x| x.trim().parse::<u32>().ok());
-    match (it.next(), it.next()) {
-        (Some(a), Some(b)) if a > b => h >= a || h < b,
-        (Some(a), Some(b)) => h >= a && h < b,
-        _ => false,
-    }
-}
+use saranpod_hw::homemode::{quiet, speaker_ok};
 
 // ---- speaking
 
