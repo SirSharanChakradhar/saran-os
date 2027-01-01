@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 const GUARD: &str = include_str!("guard.sh");
 const START: &str = "/usr/trimui/bin/runtrimui.sh";
-const DOWNLOADS: &str = "/mnt/SDCARD/Music/Downloaded";
 
 fn say(s: &str) {
     let _ = std::fs::write(format!("{STATUS}.new"), s).and_then(|_| std::fs::rename(format!("{STATUS}.new"), STATUS));
@@ -114,8 +113,7 @@ fn not_now() -> Option<&'static str> {
     if pct < 30 && !charging {
         return Some("Charge the Brick first (30% or more)");
     }
-    let going = |p: &Path| p.extension().is_some_and(|x| x == "part") && p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < Duration::from_secs(120)));
-    if std::fs::read_dir(DOWNLOADS).is_ok_and(|d| d.flatten().any(|e| going(&e.path()))) {
+    if saranpod_hw::busy::songs() {
         return Some("Music is downloading: wait for it, or stop it");
     }
     None

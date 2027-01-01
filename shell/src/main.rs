@@ -1524,7 +1524,7 @@ impl App {
 // ---------------------------------------------------------------- drawing
 
 /// Something that must keep running: a song (Saran Music or another player), the iPhone playing
-/// here over AirPlay, a question from Claude, Home mode while it can speak.
+/// here over AirPlay, a download, a question from Claude, Home mode while it can speak.
 fn keep_awake(app: &App) -> Option<&'static str> {
     let airplay = std::fs::read_to_string("/tmp/saran-airplay.json").is_ok_and(|t| t.contains("\"playing\":true"));
     let homemode = saranpod_hw::homemode::awake(app.sys.battery().1, time_at(None).0 as u32);
@@ -1532,6 +1532,10 @@ fn keep_awake(app: &App) -> Option<&'static str> {
         Some("music playing")
     } else if airplay {
         Some("AirPlay playing")
+    } else if saranpod_hw::busy::updating() {
+        Some("an update")
+    } else if saranpod_hw::busy::songs() {
+        Some("songs downloading")
     } else if homemode {
         Some("Home mode")
     } else if app.apps.watcher.as_ref().and_then(|w| w.alert()).is_some() {

@@ -20,7 +20,7 @@ pub const SYSTEM: &str = "/usr/saranpod";
 pub const DIR: &str = "/mnt/UDISK/saranpod/update";
 pub const PROGRAM: &str = "/usr/saranpod/bin/saran-update";
 /// How it is going, for Home: see `Now`.
-pub const STATUS: &str = "/tmp/saran-update";
+pub const STATUS: &str = saranpod_hw::busy::UPDATE;
 
 pub fn file(name: &str) -> String {
     format!("{DIR}/{name}")
