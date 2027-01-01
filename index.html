@@ -15,13 +15,11 @@
 <link rel="icon" href="logo-s.svg" type="image/svg+xml">
 <link rel="icon" href="logo-s.png">
 <link rel="apple-touch-icon" href="logo-touch.png">
-<meta name="theme-color" content="#8c1d12" media="(prefers-color-scheme:light)">
-<meta name="theme-color" content="#0d0b0c" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#0c0710">
 <style>
 @font-face{font-family:Figtree;src:url(f/medium.otf);font-weight:400 500;font-display:swap}
 @font-face{font-family:Figtree;src:url(f/bold.otf);font-weight:600 800;font-display:swap}
-:root{--bg:#f4f1ee;--ink:#1d1a19;--soft:#69615d;--card:#fff;--line:#0000001a;--acc:#8c1d12;--onacc:#fff;--body1:#fbfaf9;--body2:#dedad6;--key1:#fff;--key2:#cfcac5;--keyink:#5b5450;--edge:#b9b3ad}
-@media(prefers-color-scheme:dark){:root{--bg:#0d0b0c;--ink:#f6f1ee;--soft:#a69d98;--card:#1a1718;--line:#ffffff1f;--acc:#e0a63f;--onacc:#1d1205;--body1:#4b4849;--body2:#2c2a2b;--key1:#5c595a;--key2:#2d2b2c;--keyink:#d8d2ce;--edge:#1c1a1b}}
+:root{color-scheme:dark;--bg:#0c0710;--ink:#fbf4f2;--soft:#b9a9b2;--card:#1b1220;--line:#ffffff1f;--acc:#ff7d6b;--onacc:#1d0508;--body1:#4b4549;--body2:#282328;--key1:#5f585d;--key2:#2d282c;--keyink:#e2dadd;--edge:#171217}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 18px/1.55 Figtree,system-ui,sans-serif;-webkit-text-size-adjust:100%}
@@ -41,9 +39,15 @@ header a:hover{text-decoration:underline}
 section{padding:72px 0 0}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:56px;align-items:center;padding-top:28px}
 .btn{display:inline-block;background:var(--acc);color:var(--onacc);text-decoration:none;font-weight:700;padding:13px 24px;border-radius:999px}
-@media(prefers-color-scheme:dark){.btn{color:#1a0509}}
 .btn.two{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
 .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.sky{position:absolute;z-index:-1;left:0;right:0;top:0;height:980px;background:linear-gradient(#0c071000 45%,var(--bg)),linear-gradient(#0c0710b0,#0c071060),url(w/dusk.jpg) 50% 30%/cover}
+body{position:relative}
+.wall{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:30px}
+.wall figure{margin:0;grid-column:span 2;position:relative}.wall figure.w{grid-column:span 3}
+.wall img{width:100%;height:auto;display:block;border-radius:18px;box-shadow:0 0 0 1px #ffffff1c,0 30px 50px -30px #000}
+.wall figcaption{margin-top:9px;font-size:16px;color:var(--soft)}
+@media(max-width:720px){.wall figure,.wall figure.w{grid-column:span 3}.wall{gap:12px}}
 /* the Brick */
 .brick{width:100%;max-width:430px;margin:0 auto;aspect-ratio:73.2/109.9;position:relative;border-radius:7% 7% 8% 8%/5% 5% 5.5% 5.5%;background:linear-gradient(170deg,var(--body1),var(--body2));box-shadow:0 0 0 1px var(--edge),inset 0 2px 1px #ffffff55,0 40px 60px -28px #0009;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .glass{position:absolute;left:0;right:0;top:0;height:53.6%;background:#050505;border-radius:7% 7% 0 0/9.3% 9.3% 0 0;padding:4.2% 4.6% 0}
@@ -102,6 +106,7 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </style>
 </head>
 <body>
+<div class="sky"></div>
 <header><b><img src="logo-s.png" alt="">Saran OS</b><a href="#classic">The idea</a><a class="h" href="#music">Now Playing</a><a class="h" href="#buttons">Buttons</a><a class="h" href="#apps">Apps</a><a class="h" href="#features">Features</a><a class="h" href="#speed">Speed</a><a href="#install">Install</a><a href="https://github.com/SirSharanChakradhar/saran-os">GitHub</a></header>
 <main>
 <section class="hero" style="padding-top:12px">
@@ -140,20 +145,18 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </div>
 </section>
 
-<section id="classic">
-<h2>What the iPod classic got right</h2>
-<p>It did one thing, it fitted in a pocket, and the music on it was yours. Saran starts from there and adds what has changed since.</p>
-<table class="keys then">
-<thead><tr><th scope="col"></th><td><b>iPod classic</b></td><td><b>Saran on a Brick</b></td></tr></thead>
-<tr><th scope="row">Controls</th><td>Click wheel</td><td>D-pad, real buttons and volume keys</td></tr>
-<tr><th scope="row">Your library</th><td>Synced from a computer</td><td>Copied to an SD card, or streamed from your own server with no syncing</td></tr>
-<tr><th scope="row">Storage</th><td>Built-in hard disk</td><td>An SD card you can swap</td></tr>
-<tr><th scope="row">Covers</th><td>Cover Flow</td><td>Album Flow, moving covers and 17 Now Playing styles</td></tr>
-<tr><th scope="row">Lyrics</th><td>Plain text</td><td>Follow the song, line by line</td></tr>
-<tr><th scope="row">Listening</th><td>Headphones or a dock</td><td>Headphones, Bluetooth, USB, or a TV and speakers over AirPlay and DLNA</td></tr>
-<tr><th scope="row">Extras</th><td>Clock, calendar, notes, games</td><td>Those, plus weather, radio, podcasts, panchang and a Store</td></tr>
-</table>
-<p style="margin-top:28px"><b>And still no feed, no adverts and no subscription.</b> Press play and put it away: the music keeps going with the screen off.</p>
+<section id="look-first" style="padding-top:40px">
+<h2>Yes, this is a TrimUI Brick</h2>
+<div class="wall">
+<figure class="w"><img src="s/x_Dusk.webp" width="1024" height="768" alt="Home with weather, panchang, a music widget and apps over a red sunset"><figcaption>Home, laid out your way</figcaption></figure>
+<figure class="w"><img src="s/lk_duo.webp" width="1024" height="768" alt="Lock screen with a large glass clock and the song that is playing"><figcaption>Lock screen, with your song on it</figcaption></figure>
+<figure><img src="s/n4.webp" width="1024" height="768" alt="Now Playing, Saran style, coloured by a tiger-striped cover"><figcaption>Colours follow the cover</figcaption></figure>
+<figure><img src="s/x_Moonlight.webp" width="1024" height="768" alt="The same Home over a moonlit sea"><figcaption>Any wallpaper</figcaption></figure>
+<figure><img src="s/mu1.webp" width="1024" height="768" alt="Albums in Saran Music"><figcaption>Your albums</figcaption></figure>
+<figure><img src="s/x_Aurora.webp" width="1024" height="768" alt="Home over green northern lights"><figcaption>Real glass, bending what is behind it</figcaption></figure>
+<figure><img src="s/cc0.webp" width="1024" height="768" alt="Control Centre"><figcaption>Control Centre from any screen</figcaption></figure>
+<figure><img src="s/n13.webp" width="1024" height="768" alt="Now Playing, StandBy style, in pink and blue"><figcaption>17 Now Playing styles</figcaption></figure>
+</div>
 </section>
 
 <section id="music">
@@ -171,6 +174,22 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <p><b>Your password isn't kept.</b> You type it once. Saran asks the server for its own key and forgets the password.</p>
 <p><b>No server?</b> Songs in the <code>Music</code> folder on the SD card play too.</p>
 </div></div>
+</section>
+
+<section id="classic">
+<h2>What the iPod classic got right</h2>
+<p>It did one thing, it fitted in a pocket, and the music on it was yours. Saran starts from there and adds what has changed since.</p>
+<table class="keys then">
+<thead><tr><th scope="col"></th><td><b>iPod classic</b></td><td><b>Saran on a Brick</b></td></tr></thead>
+<tr><th scope="row">Controls</th><td>Click wheel</td><td>D-pad, real buttons and volume keys</td></tr>
+<tr><th scope="row">Your library</th><td>Synced from a computer</td><td>Copied to an SD card, or streamed from your own server with no syncing</td></tr>
+<tr><th scope="row">Storage</th><td>Built-in hard disk</td><td>An SD card you can swap</td></tr>
+<tr><th scope="row">Covers</th><td>Cover Flow</td><td>Album Flow, moving covers and 17 Now Playing styles</td></tr>
+<tr><th scope="row">Lyrics</th><td>Plain text</td><td>Follow the song, line by line</td></tr>
+<tr><th scope="row">Listening</th><td>Headphones or a dock</td><td>Headphones, Bluetooth, USB, or a TV and speakers over AirPlay and DLNA</td></tr>
+<tr><th scope="row">Extras</th><td>Clock, calendar, notes, games</td><td>Those, plus weather, radio, podcasts, panchang and a Store</td></tr>
+</table>
+<p style="margin-top:28px"><b>And still no feed, no adverts and no subscription.</b> Press play and put it away: the music keeps going with the screen off.</p>
 </section>
 
 <section id="buttons">
@@ -215,9 +234,9 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 
 <section id="look">
 <h2>Make it yours</h2>
-<p>Four looks for every card and panel, an accent colour, your own wallpaper and 28 free fonts.</p>
+<p>Four looks for every card and panel, an accent colour, your own wallpaper and 28 free fonts. The wallpapers on this page are Saran's own and free: <a href="w/dusk.jpg" download>Dusk</a>, <a href="w/moonlight.jpg" download>Moonlight</a> and <a href="w/aurora.jpg" download>Aurora</a>.</p>
 <div class="chips" id="lk" role="group" aria-label="Looks"></div>
-<div class="big"><img id="lkimg" loading="lazy" src="s/p1.webp" alt="Home in the Glass look" width="1024" height="768"><div><h3 id="lkname">Glass</h3><p id="lksay"></p></div></div>
+<div class="big"><img id="lkimg" loading="lazy" src="s/k_glass.webp" alt="Home in the Glass look" width="1024" height="768"><div><h3 id="lkname">Glass</h3><p id="lksay"></p></div></div>
 </section>
 
 <section id="apps">
@@ -225,10 +244,10 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <div class="shots">
 <figure><img loading="lazy" src="s/w1.webp" width="1024" height="768" alt="Widgets page with weather, battery, panchang and calendar"><figcaption><b>Widgets.</b> Weather, panchang, clocks, calendar, battery, notes and more. Put them on Home, in the size you like.</figcaption></figure>
 <figure><img loading="lazy" src="s/cc0.webp" width="1024" height="768" alt="Control Centre"><figcaption><b>Control Centre.</b> Wi-Fi, Bluetooth, brightness, volume and the song that's playing, one press away.</figcaption></figure>
-<figure><img loading="lazy" src="s/spot2.webp" width="1024" height="768" alt="Search for nebula finds songs"><figcaption><b>Search.</b> Apps, settings, songs, notes, sums and today's tithi from one box.</figcaption></figure>
+<figure><img loading="lazy" src="s/spot2.webp" width="1024" height="768" alt="Search for neon finds songs"><figcaption><b>Search.</b> Apps, settings, songs, notes, sums and today's tithi from one box.</figcaption></figure>
 <figure><img loading="lazy" src="s/pan.webp" width="1024" height="768" alt="Panchang app"><figcaption><b>Panchang.</b> Tithi, nakshatra, sunrise and Rahu Kalam, worked out on the Brick for where you are.</figcaption></figure>
 <figure><img loading="lazy" src="s/wea.webp" width="1024" height="768" alt="Weather app"><figcaption><b>Weather.</b> The next hours and the next seven days.</figcaption></figure>
-<figure><img loading="lazy" src="s/gal.webp" width="1024" height="768" alt="Gallery app with space photos"><figcaption><b>Gallery.</b> Your pictures, screenshots and wallpapers.</figcaption></figure>
+<figure><img loading="lazy" src="s/gal.webp" width="1024" height="768" alt="Gallery app"><figcaption><b>Gallery.</b> Your pictures, screenshots and wallpapers.</figcaption></figure>
 <figure><img loading="lazy" src="s/sto.webp" width="1024" height="768" alt="Store app"><figcaption><b>Store.</b> Ten more apps made for Saran: a reading browser, radio, podcasts, news and others.</figcaption></figure>
 <figure><img loading="lazy" src="s/cal.webp" width="1024" height="768" alt="Calendar app"><figcaption><b>Calendar.</b> The month, with the Hindu calendar beside it.</figcaption></figure>
 <figure><img loading="lazy" src="s/set4.webp" width="1024" height="768" alt="Settings app"><figcaption><b>Settings.</b> Laid out like a phone's, so you already know your way around.</figcaption></figure>
@@ -304,9 +323,9 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 </section>
 </main>
 <footer>
-<p>Saran OS is free and open source under the MIT licence. The screens on this page are real, taken from Saran running with made-up songs and notes.</p>
-<p>Space pictures: NASA, ESA, CSA, STScI, JPL-Caltech and the Hubble, Webb, SDO and International Space Station teams. Icons: <a href="https://github.com/MiepHD/cuscon">Cuscon</a> by MiepHD, CC BY-NC-ND 4.0. Font: Figtree, SIL Open Font License. Weather: Open-Meteo.</p>
-<p>A personal project. Not made or endorsed by Apple, TrimUI, NASA, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.</p>
+<p>Saran OS is free and open source under the MIT licence. The screens on this page are real, taken from Saran running with made-up songs, covers and notes.</p>
+<p>Icons: <a href="https://github.com/MiepHD/cuscon">Cuscon</a> by MiepHD, CC BY-NC-ND 4.0. Fonts: Figtree and Outfit, SIL Open Font License. Weather: Open-Meteo.</p>
+<p>A personal project. Not made or endorsed by Apple, TrimUI, Navidrome, Anthropic, or the Rust Project and Rust Foundation. iPod, iPod classic, Cover Flow and AirPlay are trademarks of Apple Inc. Rust is a trademark of the Rust Foundation.</p>
 </footer>
 <script>
 "use strict";
@@ -334,7 +353,7 @@ app("w0","<b>Widgets.</b> The weather is on Home already, so it has a green tick
 app("w1","<b>Widgets.</b> Battery. Down for the calendar.",{left:"w0",down:"w2",r1:"@"});
 app("w2","<b>Widgets.</b> The calendar. A adds it to Home.",{up:"w1",r1:"@"});
 app("lib","<b>App Library.</b> Every app, sorted into folders.",{l1:"@"});
-app("spot","<b>Search.</b> Press Y to type \u201cnebula\u201d.",{y:"spot2"});app("spot2","<b>Search.</b> It found two songs. B goes back.",{b:"spot"});
+app("spot","<b>Search.</b> Press Y to type \u201cneon\u201d.",{y:"spot2"});app("spot2","<b>Search.</b> It found two songs. B goes back.",{b:"spot"});
 app("gal","<b>Gallery.</b> A opens the picture.",{a:"gal1"});app("gal1","<b>The Sun.</b> R1 for the next picture.",{b:"gal",r1:"gal2",right:"gal2"});app("gal2","<b>Blue Marble.</b> L1 goes back one.",{b:"gal",l1:"gal1",left:"gal1"});
 app("not","<b>Notes.</b> From your own Memos server. A opens one.",{a:"not1"});app("not1","<b>Things to pack.</b> B goes back.",{b:"not"});
 app("cal","<b>Calendar.</b> R1 for next month.",{r1:"cal1"});app("cal1","<b>Calendar.</b> L1 for last month.",{l1:"cal"});
@@ -383,7 +402,7 @@ document.getElementById("scr").addEventListener("click",e=>{
 function chips(id,list,first,pick){const w=document.getElementById(id);list.forEach((s,i)=>{const b=document.createElement("button");b.type="button";b.textContent=s[0];b.setAttribute("aria-pressed",i==first);b.onclick=()=>{[...w.children].forEach(c=>c.setAttribute("aria-pressed",c==b));pick(i)};w.append(b)})}
 const el=x=>document.getElementById(x);
 chips("np",S,1,i=>{el("npimg").src=src("n"+i);el("npimg").alt="Now Playing, "+S[i][0]+" style";el("npname").textContent=S[i][0];el("npsay").textContent=S[i][1]});el("npsay").textContent=S[1][1];
-const L=[["Glass","Clear panes with a soft edge, over your wallpaper.","p1"],["Noir","Black cards with a thin bright rim.","k_noir"],["Liquid Clear","Clear glass that bends the wallpaper at its edges.","k_liquid"],["Liquid Tinted","The same glass, darker, so text stands out more.","k_tinted"]];
+const L=[["Glass","Clear panes with a soft edge, over your wallpaper.","k_glass"],["Noir","Black cards with a thin bright rim.","k_noir"],["Liquid Clear","Clear glass that bends the wallpaper at its edges.","k_liquid"],["Liquid Tinted","The same glass, darker, so text stands out more.","k_tinted"]];
 chips("lk",L,0,i=>{el("lkimg").src=src(L[i][2]);el("lkimg").alt="Home in the "+L[i][0]+" look";el("lkname").textContent=L[i][0];el("lksay").textContent=L[i][1]});el("lksay").textContent=L[0][1];
 T.n1="<b>Now Playing.</b> L1 and R1 skip songs, SELECT changes the style, B goes Home.";
 show("n1");
