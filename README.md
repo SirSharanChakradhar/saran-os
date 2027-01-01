@@ -76,7 +76,7 @@ If you use [Claude Code](https://claude.com/claude-code) on your computer, its p
 
 ## How fast is it?
 
-| **1%** | **0.1 s** | **22 MB** | **30 s** |
+| **1%** | **0.1 s** | **25 MB** | **30 s** |
 |:---:|:---:|:---:|:---:|
 | of the processor while the screen is still (it was 10%) | from a press on Home to the new picture | to download, 40 MB unpacked | to install |
 
