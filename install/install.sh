@@ -48,6 +48,25 @@ done
 # wallpapers: added, never replacing one you have
 for w in "$SRC"/wallpapers/*; do [ -f "$UDS/wallpapers/${w##*/}" ] || cp "$w" "$UDS/wallpapers/"; done
 rm -rf "$SP/tools-extra" "$SP/tools" && cp -a "$SRC/tools-extra" "$SP/" || fail "copying tools"
+# an update never changes how your Brick looks: whatever you left at the old defaults is
+# written down as yours before the new defaults arrive
+keep_look() {
+	old="$SP/defaults"; mine="$SP/data/settings"
+	[ -d "$old" ] || return 0
+	for kv in look=glass mode=dark font=figtree lock-layout=Centre; do
+		f=${kv%%=*}
+		[ -s "$mine/$f" ] && continue
+		if [ -s "$old/$f" ]; then cp "$old/$f" "$mine/$f"; else echo "${kv#*=}" > "$mine/$f"; fi
+	done
+	t="$mine/theme.cfg"
+	[ -s "$t" ] && [ -n "$(tail -c 1 "$t")" ] && echo >> "$t"
+	# (home_apps: no line means the usual order, so it is kept as an empty one)
+	{ cat "$old/theme.cfg" 2>/dev/null; echo; echo "home_apps="; } | while IFS= read -r l; do
+		case "$l" in "#"*) continue ;; *=*) ;; *) continue ;; esac
+		grep -q "^${l%%=*}=" "$t" 2>/dev/null || echo "$l" >> "$t"
+	done
+}
+keep_look
 # Saran's defaults: replaced whole every time (your own settings are in data/, never touched)
 rm -rf "$SP/defaults" && cp -a "$SRC/defaults" "$SP/" || fail "copying defaults"
 put "$SRC/boot.sh" "$SP/boot.sh"

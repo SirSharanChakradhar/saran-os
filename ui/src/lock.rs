@@ -121,7 +121,7 @@ pub const THEMES: [&str; 5] = ["Glass", "White", "Accent", "Two-Tone", "Light"];
 pub const LAYOUTS: [&str; 6] = ["Centre", "Large", "Stacked", "Corner", "Cover", "Duo"];
 
 fn chosen(file: &str, all: &[&str]) -> usize {
-    std::fs::read_to_string(conf::settings(file)).ok().and_then(|t| all.iter().position(|s| *s == t.trim())).unwrap_or(0)
+    conf::value(file).and_then(|t| all.iter().position(|s| *s == t.trim())).unwrap_or(0)
 }
 
 pub fn theme() -> usize {
