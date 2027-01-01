@@ -95,7 +95,7 @@ Measured on a real Brick in December 2026. Saran draws only when something chang
 
 1. **Back up** your SD card.
 2. **Download** `saran-os-<version>.zip` from the [newest Saran OS release](https://github.com/SirSharanChakradhar/saran-os/releases).
-3. **Unzip** it onto the top level of the SD card. It adds a `SaranOS` folder and an *Install Saran OS* app.
+3. **Unzip** it onto the top level of the SD card. It adds a `SaranOS` folder, and *Install Saran OS* in Apps.
 4. **Open** *Install Saran OS* on the Brick, in the stock menu under Apps.
 5. **Wait** about half a minute. The Brick restarts into Saran.
 6. **Connect** to Wi-Fi when the welcome asks. Saran then sets the time zone and downloads its icons by itself.

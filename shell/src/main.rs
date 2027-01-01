@@ -623,7 +623,7 @@ fn apps() -> Vec<(String, String)> {
         for e in rd.flatten() {
             let f = e.file_name().to_string_lossy().into_owned();
             let Some(name) = f.strip_suffix(".pak").map(String::from) else { continue };
-            if name.starts_with("SaranPod") || HIDDEN.contains(&name.as_str()) || (installed && name == "Install Saran OS") || !e.path().join("launch.sh").exists() || !seen.insert(name.clone()) {
+            if name.starts_with("SaranPod") || HIDDEN.contains(&name.as_str()) || (installed && ["Install Saran OS", "InstallSaranOS"].contains(&name.as_str())) || !e.path().join("launch.sh").exists() || !seen.insert(name.clone()) {
                 continue;
             }
             v.push((display_name_of(&name), e.path().join("launch.sh").to_string_lossy().into_owned()));

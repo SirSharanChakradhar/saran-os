@@ -162,7 +162,12 @@ fn main() {
         copy(&Path::new("install").join(f), &out.join("SaranOS").join(f));
     }
     copy_dir(Path::new("install/stock"), &out.join("Apps"));
-    for d in ["Install Saran OS", "Remove Saran OS"] {
+    // the stock menu runs "cd <folder>; ./launch.sh" with no quotes: a space and nothing opens
+    for e in fs::read_dir(out.join("Apps")).unwrap().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        assert!(n.chars().all(|c| c.is_ascii_alphanumeric()), "Apps/{n}: the stock menu can't open a folder with that name");
+    }
+    for d in ["InstallSaranOS", "RemoveSaranOS"] {
         copy(Path::new("internal/trimui-app/icon.png"), &out.join("Apps").join(d).join("icon.png"));
     }
     fs::write(
