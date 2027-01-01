@@ -348,9 +348,9 @@ pub const PITCH: f32 = (CONTENT_R - MARGIN - ICON) / (COLS as f32 - 1.0);
 pub const ROWH: f32 = 168.0;
 /// Names under tiles, and a widget's second line (Saran's smallest text).
 pub const NAME: f32 = size::CAPTION;
-/// Room for a name under an app in the grid: a little wider than its column (long names
-/// like "Smart Home" fit; two long names side by side still don't touch).
-pub const NAME_ROOM: f32 = PITCH + 16.0;
+/// Room for a name under an app in the grid: nearly its whole column ("Media Player" fits),
+/// so two long names side by side never touch.
+pub const NAME_ROOM: f32 = PITCH - 6.0;
 /// A widget's main line.
 pub const TITLE: f32 = size::BODY;
 /// Inside padding of a widget or folder.

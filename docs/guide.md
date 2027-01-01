@@ -19,6 +19,9 @@ What everything does and how to set it up. New here? Start with [installing it](
   accounts and more, laid out like a phone's.
 - **`.pak` apps work in Saran**: put them in `Tools/tg5040` on the SD card and they show up in
   the App Library, their menus drawn in Saran's style.
+- **Games** (App Library): **Last played** first, then your consoles. A console's games are a list
+  with the game's box art beside it. Box art comes from the card: `Roms/<console>/.media/<game>.png`
+  (also `Imgs/<console>/` and `images/`), named like the game's file; ports bring their own cover.
 - **Emulators you add** (`Emus/tg5040` on the SD card) show up in the App Library's Games folder.
   Open one with no games and it says which folder in `Roms` its games go in.
 - **PortMaster works**: put [PORTS.pak](https://github.com/ben16w/minui-portmaster) in `Emus/tg5040` and

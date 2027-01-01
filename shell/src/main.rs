@@ -6,6 +6,7 @@ mod adb;
 mod apps;
 mod cuscon;
 mod firstrun;
+mod games;
 mod hello;
 mod photo;
 mod logs;
@@ -646,7 +647,8 @@ fn apps() -> Vec<(String, String)> {
     // the firmware's own apps
     for (dir, name, _) in FIRMWARE_SHOWN {
         let launch = format!("{FIRMWARE_APPS}/{dir}/launch.sh");
-        if std::path::Path::new(&launch).exists() {
+        // (the same app on the card is the one the person chose: shown once)
+        if std::path::Path::new(&launch).exists() && !v.iter().any(|a| a.0.eq_ignore_ascii_case(name)) {
             v.push((name.to_string(), launch));
         }
     }
@@ -678,10 +680,14 @@ type AppEntry = (String, String); // (name, launch.sh) — or (console name, "sy
 
 /// Short console names for the Games grid.
 fn console_name(folder: &str) -> String {
+    if folder == games::LAST {
+        return "Last played".into();
+    }
     match tag(folder).as_deref() {
         Some("GB") => "Game Boy".into(),
-        Some("GBC") => "Game Boy Color".into(),
-        Some("GBA") => "Game Boy Advance".into(),
+        // (short: the whole name fits under its icon)
+        Some("GBC") => "GB Color".into(),
+        Some("GBA") => "GB Advance".into(),
         Some("FC") => "NES".into(),
         Some("SFC") => "SNES".into(),
         Some("MD") => "Mega Drive".into(),
@@ -759,6 +765,10 @@ fn library() -> Vec<(String, Vec<AppEntry>)> {
     let all: Vec<AppEntry> = apps().into_iter().filter(|a| !hidden.contains(&a.1)).collect();
     let mut out: Vec<(String, Vec<AppEntry>)> = CATS.iter().map(|(c, _)| (c.to_string(), vec![])).collect();
     // Games: the consoles first (from Roms/), then game-related apps
+    // (what you played last comes before them all)
+    if !recents().is_empty() {
+        out[0].1.push((console_name(games::LAST), format!("sys:{}", games::LAST)));
+    }
     out[0].1.extend(systems().into_iter().map(|(f, _)| (console_name(&f), format!("sys:{f}"))));
     let mut other = vec![];
     for a in all {
@@ -1120,6 +1130,7 @@ fn own_icon(app: &mut App, name: &str) -> Option<Pic> {
 
 struct App {
     sys: saranpod_ui::sys::Sys,
+    box_art: games::Art, // the box art beside a list of games
     theme: Theme,
     cfg: Cfg,
     stack: Vec<Screen>,
@@ -1240,6 +1251,9 @@ impl App {
     /// A console's games. Its folder is made on the card when there is none yet, so there is
     /// one with the right name to copy games into.
     fn open_console(&mut self, folder: &str, title: &str, crumb: &str) {
+        if folder == games::LAST {
+            return self.push(title, crumb, recents().into_iter().map(Item::Rom).collect(), None, false);
+        }
         let dir = format!("{SD}/Roms/{folder}");
         let _ = std::fs::create_dir_all(&dir);
         let items = roms(folder).into_iter().map(Item::Rom).collect();
@@ -1704,6 +1718,9 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
     if kind == "ui" && name == "music" {
         g.music_app_icon(x + s * 0.04, y + s * 0.04, s * 0.92);
         return;
+    }
+    if kind == "sys" && name == games::LAST {
+        return games::last_icon(g, x, y, s);
     }
     if kind == "sys" {
         // console art from the card's theme, fitted (it isn't square)
@@ -2553,8 +2570,7 @@ fn item_row(app: &mut App, it: &Item) -> wd::Row {
                 Some(img) => Icon::Image(img, 10.0),
                 None => Icon::Placeholder("games", 10.0),
             };
-            let sys = r.system.split(" (").next().unwrap_or(&r.system).to_string();
-            wd::Row::new(icon, r.name.clone()).sub(sys)
+            wd::Row::new(icon, r.name.clone())
         }
         Item::System(s) => {
             let icon = match app.theme.icon(&format!("{SD}/Roms"), s) {
@@ -2652,6 +2668,12 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
                 g.image(&img, ax + (aw - iw) / 2.0, ay + (ah - ih) / 2.0, iw, ih, 0.0, 1.0);
             }
         }
+    }
+    // games: the one in focus beside the list, with its box art
+    let game = items.get(app.stack.last().unwrap().st.sel).and_then(|i| if let Item::Rom(r) = i { Some(r.clone()) } else { None });
+    if let Some(r) = &game {
+        games::detail(g, app, r, card);
+        card.2 = games::LIST_W;
     }
     let empty = match title.as_str() {
         "Recently Played" => "Nothing played yet",
@@ -3683,6 +3705,8 @@ fn write_resume(app: &mut App) {
     };
     // a game opened from its console's list: back to that list, on that game
     let game = app.stack.last().and_then(|s| match s.items.get(s.st.sel)? {
+        // (the game just played is the first one now)
+        Item::Rom(_) if s.title == console_name(games::LAST) => Some(format!("game=0,{}\n", games::LAST)),
         Item::Rom(on) if s.items.iter().all(|i| matches!(i, Item::Rom(r) if r.system == on.system)) => Some(format!("game={},{}\n", s.st.sel, on.system)),
         _ => None,
     }).unwrap_or_default();
@@ -3796,6 +3820,7 @@ fn main() {
     }
     let mut app = App {
         sys,
+        box_art: games::Art::default(),
         theme,
         cfg,
         stack: vec![],
@@ -5074,6 +5099,9 @@ fn main() {
         }
         island_was = island_live || dyn_live;
         let island_live = island_live || dyn_live;
+        if !app.stack.is_empty() && app.box_art.poll() {
+            dirty = true;
+        }
         let animating = app.lib.is_none() && app.stack.last().map(|s| s.st.animating(s.items.len())).unwrap_or(false);
         let toast_live = (app.now && app.npui.busy()) || app.toast.as_ref().map(|t| t.1.elapsed() < Duration::from_millis(1800)).unwrap_or(false);
         if !toast_live {
@@ -5107,7 +5135,7 @@ fn main() {
         let marquee = Gfx::marquee_live() && last_draw.elapsed() > Duration::from_millis(33);
         let cover_moving = saranpod_ui::motion::due();
         let alive_busy = screen_on && !app.standby && app.stack.is_empty() && app.lib.is_none() && !app.now && app.set.is_none() && alive::busy(&app);
-        fast = dirty || animating || alive_busy || toast_live || island_live || cover_moving || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
+        fast = dirty || animating || (!app.stack.is_empty() && app.box_art.waiting()) || alive_busy || toast_live || island_live || cover_moving || Gfx::marquee_live() || app.apps.open.is_some() || app.cc.is_some() || app.spot.is_some() || app.refresh.is_some();
         // a press or something moving: keep the processor quick (it lets go when still)
         if dirty || animating || island_live || app.apps.open.is_some() {
             saranpod_ui::sys::boost();
