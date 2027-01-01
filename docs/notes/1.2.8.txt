@@ -1,0 +1,10 @@
+New first look: a bright wallpaper, a big music widget, four rounds and app icons without boxes. Your own Home stays as you set it
+Three new wallpapers: Silk, Lagoon and Saffron
+Bluetooth comes back properly after a long sleep
+Battery: with Home mode on, the Brick now sleeps when it has nothing to say (it stays awake on the charger, or with a speaker connected)
+Home is faster: a press takes about a third less time, the App Library about half
+The App Library and the Widgets page open in about half the time
+Performance readout: frame rate, processor, memory, temperature and more on the screen (Settings › Developer)
+Tools menus: no more tiny text
+Control Centre: the line at the top keeps one colour in light mode
+Saran's own app icons share one rounder shape; app names on a page share one colour

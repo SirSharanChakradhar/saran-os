@@ -389,12 +389,20 @@ pub fn tile(g: &mut Gfx, x: f32, y: f32, w: f32, h: f32, tint: u32, k: f32) -> (
     (x, y, w, h)
 }
 
+/// Names turn dark on a wallpaper brighter than this (they have a shadow: white reads for long).
+const NAMES_DARK_FROM: u32 = 160;
+
 /// The name under a tile whose resting top-left is (x, y) and width `w`: white with a soft
 /// shadow on a dark wallpaper, near black with a soft light on a bright one.
 pub fn name(g: &mut Gfx, s: &str, x: f32, y: f32, w: f32, room: f32, on: bool) {
     let t = g.fit(F::Semi, NAME, s, room);
     let tw = g.fonts.width(F::Semi, NAME, &t);
-    let dark = g.wants_dark(x + (w - tw) / 2.0, y + w + 12.0, tw, 28.0);
+    // a page of icons has one colour for all its names, by how bright the wallpaper is as a
+    // whole; anywhere else the name goes by what is right behind it
+    let dark = match crate::mode::behind(0.0, 96.0, crate::gfx::W as f32 - 1.0, crate::gfx::H as f32 - 97.0) {
+        Some(lum) => lum > NAMES_DARK_FROM,
+        None => g.wants_dark(x + (w - tw) / 2.0, y + w + 12.0, tw, 28.0),
+    };
     let _keep = crate::mode::as_is();
     let (ink, halo) = if dark { (color::ON_SELECTED, color::HALO) } else { (if on { color::WHITE } else { color::TEXT_SOFT }, color::SHADOW) };
     for (dx, dy) in [(0.0, 2.0), (-1.5, 0.5), (1.5, 0.5)] {
@@ -419,7 +427,7 @@ pub fn slot(g: &mut Gfx, x: f32, y: f32, w: f32, tint: u32, k: f32, boxed: bool)
 
 /// An app's picture without a box: bigger, as nothing frames it.
 pub fn art_bare(x: f32, y: f32, w: f32) -> (f32, f32, f32) {
-    let s = w * 0.86;
+    let s = w * 0.94;
     (x + (w - s) / 2.0, y + (w - s) / 2.0, s)
 }
 
@@ -449,6 +457,21 @@ pub fn key_chip(g: &mut Gfx, x: f32, y: f32, h: f32, key: &str) -> f32 {
 }
 
 // ---------------------------------------------------------------- live icons
+
+/// The body of an app's own icon: one shape for all of them (whatever corners the glass has),
+/// a little lighter at the top.
+pub fn icon_body(g: &mut Gfx, x: f32, y: f32, s: f32, base: u32) {
+    let (x, y, s) = (x + s * 0.03, y + s * 0.03, s * 0.94);
+    let up = |shift: u32| { let v = base >> shift & 255; (v + (255 - v) * 24 / 100) << shift };
+    g.polygon_gradient(&squircle(x, y, s), y, y + s, color::BLACK | up(16) | up(8) | up(0), base);
+}
+
+/// The top of an icon in another colour, down to `part` of its height.
+pub fn icon_top(g: &mut Gfx, x: f32, y: f32, s: f32, part: f32, c: u32) {
+    let (x, y, s) = (x + s * 0.03, y + s * 0.03, s * 0.94);
+    let pts: Vec<(f32, f32)> = squircle(x, y, s).into_iter().map(|(px, py)| (px, py.min(y + s * part))).collect();
+    g.polygon(&pts, c);
+}
 
 /// Clock's icon: a white face on black showing the time it is now (local `h`, `m`). It
 /// changes once a minute; a second hand would redraw the screen every second (battery).

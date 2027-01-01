@@ -41,7 +41,7 @@ them once and splits the files that mixed kinds (`apps.cfg`, `theme.cfg`, `hw.cf
 | `clocks` | `0` | Show the world clock on Home |
 | `world` | `Asia/Kolkata` | World Clock city |
 | `datefmt` | `0` | Date format (index) |
-| `home_boxes` / `lib_boxes` | `1` / `1` | A glass box behind each app's icon on Home / in the App Library's folders |
+| `home_boxes` / `lib_boxes` | `0` / `0` | A glass box behind each app's icon on Home / in the App Library's folders |
 | `tiles` | `0` | Home menu as tiles instead of a list |
 | `home` | `battery,calendar` | The two widgets on Home |
 | `pins` | *(empty)* | Apps pinned to the dock |

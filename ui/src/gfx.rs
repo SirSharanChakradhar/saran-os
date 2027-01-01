@@ -2228,6 +2228,20 @@ impl Gfx {
         }
     }
 
+    /// A filled outline, shaded from `top` at y0 to `bottom` at y1.
+    pub fn polygon_gradient(&mut self, pts: &[(f32, f32)], y0: f32, y1: f32, top: u32, bottom: u32) {
+        let mut pb = PathBuilder::new();
+        for (i, &(x, y)) in pts.iter().enumerate() {
+            if i == 0 { pb.move_to(x, y) } else { pb.line_to(x, y) }
+        }
+        pb.close();
+        let stops = vec![GradientStop::new(0.0, col(top)), GradientStop::new(1.0, col(bottom))];
+        if let (Some(path), Some(sh)) = (pb.finish(), LinearGradient::new(Point::from_xy(0.0, y0), Point::from_xy(0.0, y1), stops, SpreadMode::Pad, Transform::identity())) {
+            let p = Paint { shader: sh, anti_alias: true, ..Default::default() };
+            self.px.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
     pub fn hgradient(&mut self, x: f32, y: f32, w: f32, h: f32, left: u32, right: u32) {
         if let (Some(r), Some(sh)) = (
             Rect::from_xywh(x, y, w, h),

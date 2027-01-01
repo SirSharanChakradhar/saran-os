@@ -118,21 +118,24 @@ fn run(cmd: &str, args: &[&str]) -> String {
 }
 /// Start a stock daemon and leave it running.
 fn spawn(cmd: &str, args: &[&str]) {
-    let _ = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    if let Ok(mut c) = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        std::thread::spawn(move || c.wait()); // collected when it ends, so that it is really gone
+    }
 }
 
-/// PIDs whose process name is `name`.
 /// Home has the screen (it may also be waiting behind one of Saran's own apps).
 fn home_shown() -> bool {
     !pids("saranpod-shell").is_empty() && !std::path::Path::new(hw::bus::HOME_BEHIND).exists()
 }
 
+/// PIDs whose process name is `name`. One that has ended but was not collected yet (a zombie)
+/// is not running: counted, Bluetooth's sound stayed off after deep sleep.
 fn pids(name: &str) -> Vec<i32> {
     let mut v = vec![];
     if let Ok(d) = fs::read_dir("/proc") {
         for e in d.flatten() {
             if let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() {
-                if get(&format!("/proc/{pid}/comm")) == name {
+                if get(&format!("/proc/{pid}/comm")) == name && !ended(&get(&format!("/proc/{pid}/stat"))) {
                     v.push(pid);
                 }
             }
@@ -140,6 +143,12 @@ fn pids(name: &str) -> Vec<i32> {
     }
     v
 }
+
+/// From /proc/<pid>/stat, "12 (name) Z …": the state comes after the last bracket.
+fn ended(stat: &str) -> bool {
+    stat.rsplit(')').next().is_some_and(|t| t.trim_start().starts_with(['Z', 'X']))
+}
+
 /// Trouble the kernel reported since the last look (a program crashing, memory running out,
 /// storage errors): copied into the journal, where the rest of the story is.
 fn kernel_problems() {
@@ -354,7 +363,17 @@ fn radios(what: &str) {
     }
 }
 
+/// One at a time, across processes: waking from deep sleep, `saranpod-sysd radios on` and the
+/// daemon's own check both start Bluetooth, and two drivers on one line stop each other.
+/// Whoever waited finds it running. The lock goes with the process, however that ends.
+fn only_one(name: &str) -> Option<fs::File> {
+    use std::os::fd::AsRawFd;
+    let f = fs::File::create(format!("/tmp/saran-{name}.lock")).ok()?;
+    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0).then_some(f)
+}
+
 fn bluetooth(on: bool) {
+    let _one = only_one("bluetooth");
     if on {
         rfkill("bluetooth", true);
         if !std::path::Path::new("/sys/class/bluetooth/hci0").exists() {
@@ -387,6 +406,11 @@ fn bluetooth(on: bool) {
             run("bluetoothctl", &["agent", "NoInputNoOutput"]);
             run("bluetoothctl", &["default-agent"]);
             run("bluetoothctl", &["system-alias", "SaranPod"]);
+        }
+        // (the driver can be there while the radio is still down)
+        if run("hciconfig", &["hci0"]).contains("DOWN") {
+            run("hciconfig", &["hci0", "up"]);
+            run("bluetoothctl", &["power", "on"]);
         }
     } else {
         kill_all("bluealsa");
@@ -1210,5 +1234,25 @@ fn main() {
             eprintln!("saranpod-sysd: unknown command {x}");
             std::process::exit(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod process_tests {
+    #[test]
+    fn a_zombie_is_not_running() {
+        assert!(super::ended("2887 (bluealsa) Z 2214 0"));
+        assert!(!super::ended("6935 (bluetoothd) S 1 0"));
+        assert!(!super::ended("7 (odd Z) name) R 1 0"));
+        assert!(!super::ended(""));
+        // one of our own: seen while it runs, gone once it has ended, collected or not
+        let mut c = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let (me, seen) = (c.id() as i32, |p| super::pids("sleep").contains(&p));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(seen(me));
+        unsafe { libc::kill(me, libc::SIGKILL) };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!seen(me));
+        let _ = c.wait();
     }
 }

@@ -1738,8 +1738,7 @@ fn draw_app_icon_inner(g: &mut Gfx, app: &mut App, kind: &str, name: &str, x: f3
 fn calendar_icon(g: &mut Gfx, x: f32, y: f32, s: f32) {
     let (wd, d, _) = saranpod_ui::date();
     let day = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][wd.clamp(0, 6) as usize];
-    let r = s * 0.225;
-    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, color::WHITE);
+    saranpod_ui::design::icon_body(g, x, y, s, color::WHITE);
     g.text(F::Bold, s * 0.17, day, x + s / 2.0, y + s * 0.30, 0xffff3b30, Align::Center);
     g.text(F::Semi, s * 0.50, &d.to_string(), x + s / 2.0, y + s * 0.78, color::BG, Align::Center);
 }
@@ -1767,7 +1766,7 @@ pub(crate) fn part_icon(g: &mut Gfx, key: &str, img: Option<&Pixmap>, x: f32, y:
                     "memos" => (color::ORANGE, "info"),
                     _ => (color::PURPLE, "tv"),
                 };
-                g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, s * 0.225, c);
+                saranpod_ui::design::icon_body(g, x, y, s, c);
                 g.glyph(glyph, x + s / 2.0, y + s / 2.0, s * 0.5, color::WHITE);
             }
         },
@@ -1793,10 +1792,8 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
         "gallery" => (0xffff6b5e, "photo"),
         _ => return false,
     };
-    let r = s * 0.225;
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
-    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.94, r, base);
-    g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.47, r, 0x1affffff); // sheen
+    saranpod_ui::design::icon_body(g, x, y, s, base);
     match key {
         "fitapp" => {
             // a dumbbell
@@ -1828,8 +1825,7 @@ fn stock_drawn(g: &mut Gfx, key: &str, x: f32, y: f32, s: f32) -> bool {
             }
         }
         "notes" => {
-            g.pill(x + s * 0.03, y + s * 0.03, s * 0.94, s * 0.26, r, 0xffffcc00);
-            g.rect(x + s * 0.03, y + s * 0.18, s * 0.94, s * 0.11, 0xffffcc00);
+            saranpod_ui::design::icon_top(g, x, y, s, 0.27, 0xffffcc00);
             for k in 0..3 {
                 let ly = y + s * (0.45 + k as f32 * 0.14);
                 g.rect(x + s * 0.18, ly, s * 0.64, s * 0.025, 0xffc7c2b4);
@@ -2671,6 +2667,7 @@ fn draw_screen(g: &mut Gfx, app: &mut App) {
 pub(crate) fn prepare_library(g: &mut Gfx, app: &mut App) {
     app.lib = Some(Lib { cats: library(), sel: 0, open: None, menu: None, add: false });
     draw_library(g, app);
+    saranpod_ui::mode::forget_behind();
     app.lib = None;
 }
 
@@ -2691,6 +2688,7 @@ fn draw_library(g: &mut Gfx, app: &mut App) {
     } else {
         wd::home_backdrop(g, wp.as_deref(), accent);
     }
+    saranpod_ui::mode::look_behind(&g.px); // the names' one colour
     wd::status(g, &app.sys, 48.0, W as f32 - 48.0);
     let cats = lib.cats.clone();
     let (sel, open, adding) = (lib.sel, lib.open, lib.add);
@@ -5230,6 +5228,7 @@ fn main() {
             draw_widgets_page(&mut g, &mut app, sel);
         } else if app.lib.is_some() && app.stack.is_empty() {
             draw_library(&mut g, &mut app);
+            saranpod_ui::mode::forget_behind();
         } else if app.stack.is_empty() {
             if !(app.home_partial && draw_home_partial(&mut g, &mut app)) {
                 draw_home(&mut g, &mut app);
