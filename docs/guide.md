@@ -21,6 +21,10 @@ What everything does and how to set it up. New here? Start with [installing it](
   the App Library, their menus drawn in Saran's style.
 - **Emulators you add** (`Emus/tg5040` on the SD card) show up in the App Library's Games folder.
   Open one with no games and it says which folder in `Roms` its games go in.
+- **PortMaster works**: put [PORTS.pak](https://github.com/ben16w/minui-portmaster) in `Emus/tg5040` and
+  its games show up under Ports. The first start unpacks a lot and can take 10 minutes or more on an old
+  card. Internal memory is much faster: keep the same folders in `/mnt/UDISK/Card` instead
+  (`Card/Emus/tg5040/PORTS.pak` and `Card/Roms/Ports (PORTS)`, files marked executable) and restart.
 - **Your Immich photos** are a tab in Gallery (L1/R1). Add your server and an API key in Settings ›
   Accounts; a key that may only read and view (`asset.read`, `asset.view`) is enough to look.
   With `asset.delete` as well, X pressed twice on an open photo moves it to Immich's trash.

@@ -148,6 +148,13 @@ card_setup() {
 		d="$T/${p##*/}"
 		mountpoint -q "$d" || { timeout 10 mkdir -p "$d" && timeout 10 mount --bind "$p" "$d"; }
 	done
+	# card folders kept in internal memory because they are slow on a card (PortMaster): what is
+	# in /mnt/UDISK/Card/Emus/tg5040 and /mnt/UDISK/Card/Roms shows at the same place on the card
+	for p in "/mnt/UDISK/Card/Emus/$PLATFORM"/* /mnt/UDISK/Card/Roms/*; do
+		[ -d "$p" ] || continue
+		d="$SDCARD_PATH/${p#/mnt/UDISK/Card/}"
+		mountpoint -q "$d" || { timeout 10 mkdir -p "$d" && timeout 10 mount --bind "$p" "$d"; }
+	done
 	# the theme's wallpaper, kept in internal memory too
 	[ -f "$SDCARD_PATH/bg.png" ] && cp -u "$SDCARD_PATH/bg.png" /mnt/UDISK/saranpod/bg.png
 	echo "card ready"
