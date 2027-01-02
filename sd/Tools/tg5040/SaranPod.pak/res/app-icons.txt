@@ -2,6 +2,7 @@
 # The icon is a name from res/cuscon/index.txt (the Cuscon pack), or a .png path.
 # A picture in res/icons/app/<App name>.png wins over this list.
 # Apps not listed here get an exact name match from the pack, then the app's own icon.
+# "= ?icon" is only for an app that brought no icon of its own.
 
 # Music & audio
 Ambience = rain
@@ -106,3 +107,30 @@ Startup Speeder Upper = fast_speed_test
 Status LED = led_me_know
 Speed = speedtest_by_ookla
 Updater = apkupdater
+
+# Newer in the Pak Store
+BR34KSPAM = synthesia
+Brinki = ankidroid
+Goblin Link = goblin_tools
+Music Player = musicolet
+Pocket Terrain II = robot_colony_2
+Wakapod = podcast_go
+
+# For apps that usually bring their own
+Brick Controller = ?gamepad_tester
+ClassicPod = ?classical
+Developer = ?developer_assistant
+Gallery = ?gallery
+Immich Sync = ?immich
+LED'oh! = ?hue
+Media Player = ?vlc
+Moonlight = ?moonlight
+Navidrome = ?symfonium
+Pak Store = ?f_droid
+Plex Music = ?plex
+Remote Terminal = ?termux_x11
+Swap = ?swap_no_root
+Terminal = ?termux
+Tuner = ?tuner
+UIPod = ?symfonium_v2
+MeshClient = ?delta_chat

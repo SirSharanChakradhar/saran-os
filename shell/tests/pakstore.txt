@@ -1,0 +1,154 @@
+EMU	3DO	v1.1.0
+EMU	A800	v0.4.2
+EMU	ARDENS	0.2.0
+EMU	DC	0.6.5
+EMU	DC-DEADCAST	1.4.0
+EMU	DICE	v1.0.0
+EMU	DOOM	v1.0.0
+EMU	DSP	0.3.0
+EMU	EASYRPG	v1.2.1
+EMU	GAMATE	v1.0.0
+EMU	GAMETANK	v1.0.1
+EMU	GBUC	v1.1.0
+EMU	GPGX	v1.1.0
+EMU	GW	v1.0.3
+EMU	GW_MAME	v0.2.0
+EMU	INTV	v0.0.0
+EMU	J2ME	v1.6.2
+EMU	JAGUAR	v1.1.0
+EMU	MEGADUCK	v1.0.1
+EMU	N64	0.9.0
+EMU	NDS	0.15.3
+EMU	NEOCD	v1.0.0
+EMU	O2	v1.0.0
+EMU	PICO	0.13.0
+EMU	PORTS	2.15.0
+EMU	PS-DEADSTATION-1	1.2.0
+EMU	PSP	7.0.0
+EMU	PSP-DEADSTATION-PORTABLE	1.4.3
+EMU	SATURN	v0.4.0.2
+EMU	SCUMMVMSA	v1.0.2
+EMU	SGX	v1.0.0
+EMU	SMSU	v1.1.1
+EMU	SS	1.9.1
+EMU	SUPERVISION	v1.0.0
+EMU	ScummVM	0.3.0
+EMU	TIC	0.5.0
+EMU	VECTREX	v1.0.0
+EMU	WASM	0.2.0
+EMU	WSC	v1.0.0
+EMU	ZQUEST	v1.0.0
+EMU	arqGBA	v1.2.0
+TOOL	8bit-Numera	v1.0.0
+TOOL	Aesthetics	v1.1.0
+TOOL	Ambience	v0.1.0
+TOOL	Another Cheat Downloader	v1.0.0
+TOOL	Artwork Scraper	0.11.0
+TOOL	Audiobookshelf	0.4.1
+TOOL	Auto Power Off	v1.1.0
+TOOL	BMO	v1.0.1
+TOOL	BR34KSPAM	v0.3.32
+TOOL	BRIXEQ	v1.9.0
+TOOL	Boombrick	v0.7.1
+TOOL	Brick Controller	v1.2.0
+TOOL	Brinki	v0.37.0
+TOOL	Central Scrutinizer	v0.3.0
+TOOL	Cheat Downloader Offline	v1.7.0
+TOOL	Cheat Manager	v1.2.0
+TOOL	CheevoScraper	v1.1.0
+TOOL	ChooChooTracker	v1.0.29-beta
+TOOL	ClassicPod	v1.0.1
+TOOL	Cloud Backups	2.0.2
+TOOL	Collections Editor	0.2.0
+TOOL	Developer	0.11.0
+TOOL	DotClean	0.2.0
+TOOL	Dronage Terminal	v3.5.1
+TOOL	Dronage Zero	v3.5.1
+TOOL	EUCLIDTRACK	v2.4.0
+TOOL	FTP Server	0.4.0
+TOOL	FTP Server	0.7.0
+TOOL	Favorite Toggle	v0.1.2
+TOOL	Favorites	1.0.2
+TOOL	Fireplace	v1.0.0
+TOOL	Fontleroy	v0.2.0
+TOOL	Fugazi	v0.2.0
+TOOL	Fuhgeddaboudit	v0.3.0
+TOOL	Gallery	0.5.0
+TOOL	Game Manager	v2.9.0
+TOOL	Gen1Recomp	v0.4.5
+TOOL	Gift Code	v1.0.0
+TOOL	Goblin Link	v1.2.0
+TOOL	Grampus	v1.2.0
+TOOL	Grout	v5.4.1.0
+TOOL	HTTP Filebrowser	0.10.0
+TOOL	HTTP Server	0.11.0
+TOOL	Immich Sync	v1.3.0
+TOOL	Itch-io	v1.1.1
+TOOL	Joe's Calibrage	v0.2.0
+TOOL	Kino	v1.8.0
+TOOL	LED'oh!	v0.7.0
+TOOL	LGPT	v1.6.0-bacon20-nextui.2
+TOOL	M3U Manager	0.3.0
+TOOL	Map.txt Generator	0.3.0
+TOOL	Media Player	0.2.1
+TOOL	MeshClient	v2.79.0
+TOOL	Mono	v1.9.5
+TOOL	Moonlight	0.4.0
+TOOL	Moonlight	v0.1.0
+TOOL	Music Player	0.4.2
+TOOL	Music Player	v1.20.0
+TOOL	Musicdisk	v0.2.0
+TOOL	NativeSSH	v2.2.0
+TOOL	Navidrome	v0.1.0
+TOOL	Netplay	v1.3.3
+TOOL	NextFeed	v1.3.0
+TOOL	Nimbus	v1.2.0
+TOOL	NothingClock	v0.1.1
+TOOL	Overlays	v0.1.1
+TOOL	PRGC Tracker	v1.0.0
+TOOL	Pak Store	v4.3.0
+TOOL	Paws	v1.0.0
+TOOL	Plex Music	1.0.31
+TOOL	Pocket Controller	v0.3.0
+TOOL	Pocket Terrain II	v2.7.0
+TOOL	Pokemon Manager	v0.2.60
+TOOL	RA Explorer	v1.3.0
+TOOL	RaceSlate	v0.1.0
+TOOL	Random Game	0.7.0
+TOOL	ReminisLink	v1.1.0
+TOOL	Remote Terminal	0.9.0
+TOOL	RepeatNow	v0.1.0
+TOOL	Report	0.11.0
+TOOL	RetroArch Core Saves	0.7.1
+TOOL	RetroRead	v0.5.4
+TOOL	Rockbox	4.0.92
+TOOL	Rom Inspector	V1.1.0
+TOOL	Romoogle	v1.0.0
+TOOL	SDLReader	v2.5.4
+TOOL	SSH Server	0.9.0
+TOOL	ScrapeGoat	v2.3.0
+TOOL	Screenshot Monitor	0.10.1
+TOOL	Screenshots	v0.2.7
+TOOL	Search	0.5.0
+TOOL	Shaper	v1.0.1
+TOOL	Shortcuts	v2.3.0
+TOOL	SideB	v1.2.2
+TOOL	Simple Mode	0.5.0
+TOOL	Slotlike	v2.0.8
+TOOL	Speed	v1.2.0
+TOOL	Startup Speeder Upper	2.0.2
+TOOL	Storiies	v1.0.4
+TOOL	Swap	v0.1.0
+TOOL	Syncthing	0.11.0
+TOOL	Tailscale	2.0.0
+TOOL	Terminal	0.10.1
+TOOL	ThorTracker	v1.4.0
+TOOL	Trimpod Classic	v1.1.3
+TOOL	Tuner	v1.9.0
+TOOL	Twill Studio	v0.13.0
+TOOL	UIPod	v0.13.4
+TOOL	Updater	0.8.2
+TOOL	Wakapod	v0.1.13
+TOOL	WeRead	v0.1.12
+TOOL	WiliWili	v1.6.0
+TOOL	YouTube Subs	v1.0.0

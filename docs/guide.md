@@ -71,7 +71,8 @@ In deep sleep, or switched off, it can't ring. It needs Memos and a Wi-Fi networ
 - **Hold Select** opens Control Centre over anything, games and paks too. Put it away with B and you
   are back where you were. Menu there shows the open apps, so in a game: hold Select, then Menu.
 - **A light button** pauses a `.pak` or a game and takes you Home. Open it again and it goes on from
-  the same spot. A few old programs can't be paused; those close, as before.
+  the same spot. A few old programs can't be paused; those close, as before. So an app that shows no
+  way out, or an empty page (Storiies with no albums in its own `storiies` folder), is never a trap.
 - The left light button on Home shows everything that is open, as cards: A opens one, X closes it.
   (Settings can give the light buttons other jobs.)
 

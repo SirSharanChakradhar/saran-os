@@ -386,11 +386,17 @@ fn emulator(system: &str) -> Option<String> {
 }
 
 /// Consoles people add emulators for: (emulator's tag, the console's name).
-const MORE_CONSOLES: [(&str, &str); 24] = [
+const MORE_CONSOLES: [(&str, &str); 58] = [
     ("3DO", "3DO"), ("ARDENS", "Arduboy"), ("ARDUBOY", "Arduboy"), ("DICE", "DICE Arcade"), ("SUPA", "Super Game Boy"), ("SGB", "Super Game Boy"),
     ("VB", "Virtual Boy"), ("NGP", "Neo Geo Pocket"), ("NGPC", "Neo Geo Pocket Color"), ("PKM", "Pokemon Mini"), ("PCE", "TurboGrafx-16"), ("SMS", "Master System"),
     ("GG", "Game Gear"), ("32X", "Sega 32X"), ("SEGACD", "Sega CD"), ("P8", "Pico-8"), ("FBN", "Arcade"), ("A2600", "Atari 2600"),
     ("LYNX", "Atari Lynx"), ("WS", "WonderSwan"), ("N64", "Nintendo 64"), ("NDS", "Nintendo DS"), ("PSP", "PlayStation Portable"), ("DC", "Dreamcast"),
+    ("PICO", "Pico-8"), ("SGX", "SuperGrafx"), ("SS", "Sega Saturn"), ("SATURN", "Saturn Yaba"), ("NEOCD", "Neo Geo CD"), ("JAGUAR", "Atari Jaguar"),
+    ("A800", "Atari 800"), ("INTV", "Intellivision"), ("O2", "Odyssey 2"), ("VECTREX", "Vectrex"), ("WSC", "WonderSwan Color"), ("GW", "Game & Watch"),
+    ("GW_MAME", "Game & Watch M"), ("GAMATE", "Gamate"), ("MEGADUCK", "Mega Duck"), ("SUPERVISION", "Supervision"), ("GBUC", "Gamebuino"), ("GAMETANK", "GameTank"),
+    ("J2ME", "Java Phone"), ("TIC", "TIC-80"), ("WASM", "WASM-4"), ("DOOM", "Doom"), ("EASYRPG", "RPG Maker"), ("ZQUEST", "Zelda Classic"),
+    ("ScummVM", "ScummVM"), ("SCUMMVMSA", "ScummVM Full"), ("arqGBA", "arqGBA"), ("GPGX", "Genesis Plus"), ("SMSU", "Genesis MSU"), ("DSP", "DSperate"),
+    ("DC-DEADCAST", "Deadcast"), ("PS-DEADSTATION-1", "Deadstation 1"), ("PSP-DEADSTATION-PORTABLE", "Deadstation P"), ("PORTS", "Ports"),
 ];
 
 /// The games folder for an emulator, named the way every console's is: "Arduboy (ARDENS)".
@@ -661,18 +667,25 @@ fn apps() -> Vec<(String, String)> {
 // ---------------------------------------------------------------- App Library (iOS style)
 
 /// App Library categories: Tool paks are sorted into these by name; the rest go in "Other".
-const CATS: [(&str, &[&str]); 7] = [
+const CATS: [(&str, &[&str]); 8] = [
     ("Games", &["Brick Controller", "PortMaster", "RetroArch", "PPSSPP", "Gen1Recomp", "Netplay", "Moonlight"]),
     ("Music & Media", &[
-        "ClassicPod", "Navidrome", "Plex Music", "UIPod", "Trimpod Classic", "Trimpod", "Rockbox", "Mono", "SideB",
+        "ClassicPod", "Navidrome", "Plex Music", "UIPod", "Trimpod Classic", "Trimpod", "Boombrick", "Music Player", "Wakapod", "Rockbox", "Mono", "SideB",
         "Audiobookshelf", "Storiies", "Ambience", "Musicdisk", "Media Player", "Kino", "Tuner", "WiliWili",
         "Gallery", "Screenshots", "Immich Sync", "Kodi", "Brick Music", "Pictures", "Video Player",
     ]),
-    ("Reading", &["Reader", "SDLReader", "RetroRead", "WeRead", "NextFeed", "RepeatNow"]),
-    ("Create", &["LGPT", "ChooChooTracker", "ThorTracker", "Twill Studio", "Grampus", "BRIXEQ", "EUCLIDTRACK", "Dronage Terminal", "Dronage Zero"]),
+    ("Reading", &["Reader", "SDLReader", "RetroRead", "WeRead", "NextFeed", "RepeatNow", "Brinki"]),
+    ("Create", &["LGPT", "ChooChooTracker", "ThorTracker", "Twill Studio", "Grampus", "BRIXEQ", "EUCLIDTRACK", "Dronage Terminal", "Dronage Zero", "BR34KSPAM", "Pocket Terrain II"]),
     ("Utilities", &[
         "NextCommander", "Speed", "Swap", "MeshClient", "Nimbus", "8bit-Numera", "Paws", "NothingClock", "Fireplace", "BMO",
-        "RaceSlate", "YouTube Subs", "Auto Power Off", "DotClean", "LED'oh!", "USB Storage", "Fn Keys",
+        "RaceSlate", "YouTube Subs", "Goblin Link", "Auto Power Off", "DotClean", "LED'oh!", "USB Storage", "Fn Keys",
+    ]),
+    // (for your game files: covers, cheats, saves, lists)
+    ("Game Tools", &[
+        "Another Cheat Downloader", "Artwork Scraper", "Central Scrutinizer", "Cheat Downloader Offline", "Cheat Manager", "CheevoScraper",
+        "Collections Editor", "Favorite Toggle", "Favorites", "Fugazi", "Fuhgeddaboudit", "Game Manager", "Gift Code", "Grout", "Itch-io",
+        "Joe's Calibrage", "M3U Manager", "Map.txt Generator", "Overlays", "Pokemon Manager", "PRGC Tracker", "RA Explorer", "Random Game",
+        "ReminisLink", "RetroArch Core Saves", "Rom Inspector", "Romoogle", "ScrapeGoat", "Search", "Shortcuts", "Slotlike",
     ]),
     ("Connect", &["Syncthing", "FTP Server", "HTTP Server", "HTTP Filebrowser", "Cloud Backups", "Tailscale", "Pak Store"]),
     ("Developer", &["Developer", "Remote Terminal", "Terminal", "Report", "Screenshot Monitor"]),
@@ -1015,7 +1028,15 @@ fn icon_list() -> &'static std::collections::HashMap<String, String> {
 /// The listed icon's file: a Cuscon name, or a .png path.
 fn listed_icon(name: &str) -> Option<String> {
     let v = icon_list().get(&name.to_lowercase())?;
+    if v.starts_with('?') {
+        return None;
+    }
     Some(if v.ends_with(".png") { v.clone() } else { format!("res/cuscon/{v}.png") })
+}
+
+/// The icon for an app that brought none of its own ("App name = ?icon" in the list).
+fn spare_icon(name: &str) -> Option<String> {
+    icon_list().get(&name.to_lowercase())?.strip_prefix('?').map(|v| format!("res/cuscon/{v}.png"))
 }
 
 /// Find a Cuscon icon for an app name: "Moonlight" → moonlight, "Pak Store" → pak_store, …
@@ -1101,6 +1122,7 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pic> {
         .or_else(|| app.theme.icon(APPS_DIR, name))
         .or_else(|| app.theme.icon(CARD_APPS, name))
         .or_else(|| own_icon(app, name))
+        .or_else(|| spare_icon(name).and_then(|f| app.theme.file(&f, 144)))
         .or_else(|| pack(app, true))
         .or_else(|| app.theme.file("res/cuscon/app_launcher.png", 144))
 }
@@ -1665,7 +1687,20 @@ fn draw_opening(g: &mut Gfx, app: &mut App, kind: &str, name: &str, label: &str)
     draw_app_icon(g, app, kind, name, cx - sz / 2.0, cy - 60.0 - sz / 2.0, sz);
     let t = g.fit(F::Semi, size::BODY, &format!("Opening {label}…"), W as f32 - 160.0);
     g.text(F::Semi, size::BODY, &t, cx, cy + 62.0, color::WHITE, Align::Center);
-    g.text(F::Med, size::CAPTION, "One moment", cx, cy + 100.0, 0x80ffffff, Align::Center);
+    // other people's apps and games don't all say how to leave them, so this does
+    let line = if kind == "ui" { "One moment" } else { way_back(app.cfg.led) };
+    g.text(F::Med, size::CAPTION, line, cx, cy + 100.0, 0x80ffffff, Align::Center);
+}
+
+/// The button that leaves any app or game (sysd's led_in_app): a light button, unless both were
+/// given jobs that stay in the app.
+fn way_back(led: [usize; 2]) -> &'static str {
+    let leaves = |a: usize| matches!(a, 0 | 1 | 2 | 4);
+    match led {
+        [l, _] if leaves(l) => "The left light button brings you back",
+        [_, r] if leaves(r) => "The right light button brings you back",
+        _ => "Hold Select, then Menu, to come back",
+    }
 }
 
 /// Time spent drawing app icons this frame (µs) and how many, for frame timing.
@@ -5384,5 +5419,46 @@ mod console_tests {
         std::fs::write(d.join("c.m3u"), "").unwrap();
         assert_eq!(game_in(&d), d.join("c.m3u"));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod pak_store {
+    use super::*;
+
+    #[test]
+    fn there_is_always_a_way_back() {
+        assert!(way_back([0, 1]).contains("left"));
+        assert!(way_back([6, 4]).contains("right"));
+        assert!(way_back([3, 5]).contains("Select"));
+    }
+
+    /// Everything in the Pak Store (tests/pakstore.txt, kept fresh by tools/pakstore.sh) is known
+    /// here: an app has a folder in the App Library and an icon, an emulator a name and a drawing.
+    /// Left out: what Saran hides on purpose.
+    #[test]
+    fn everything_in_it_is_known() {
+        let icons = include_str!("../../sd/Tools/tg5040/SaranPod.pak/res/app-icons.txt").to_lowercase();
+        let mut gaps = vec![];
+        for l in include_str!("../tests/pakstore.txt").lines() {
+            let mut f = l.split('\t');
+            let (Some(kind), Some(name)) = (f.next(), f.next()) else { continue };
+            if kind == "EMU" {
+                if !MORE_CONSOLES.iter().any(|c| c.0 == name) {
+                    gaps.push(format!("{name}: no console name"));
+                }
+                if name != "PORTS" && !saranpod_ui::consoles::drawn(name) {
+                    gaps.push(format!("{name}: no drawing"));
+                }
+            } else if !HIDDEN.contains(&name) {
+                if !CATS.iter().any(|(_, names)| names.contains(&name)) {
+                    gaps.push(format!("{name}: no folder"));
+                }
+                if !icons.lines().any(|i| i.split_once('=').is_some_and(|(k, _)| k.trim() == name.to_lowercase())) {
+                    gaps.push(format!("{name}: no icon"));
+                }
+            }
+        }
+        assert!(gaps.is_empty(), "{} gaps:\n{}", gaps.len(), gaps.join("\n"));
     }
 }

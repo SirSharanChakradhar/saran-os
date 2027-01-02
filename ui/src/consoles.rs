@@ -32,19 +32,25 @@ fn pick(tag: &str) -> Option<Pen> {
     Some(match tag {
         "GB" => portrait(0x8e8e93, 0x48484a, false),
         "GBC" => portrait(0xff9f0a, 0xc2410c, true),
-        "GBA" | "MGBA" => gba(),
+        "GBA" | "MGBA" | "arqGBA" => gba(),
         "FC" | "NES" | "FDS" => nes(),
         "SFC" | "SNES" => snes(),
-        "MD" | "GEN" => genesis(),
-        "PS" | "PSX" => playstation(),
-        "SGB" | "SUPA" => cartridge(),
+        "MD" | "GEN" | "GPGX" | "SMSU" => genesis(),
+        "PS" | "PSX" | "PS-DEADSTATION-1" => disc(0x3d8bfd, 0x1a3f8f),
+        "SATURN" | "SS" => disc(0x5b6472, 0x1d222b),
+        "NEOCD" => disc(0xd4a72c, 0x5c4300),
+        "SGB" | "SUPA" => cartridge(0x9a8cf0, 0x4a3d96),
+        "JAGUAR" => cartridge(0xd23c3c, 0x3d0a0a),
+        "INTV" => cartridge(0xb08256, 0x4a2c12),
+        "O2" => cartridge(0xf08c3a, 0x7a3606),
+        "GAMETANK" => cartridge(0x3bb273, 0x0e4a2b),
         "PKM" => pokemon_mini(),
         "VB" => virtual_boy(),
-        "NDS" => two_screens(),
+        "NDS" | "DSP" => two_screens(),
         "N64" => n64(),
         "GG" => wide(0x2f6fed, 0x10245c, (150.0, 176.0, 190.0, 136.0), 2),
         "LYNX" => wide(0xf2a33a, 0x7a3d06, (150.0, 190.0, 200.0, 124.0), 4),
-        "PSP" => wide(0x5b6b86, 0x161c28, (132.0, 178.0, 248.0, 140.0), 5),
+        "PSP" | "PSP-DEADSTATION-PORTABLE" => wide(0x5b6b86, 0x161c28, (132.0, 178.0, 248.0, 140.0), 5),
         "NGP" => neo_pocket(0x7d8794, 0x2b323b),
         "NGPC" => neo_pocket(0x20b8a6, 0x0b4f63),
         "WS" | "WSC" => wonderswan(),
@@ -52,11 +58,25 @@ fn pick(tag: &str) -> Option<Pen> {
         "SMS" => master_system(),
         "SEGACD" | "MCD" => sega_cd(),
         "32X" => mushroom(),
-        "DC" => dreamcast(),
-        "PCE" | "PCECD" | "TG16" => pc_engine(),
+        "DC" | "DC-DEADCAST" => dreamcast(),
+        "GW" | "GW_MAME" => wide(0xc9a45c, 0x5a3d12, (150.0, 184.0, 200.0, 136.0), 2),
+        "GAMATE" => portrait(0x6b7280, 0x262b33, false),
+        "MEGADUCK" => portrait(0xe0b020, 0x7a5500, false),
+        "SUPERVISION" => portrait(0x4f7d8c, 0x1c333b, false),
+        "GBUC" => portrait(0x2aa198, 0x0b4f4a, false),
+        "A800" => computer(0xa9825a, 0x4a3420),
+        "VECTREX" => vectors(),
+        "J2ME" => phone(),
+        "DOOM" => crosshair(),
+        "EASYRPG" => sword(0x5aa9e6, 0x174a75),
+        "ZQUEST" => sword(0x4caf50, 0x14501a),
+        "ScummVM" | "SCUMMVM" | "SCUMMVMSA" => bubble(),
+        "PCE" | "PCECD" | "TG16" | "SGX" => pc_engine(),
         "3DO" => three_do(),
         "A2600" | "A5200" | "A7800" => atari(),
-        "P8" | "PICO" => pico(),
+        "P8" | "PICO" => pico(0x29adff, 0x1d2b53),
+        "TIC" => pico(0x41506b, 0x141a2b),
+        "WASM" => pico(0x7c5cff, 0x2e1f78),
         "FBN" | "MAME" | "ARCADE" | "CPS1" | "CPS2" | "NEOGEO" => arcade(0xf43f8e, 0x6b1149),
         "DICE" => dice(),
         _ => return None,
@@ -238,8 +258,9 @@ fn genesis() -> Pen {
     p
 }
 
-fn playstation() -> Pen {
-    let mut p = base(0x3d8bfd, 0x1a3f8f);
+/// A disc console from above: the round lid and two buttons.
+fn disc(top: u32, bottom: u32) -> Pen {
+    let mut p = base(top, bottom);
     // a square console with the round disc lid and two buttons
     p.line(&rrect(70.0, 110.0, 372.0, 292.0, 24.0));
     p.line(&circle(256.0, 236.0, 102.0));
@@ -247,6 +268,68 @@ fn playstation() -> Pen {
     p.line(&circle(118.0, 346.0, 22.0));
     p.line(&circle(394.0, 346.0, 22.0));
     p.seg(&[(170.0, 360.0), (342.0, 360.0)]);
+    p
+}
+
+/// A home computer: the keyboard with a screen above it.
+fn computer(top: u32, bottom: u32) -> Pen {
+    let mut p = base(top, bottom);
+    p.screen(140.0, 84.0, 232.0, 160.0);
+    p.shape(&[(104.0, 290.0), (408.0, 290.0), (452.0, 424.0), (60.0, 424.0)]);
+    for (y, x, n) in [(328.0, 146.0, 6), (364.0, 136.0, 6)] {
+        p.dots(&(0..n).map(|k| (x + k as f32 * (512.0 - 2.0 * x) / (n - 1) as f32, y)).collect::<Vec<_>>(), 11.0);
+    }
+    p.seg(&[(186.0, 398.0), (326.0, 398.0)]);
+    p
+}
+
+/// A tall screen with a little ship of lines on it.
+fn vectors() -> Pen {
+    let mut p = base(0x30363d, 0x07090b);
+    p.screen(128.0, 64.0, 256.0, 300.0);
+    p.shape(&[(256.0, 130.0), (312.0, 282.0), (256.0, 248.0), (200.0, 282.0)]);
+    p.line(&rrect(128.0, 396.0, 256.0, 56.0, 16.0));
+    p.dots(&[(300.0, 424.0), (340.0, 424.0)], 10.0);
+    p
+}
+
+/// A phone with keys.
+fn phone() -> Pen {
+    let mut p = base(0x4aa3a2, 0x15484a);
+    p.line(&rrect(158.0, 60.0, 196.0, 392.0, 40.0));
+    p.screen(188.0, 104.0, 136.0, 124.0);
+    for y in [284.0, 334.0, 384.0] {
+        p.dots(&[(206.0, y), (256.0, y), (306.0, y)], 14.0);
+    }
+    p
+}
+
+fn crosshair() -> Pen {
+    let mut p = base(0xb3261e, 0x3a0805);
+    p.line(&circle(256.0, 256.0, 118.0));
+    for (a, b) in [((256.0, 84.0), (256.0, 190.0)), ((256.0, 322.0), (256.0, 428.0)), ((84.0, 256.0), (190.0, 256.0)), ((322.0, 256.0), (428.0, 256.0))] {
+        p.seg(&[a, b]);
+    }
+    p.dots(&[(256.0, 256.0)], 14.0);
+    p
+}
+
+/// Adventures with a hero in them: a sword.
+fn sword(top: u32, bottom: u32) -> Pen {
+    let mut p = base(top, bottom);
+    p.shape(&[(256.0, 64.0), (292.0, 112.0), (292.0, 300.0), (220.0, 300.0), (220.0, 112.0)]);
+    p.seg(&[(256.0, 130.0), (256.0, 292.0)]);
+    p.seg(&[(156.0, 316.0), (356.0, 316.0)]);
+    p.line(&rrect(234.0, 320.0, 44.0, 90.0, 12.0));
+    p.dots(&[(256.0, 436.0)], 20.0);
+    p
+}
+
+/// Talking adventures: a speech bubble.
+fn bubble() -> Pen {
+    let mut p = base(0x3f8f5b, 0x103d22);
+    p.shape(&[(92.0, 112.0), (420.0, 112.0), (420.0, 324.0), (250.0, 324.0), (172.0, 408.0), (172.0, 324.0), (92.0, 324.0)]);
+    p.dots(&[(182.0, 218.0), (256.0, 218.0), (330.0, 218.0)], 20.0);
     p
 }
 
@@ -264,8 +347,8 @@ fn wide(top: u32, bottom: u32, (sx, sy, sw, sh): (f32, f32, f32, f32), n: usize)
     p
 }
 
-fn cartridge() -> Pen {
-    let mut p = base(0x9a8cf0, 0x4a3d96);
+fn cartridge(top: u32, bottom: u32) -> Pen {
+    let mut p = base(top, bottom);
     p.shape(&[(110.0, 110.0), (402.0, 110.0), (402.0, 330.0), (366.0, 330.0), (366.0, 402.0), (146.0, 402.0), (146.0, 330.0), (110.0, 330.0)]);
     p.screen(166.0, 160.0, 180.0, 116.0);
     for x in [196.0, 236.0, 276.0, 316.0] {
@@ -432,8 +515,8 @@ fn atari() -> Pen {
 }
 
 /// A game made of a few big pixels.
-fn pico() -> Pen {
-    let mut p = base(0x29adff, 0x1d2b53);
+fn pico(top: u32, bottom: u32) -> Pen {
+    let mut p = base(top, bottom);
     p.line(&rrect(104.0, 84.0, 304.0, 344.0, 18.0));
     p.screen(142.0, 122.0, 228.0, 190.0);
     // a heart in pixels
@@ -489,9 +572,26 @@ mod tests {
     /// The consoles Home can name (shell: MORE_CONSOLES) and the built-in ones.
     #[test]
     fn every_console_has_its_own_drawing() {
-        let all = ["GB", "GBC", "GBA", "FC", "SFC", "MD", "PS", "3DO", "ARDENS", "ARDUBOY", "DICE", "SUPA", "SGB", "VB", "NGP", "NGPC", "PKM", "PCE", "SMS", "GG", "32X", "SEGACD", "P8", "FBN", "A2600", "LYNX", "WS", "N64", "NDS", "PSP", "DC"];
+        let all = ["GB", "GBC", "GBA", "FC", "SFC", "MD", "PS", "3DO", "ARDENS", "ARDUBOY", "DICE", "SUPA", "SGB", "VB", "NGP", "NGPC", "PKM", "PCE", "SMS", "GG", "32X", "SEGACD", "P8", "FBN", "A2600", "LYNX", "WS", "N64", "NDS", "PSP", "DC", "SATURN", "NEOCD", "JAGUAR", "INTV", "O2", "GAMETANK", "A800", "VECTREX", "J2ME", "DOOM", "EASYRPG", "ZQUEST", "ScummVM", "GW", "GAMATE", "MEGADUCK", "SUPERVISION", "GBUC", "TIC", "WASM"];
         assert!(all.iter().all(|t| drawn(t)), "{:?}", all.iter().filter(|t| !drawn(t)).collect::<Vec<_>>());
         assert!(!drawn("XYZ"));
         assert_eq!(icon("XYZ").width(), SIZE);
+    }
+
+    /// All of them on one sheet, to look at: cargo test -p saranpod-ui console_sheet -- --ignored
+    #[test]
+    #[ignore]
+    fn console_sheet() {
+        let tags = std::env::var("TAGS").unwrap_or_default();
+        let tags: Vec<&str> = tags.split_whitespace().collect();
+        let (n, cell) = (8, SIZE as i32 + 16);
+        let rows = (tags.len() as i32 + n - 1) / n;
+        let mut sheet = Pixmap::new((n * cell) as u32, (rows * cell) as u32).unwrap();
+        for (i, t) in tags.iter().enumerate() {
+            let (x, y) = (i as i32 % n * cell + 8, i as i32 / n * cell + 8);
+            sheet.draw_pixmap(x, y, icon(t).as_ref().as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+        }
+        let px: Vec<u8> = sheet.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
+        image::RgbaImage::from_raw(sheet.width(), sheet.height(), px).unwrap().save(std::env::temp_dir().join("consoles.png")).unwrap();
     }
 }
