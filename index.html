@@ -82,7 +82,7 @@ ol.steps>li{counter-increment:s;display:grid;grid-template-columns:56px minmax(0
 ol.steps>li::before{content:counter(s);font-size:44px;font-weight:800;line-height:1;color:var(--acc);grid-row:span 3}
 .note{background:var(--card);border-radius:18px;padding:18px 22px;box-shadow:inset 0 0 0 1px var(--line);margin-top:22px}
 .note p{margin:.2em 0}
-code{font:500 .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+code{font:500 .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 details{border-top:1px solid var(--line);padding:16px 0}
 summary{font-weight:700;font-size:19px;cursor:pointer}
 .nums{display:flex;flex-wrap:wrap;gap:28px 56px;margin:32px 0 8px}
@@ -324,14 +324,20 @@ footer{padding-top:72px;padding-bottom:56px;font-size:16px;color:var(--soft)}
 <li><h3>Put the card back and open the installer</h3><p>Start the Brick. In the stock menu go to <b>Apps</b> and open <b>Install Saran OS</b>. Keep it charged or plugged in while it works.</p></li>
 <li><h3>Wait about half a minute</h3><p>The Brick restarts by itself, into Saran.</p></li>
 <li><h3>Connect to Wi-Fi</h3><p>Saran says hello, shows you the main buttons and takes you to Wi-Fi. (Later it is under <b>Settings › Wi-Fi</b>.) Once connected, Saran sets your time zone and downloads its icon pack (about 84 MB) in the background. Until that finishes, some icons look plain.</p></li>
-<li><h3>Add your music</h3><p>Copy songs into the <code>Music</code> folder on the card, or connect your own <a href="https://www.navidrome.org">Navidrome</a> server in <b>Settings › Music</b>.</p></li>
+<li><h3>Add your music</h3><p>Copy songs into the <code>Music</code> folder on the card (<a href="#folders">what goes where</a>), or connect your own <a href="https://www.navidrome.org">Navidrome</a> server in <b>Settings › Music</b>.</p></li>
 </ol>
+<div id="folders" style="padding-top:44px"><h3 style="font-size:30px">What goes where on the SD card</h3>
+<p>Make a folder if it isn't there yet. Use the exact names, with no extra folder around them.</p>
+<table class="keys"><tr><th scope="row"><code>Music</code></th><td>Songs: FLAC, MP3, M4A, AAC, ALAC, OGG or WAV. One folder for each album, and files named <b>Artist - Song</b></td></tr><tr><th scope="row"><code>Music/<wbr>Downloaded</code></th><td>Songs you download from your Navidrome server. Saran fills this one</td></tr><tr><th scope="row"><code>Pictures</code></th><td>Photos for Gallery</td></tr><tr><th scope="row"><code>Wallpapers</code></th><td>Pictures to use as your wallpaper</td></tr><tr><th scope="row"><code>Screenshots</code></th><td>Where your screenshots are</td></tr><tr><th scope="row"><code>Tools/tg5040</code></th><td><code>.pak</code> apps, like Trimpod or a tracker. Copy the whole folder that ends in <code>.pak</code></td></tr><tr><th scope="row"><code>Emus/tg5040</code></th><td><code>.pak</code> emulators, PortMaster's <code>PORTS.pak</code> too</td></tr><tr><th scope="row"><code>Roms</code></th><td>Games, in one folder for each console with its short name in brackets, like <code style="white-space:nowrap">Game Boy (GB)</code>. Open an emulator with no games and it tells you the folder name</td></tr><tr><th scope="row"><code>Apps</code></th><td>Apps from Saran's own Store. They install themselves</td></tr></table></div>
 <div style="margin-top:28px">
 <details><summary>How do I update?</summary><p>On the Brick: open <b>Store › Updates</b>. Your settings stay, and a version that doesn't start properly is undone by itself.</p></details>
 <details><summary>How do I go back to the stock system?</summary><p>Put an empty file named <code>saranpod-off</code> at the top level of the SD card and restart: the Brick starts the stock way. To take Saran off completely, then open <b>Remove Saran OS</b> under Apps.</p></details>
 <details><summary>Something went wrong. Where do I look?</summary><p>The installer writes everything it did to <code>SaranOS/install.log</code> on the card. Open an <a href="https://github.com/SirSharanChakradhar/saran-os/issues">issue</a> and attach it.</p></details>
 <details><summary>Does it work on other devices?</summary><p>No. Saran is made for the TrimUI Brick, and the installer stops if it doesn't find TrimUI firmware.</p></details>
-<details><summary>Do my .pak apps still work?</summary><p>Yes. Put them in <code>Tools/tg5040</code> on the SD card and they show up in the App Library.</p></details>
+<details><summary>I copied an app, but I can't find it</summary><p>Check that it is in <code>Tools/tg5040</code> and that <code>launch.sh</code> is directly inside its <code>.pak</code> folder. Then press X on Home and search for it, or look in App Library under <b>Other</b>. Settings apps and launchers from other systems are left out on purpose.</p></details>
+<details><summary>Where do the emulators come from?</summary><p>Saran has none of its own. Put in an SD card with <a href="https://github.com/LoveRetro/NextUI">NextUI</a> on it, and Saran copies its emulators into the Brick once. The card's own files stay as they are.</p></details>
+<details><summary>Can I keep NextUI as well?</summary><p>Saran is installed inside the Brick, so changing the card alone doesn't switch it off. Put an empty file named <code>saranpod-off</code> at the top level of your NextUI card: with that card in, the Brick starts without Saran.</p></details>
+<details><summary>Can I listen to audiobooks?</summary><p>MP3 and M4A files play like songs. Saran doesn't remember your place in a book yet, and M4B files and chapters don't work. It is on the list.</p></details>
 </div>
 </section>
 </main>
