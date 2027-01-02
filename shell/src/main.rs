@@ -554,6 +554,8 @@ pub fn display_name_of(pak: &str) -> String {
 const APPS_DIR: &str = "/mnt/UDISK/Apps";
 /// Apps the user adds (copied there, or from the Pak Store): on the SD card.
 const CARD_APPS: &str = "/mnt/SDCARD/Tools/tg5040";
+/// Where people also put a .pak by hand: one folder too high. Found there just the same.
+const CARD_TOOLS: &str = "/mnt/SDCARD/Tools";
 
 /// Saran apps, in the stock firmware's app format: a folder `Apps/<id>/` on the SD card with
 /// config.json (label, icontop, launch, description, and Saran's own "saran" section: id,
@@ -619,7 +621,7 @@ fn apps() -> Vec<(String, String)> {
     // once Saran is in internal memory its installer only confuses (it would reinstall it);
     // it stays listed while Saran runs from the card, where it's the way to install
     let installed = std::path::Path::new("/usr/saranpod/boot.sh").exists();
-    for dir in [APPS_DIR, CARD_APPS] {
+    for dir in [APPS_DIR, CARD_APPS, CARD_TOOLS] {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };
         for e in rd.flatten() {
             let f = e.file_name().to_string_lossy().into_owned();
@@ -662,7 +664,7 @@ fn apps() -> Vec<(String, String)> {
 const CATS: [(&str, &[&str]); 7] = [
     ("Games", &["Brick Controller", "PortMaster", "RetroArch", "PPSSPP", "Gen1Recomp", "Netplay", "Moonlight"]),
     ("Music & Media", &[
-        "ClassicPod", "Navidrome", "Plex Music", "UIPod", "Trimpod Classic", "Rockbox", "Mono", "SideB",
+        "ClassicPod", "Navidrome", "Plex Music", "UIPod", "Trimpod Classic", "Trimpod", "Rockbox", "Mono", "SideB",
         "Audiobookshelf", "Storiies", "Ambience", "Musicdisk", "Media Player", "Kino", "Tuner", "WiliWili",
         "Gallery", "Screenshots", "Immich Sync", "Kodi", "Brick Music", "Pictures", "Video Player",
     ]),
@@ -712,6 +714,10 @@ pub fn delete_app(launch: &str) -> bool {
     let Some(pak) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
     // a Store app: just its folder
     if dir.parent() == Some(std::path::Path::new(STORE_APPS)) && store_manifest(&pak).is_some() {
+        let _ = std::fs::remove_dir_all(dir);
+        return !dir.exists();
+    }
+    if pak.ends_with(".pak") && dir.parent() == Some(std::path::Path::new(CARD_TOOLS)) {
         let _ = std::fs::remove_dir_all(dir);
         return !dir.exists();
     }
@@ -1102,7 +1108,7 @@ fn app_icon(app: &mut App, name: &str) -> Option<Pic> {
 /// The icon or logo a pak carries in its own folder (pak.json's picture named like a logo,
 /// or the usual places), made square on a dark tile when it isn't.
 fn own_icon(app: &mut App, name: &str) -> Option<Pic> {
-    let dir = [APPS_DIR, CARD_APPS].iter().map(|d| format!("{d}/{name}.pak")).find(|d| std::path::Path::new(d).is_dir())?;
+    let dir = [APPS_DIR, CARD_APPS, CARD_TOOLS].iter().map(|d| format!("{d}/{name}.pak")).find(|d| std::path::Path::new(d).is_dir())?;
     let mut tries: Vec<String> = std::fs::read_to_string(format!("{dir}/pak.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())

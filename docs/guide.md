@@ -22,6 +22,8 @@ What everything does and how to set it up. New here? Start with [installing it](
 - **Games** (App Library): **Last played** first, then your consoles. A console's games are a list
   with the game's box art beside it. Box art comes from the card: `Roms/<console>/.media/<game>.png`
   (also `Imgs/<console>/` and `images/`), named like the game's file; ports bring their own cover.
+- **Games need emulators**, and Saran doesn't come with any. With a [NextUI](https://github.com/LoveRetro/NextUI)
+  card in, Saran copies its emulators into the Brick once and uses those; the card's own files stay as they are.
 - **Emulators you add** (`Emus/tg5040` on the SD card) show up in the App Library's Games folder.
   Open one with no games and it says which folder in `Roms` its games go in.
 - **PortMaster works**: put [PORTS.pak](https://github.com/ben16w/minui-portmaster) in `Emus/tg5040` and
