@@ -67,6 +67,7 @@ fn pick(tag: &str) -> Option<Pen> {
         "A800" => computer(0xa9825a, 0x4a3420),
         "VECTREX" => vectors(),
         "J2ME" => phone(),
+        "PORTS" => anchor(),
         "DOOM" => crosshair(),
         "EASYRPG" => sword(0x5aa9e6, 0x174a75),
         "ZQUEST" => sword(0x4caf50, 0x14501a),
@@ -301,6 +302,18 @@ fn phone() -> Pen {
     for y in [284.0, 334.0, 384.0] {
         p.dots(&[(206.0, y), (256.0, y), (306.0, y)], 14.0);
     }
+    p
+}
+
+/// Games brought over from computers: a port, so an anchor.
+fn anchor() -> Pen {
+    let mut p = base(0x1f8fb3, 0x0b3046);
+    p.line(&circle(256.0, 116.0, 38.0));
+    p.seg(&[(256.0, 154.0), (256.0, 424.0)]);
+    p.seg(&[(184.0, 210.0), (328.0, 210.0)]);
+    p.seg(&[(104.0, 290.0), (124.0, 352.0), (178.0, 402.0), (256.0, 424.0), (334.0, 402.0), (388.0, 352.0), (408.0, 290.0)]);
+    p.seg(&[(70.0, 334.0), (104.0, 290.0), (150.0, 322.0)]);
+    p.seg(&[(442.0, 334.0), (408.0, 290.0), (362.0, 322.0)]);
     p
 }
 
@@ -572,7 +585,7 @@ mod tests {
     /// The consoles Home can name (shell: MORE_CONSOLES) and the built-in ones.
     #[test]
     fn every_console_has_its_own_drawing() {
-        let all = ["GB", "GBC", "GBA", "FC", "SFC", "MD", "PS", "3DO", "ARDENS", "ARDUBOY", "DICE", "SUPA", "SGB", "VB", "NGP", "NGPC", "PKM", "PCE", "SMS", "GG", "32X", "SEGACD", "P8", "FBN", "A2600", "LYNX", "WS", "N64", "NDS", "PSP", "DC", "SATURN", "NEOCD", "JAGUAR", "INTV", "O2", "GAMETANK", "A800", "VECTREX", "J2ME", "DOOM", "EASYRPG", "ZQUEST", "ScummVM", "GW", "GAMATE", "MEGADUCK", "SUPERVISION", "GBUC", "TIC", "WASM"];
+        let all = ["GB", "GBC", "GBA", "FC", "SFC", "MD", "PS", "3DO", "ARDENS", "ARDUBOY", "DICE", "SUPA", "SGB", "VB", "NGP", "NGPC", "PKM", "PCE", "SMS", "GG", "32X", "SEGACD", "P8", "FBN", "A2600", "LYNX", "WS", "N64", "NDS", "PSP", "DC", "SATURN", "NEOCD", "JAGUAR", "INTV", "O2", "GAMETANK", "A800", "VECTREX", "J2ME", "DOOM", "EASYRPG", "ZQUEST", "ScummVM", "GW", "GAMATE", "MEGADUCK", "SUPERVISION", "GBUC", "TIC", "WASM", "PORTS"];
         assert!(all.iter().all(|t| drawn(t)), "{:?}", all.iter().filter(|t| !drawn(t)).collect::<Vec<_>>());
         assert!(!drawn("XYZ"));
         assert_eq!(icon("XYZ").width(), SIZE);

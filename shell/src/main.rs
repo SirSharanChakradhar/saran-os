@@ -392,11 +392,11 @@ const MORE_CONSOLES: [(&str, &str); 58] = [
     ("GG", "Game Gear"), ("32X", "Sega 32X"), ("SEGACD", "Sega CD"), ("P8", "Pico-8"), ("FBN", "Arcade"), ("A2600", "Atari 2600"),
     ("LYNX", "Atari Lynx"), ("WS", "WonderSwan"), ("N64", "Nintendo 64"), ("NDS", "Nintendo DS"), ("PSP", "PlayStation Portable"), ("DC", "Dreamcast"),
     ("PICO", "Pico-8"), ("SGX", "SuperGrafx"), ("SS", "Sega Saturn"), ("SATURN", "Saturn Yaba"), ("NEOCD", "Neo Geo CD"), ("JAGUAR", "Atari Jaguar"),
-    ("A800", "Atari 800"), ("INTV", "Intellivision"), ("O2", "Odyssey 2"), ("VECTREX", "Vectrex"), ("WSC", "WonderSwan Color"), ("GW", "Game & Watch"),
-    ("GW_MAME", "Game & Watch M"), ("GAMATE", "Gamate"), ("MEGADUCK", "Mega Duck"), ("SUPERVISION", "Supervision"), ("GBUC", "Gamebuino"), ("GAMETANK", "GameTank"),
+    ("A800", "Atari 800"), ("INTV", "Intellivision"), ("O2", "Odyssey 2"), ("VECTREX", "Vectrex"), ("WSC", "WonderSwan Color"), ("GW", "G&W"),
+    ("GW_MAME", "G&W MAME"), ("GAMATE", "Gamate"), ("MEGADUCK", "Mega Duck"), ("SUPERVISION", "Supervision"), ("GBUC", "Gamebuino"), ("GAMETANK", "GameTank"),
     ("J2ME", "Java Phone"), ("TIC", "TIC-80"), ("WASM", "WASM-4"), ("DOOM", "Doom"), ("EASYRPG", "RPG Maker"), ("ZQUEST", "Zelda Classic"),
     ("ScummVM", "ScummVM"), ("SCUMMVMSA", "ScummVM Full"), ("arqGBA", "arqGBA"), ("GPGX", "Genesis Plus"), ("SMSU", "Genesis MSU"), ("DSP", "DSperate"),
-    ("DC-DEADCAST", "Deadcast"), ("PS-DEADSTATION-1", "Deadstation 1"), ("PSP-DEADSTATION-PORTABLE", "Deadstation P"), ("PORTS", "Ports"),
+    ("DC-DEADCAST", "Deadcast"), ("PS-DEADSTATION-1", "Deadstation"), ("PSP-DEADSTATION-PORTABLE", "Deadst. PSP"), ("PORTS", "Ports"),
 ];
 
 /// The games folder for an emulator, named the way every console's is: "Arduboy (ARDENS)".
@@ -5447,7 +5447,7 @@ mod pak_store {
                 if !MORE_CONSOLES.iter().any(|c| c.0 == name) {
                     gaps.push(format!("{name}: no console name"));
                 }
-                if name != "PORTS" && !saranpod_ui::consoles::drawn(name) {
+                if !saranpod_ui::consoles::drawn(name) {
                     gaps.push(format!("{name}: no drawing"));
                 }
             } else if !HIDDEN.contains(&name) {

@@ -109,10 +109,10 @@ Speed = speedtest_by_ookla
 Updater = apkupdater
 
 # Newer in the Pak Store
-BR34KSPAM = synthesia
-Brinki = ankidroid
+BR34KSPAM = beatinspector
+Brinki = quizlet
 Goblin Link = goblin_tools
-Music Player = musicolet
+Music Player = poweramp
 Pocket Terrain II = robot_colony_2
 Wakapod = podcast_go
 
