@@ -707,6 +707,82 @@
    ]
   },
   {
+   "id": "golf_swings",
+   "cat": "lymph",
+   "name": "Golf Swings",
+   "view": "side",
+   "beats": 2,
+   "tempo": 3,
+   "met": 3,
+   "muscles": "Waist · hips · shoulders",
+   "steps": [
+    "Feet wide, knees soft, hands together in front of you.",
+    "Swing your arms down and across, then up to the other side.",
+    "Let your hips and your back heel turn with the swing. Keep it loose and easy."
+   ],
+   "cue": "Swing low, then up and round. Let your hips turn too.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "alt_swings",
+   "cat": "lymph",
+   "name": "Alternating Swings",
+   "view": "side",
+   "beats": 2,
+   "tempo": 2.2,
+   "met": 3,
+   "muscles": "Shoulders · back · legs",
+   "steps": [
+    "Feet apart, knees soft, arms loose.",
+    "Swing one arm forward and up as the other swings back.",
+    "Change arms in one smooth swing, and bounce softly in your knees."
+   ],
+   "cue": "One arm forward, one arm back. Swing, and soft knees.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "plie_squats",
+   "cat": "lymph",
+   "name": "Plié Squats",
+   "view": "side",
+   "beats": 1,
+   "tempo": 4,
+   "met": 3.5,
+   "muscles": "Inner thighs · hips",
+   "steps": [
+    "Step wide and turn your toes out. Hands together at your chest.",
+    "Bend your knees out over your toes, with your back tall.",
+    "Press through your heels to come up."
+   ],
+   "cue": "Knees out over your toes, back tall. Down, and up.",
+   "frames": [
+    {}
+   ]
+  },
+  {
+   "id": "ballet_squats",
+   "cat": "lymph",
+   "name": "Ballet Squats",
+   "view": "side",
+   "beats": 1,
+   "tempo": 5,
+   "met": 4,
+   "muscles": "Inner thighs · calves · hips",
+   "steps": [
+    "Step wide and turn your toes out. Stand tall like a dancer.",
+    "Bend your knees out over your toes as your arms open to the sides.",
+    "Press up tall, lift your heels, and bring your arms up over your head."
+   ],
+   "cue": "Down with open arms. Up onto your toes, arms high.",
+   "frames": [
+    {}
+   ]
+  },
+  {
    "id": "jacks",
    "cat": "warm",
    "name": "Step Jacks",
@@ -1491,6 +1567,114 @@
   }
  ],
  "routines": [
+  {
+   "id": "flow_pick",
+   "name": "Feel-Good Flow",
+   "cat": "lymph",
+   "tagline": "Stretch first, then easy to hard",
+   "steps": [
+    {
+     "move": "breath",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "neck",
+     "secs": 36,
+     "rest": 8
+    },
+    {
+     "move": "shrug",
+     "reps": 10,
+     "rest": 8
+    },
+    {
+     "move": "sidebend",
+     "reps": 5,
+     "rest": 8
+    },
+    {
+     "move": "hip_circle",
+     "reps": 5,
+     "rest": 10
+    },
+    {
+     "move": "hip_rock",
+     "reps": 5,
+     "rest": 10
+    },
+    {
+     "move": "side_lunge",
+     "reps": 5,
+     "rest": 10
+    },
+    {
+     "move": "dead_arms",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "arm_waves",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "body_waves",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "trunk_twists",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "alt_swings",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "golf_swings",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "march",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "horse_reach",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "plie_squats",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "lymph_hops",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "ballet_squats",
+     "secs": 60,
+     "rest": 8
+    },
+    {
+     "move": "ninety",
+     "reps": 5,
+     "rest": 10
+    },
+    {
+     "move": "child",
+     "secs": 45,
+     "rest": 8
+    }
+   ]
+  },
   {
    "id": "morning_lymph",
    "name": "Morning Lymph Flow",
