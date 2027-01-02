@@ -56,6 +56,7 @@ pub struct Step {
 }
 
 pub struct Routine {
+    pub id: String,
     pub name: String,
     pub cat: usize,
     pub tagline: String,
@@ -215,6 +216,7 @@ impl Library {
             .unwrap()
             .iter()
             .map(|r| Routine {
+                id: r["id"].as_str().unwrap_or("").into(),
                 name: r["name"].as_str().unwrap_or("").into(),
                 cat: cat_ix(r["cat"].as_str().unwrap_or("")),
                 tagline: r["tagline"].as_str().unwrap_or("").into(),
@@ -237,6 +239,15 @@ impl Library {
         Library { cats, moves, routines }
     }
 
+    /// Leaves out the workouts someone doesn't want to see: their ids, one a line. Their moves
+    /// stay in the library. A list that would leave nothing is ignored.
+    pub fn hide(&mut self, ids: &str) {
+        let shown = |r: &Routine| !ids.lines().any(|l| l.trim() == r.id);
+        if self.routines.iter().any(shown) {
+            self.routines.retain(shown);
+        }
+    }
+
     /// About how long a routine takes, in seconds.
     pub fn routine_secs(&self, r: &Routine) -> u32 {
         r.steps
@@ -248,5 +259,21 @@ impl Library {
                 (one + 5) * s.sets * sides + s.rest * s.sets
             })
             .sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_workouts_go_but_never_all() {
+        let mut lib = Library::load();
+        let (n, moves) = (lib.routines.len(), lib.moves.len());
+        lib.hide("reset5\n hip_quick \nnot_one\n");
+        assert_eq!((lib.routines.len(), lib.moves.len()), (n - 2, moves));
+        let all: Vec<String> = lib.routines.iter().map(|r| r.id.clone()).collect();
+        lib.hide(&all.join("\n"));
+        assert_eq!(lib.routines.len(), n - 2);
     }
 }

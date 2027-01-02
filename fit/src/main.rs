@@ -526,7 +526,8 @@ impl Fit {
 
 /// `saran-fit --picture FILE W H MOVE SIDE T YAW`: one picture of the person, for checking poses.
 fn picture(a: &[String]) {
-    let lib = Library::load();
+    let mut lib = Library::load();
+    lib.hide(&std::fs::read_to_string(format!("{DATA}/hidden.txt")).unwrap_or_default());
     let i = lib.moves.iter().position(|m| m.id == a[3]).expect("no such move");
     let n = |i: usize| a[i].parse::<f32>().unwrap();
     let side = n(4) as u8;

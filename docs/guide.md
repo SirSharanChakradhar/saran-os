@@ -62,6 +62,13 @@ loudly until you press a button. Turn it on in Settings › Apps › Find my Bri
 minute while the Brick is awake (on the charger with Home mode on, that is always).
 In deep sleep, or switched off, it can't ring. It needs Memos and a Wi-Fi network it knows.
 
+## Fitness: only the workouts you use
+
+Write the ones you don't want to see in `Saran/Data/fitness/hidden.txt` on the card, one a line:
+`flow_pick`, `morning_lymph`, `lymph_14`, `evening_lymph`, `bell_basics`, `swing_squat`,
+`power_bell`, `reset5`, `hip_daily`, `hip_quick`. Their moves stay in Moves. Delete a line to get
+one back.
+
 ## Leaving an app open
 
 - **Menu** leaves an app open behind Home: Home's own (Store, Settings, Notes, Calendar and so on),

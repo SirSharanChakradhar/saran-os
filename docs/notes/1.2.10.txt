@@ -1,3 +1,7 @@
 Something not working? Settings › System › Report a problem writes one text file with what went wrong, to read and send. Private things are taken out
 Home now says when an app didn't open, instead of just coming back
 PortMaster works, and its folders can live in the Brick's own memory, where games start much faster than from a slow card
+Every app and emulator in the Pak Store has its own icon, name and folder in the App Library. New folder: Game Tools
+Games show their box art beside the list, and Last played comes first
+Opening an app or game shows which button brings you back
+Fitness: Feel-Good Flow, stretches first, then easy to hard. Workouts you don't use can be hidden
